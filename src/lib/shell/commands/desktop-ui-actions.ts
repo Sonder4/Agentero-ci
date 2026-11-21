@@ -587,6 +587,28 @@ function dispatchKey(chord: string) {
 
 function fillFocusedInput(value: string): void {
 	const field = document.activeElement;
+	if (
+		field instanceof HTMLElement &&
+		field.matches("[contenteditable=true], [contenteditable=plaintext-only]") &&
+		field.isContentEditable &&
+		!field.matches("[aria-disabled=true], [aria-readonly=true]")
+	) {
+		field.textContent = value;
+		const range = document.createRange();
+		range.selectNodeContents(field);
+		range.collapse(false);
+		const selection = window.getSelection();
+		selection?.removeAllRanges();
+		selection?.addRange(range);
+		field.dispatchEvent(
+			new InputEvent("input", {
+				bubbles: true,
+				inputType: "insertReplacementText",
+				data: value,
+			}),
+		);
+		return;
+	}
 	const prototype =
 		field instanceof HTMLTextAreaElement
 			? HTMLTextAreaElement.prototype

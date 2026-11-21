@@ -89,6 +89,7 @@
 	},
 	"composer": {
 		"add": "添加到消息",
+		"resizeSidebar": "调整 Agent 侧栏宽度",
 		"addReference": "文件或论文",
 		"addSkill": "技能",
 		"addDiagnostic": "编译诊断",

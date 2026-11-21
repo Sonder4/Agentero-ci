@@ -234,7 +234,7 @@ function WelcomeCenter() {
 }
 
 export default function App() {
-	useTranslation(["app"]);
+	const { t } = useTranslation(["app", "agent"]);
 	useAppBootstrap();
 	useConnectorSync();
 	useMcpSync();
@@ -659,6 +659,8 @@ export default function App() {
 							{/* Right sidebar: always mounted + collapsible (same as left).
 							    Its Separator stays mounted too (see the left rail above). */}
 							<ResizableHandle
+								aria-label={t("agent:composer.resizeSidebar")}
+								data-ui-action="agent.sidebar.resize"
 								className={cn(
 									!rightSidebarOpen && "pointer-events-none w-0 opacity-0",
 								)}

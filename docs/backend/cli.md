@@ -675,7 +675,7 @@ agentero ui screenshot --window settings -o settings.png --overwrite
 
 - `shortcut` 按稳定 ID 调用现有快捷键处理器，遵循快捷键开关、平台、焦点和弹层条件。`command` 使用命令面板的 ID 和可用条件。
 - `click` 使用应用内键盘导航已有的控件激活流程，等待目标控件出现最多 2 秒。唯一匹配的控件若被滚动容器裁出可见区域，按名称或操作 ID 点击会先将其滚入视野。例如可用 `agentero ui click library.column.sort.date` 点击裁出的日期排序按钮。加 `--right` 触发应用自己的右键菜单。`key` 把按键交给当前焦点的应用端事件处理器，支持 `Ctrl`、`Alt`、`Shift` 和 `Meta` 组合，也能在聚焦的可编辑区执行全选。
-- `fill` 替换当前聚焦的应用文本输入框或文本域，触发应用的输入逻辑，支持空值清空。密码和令牌设置使用对应的 `settings` 命令。
+- `fill` 替换当前聚焦的应用文本框、文本域或可编辑区，触发应用的输入逻辑，支持空值清空。密码和令牌设置使用对应的 `settings` 命令。
 - 默认目标为 `main`，可用 `--window` 显式指定 `settings` 或已打开的应用窗口 label。请求由当前用户的本地目录投递，等待对应窗口挂载后处理。浏览器深链无法投递这些操作。桌面确认动作分派后，界面继续处理对话框和后台任务。测试脚本可再次查询 `ui actions --json` 检查下一步控件。
 - 控件范围覆盖 Agentero 渲染的界面。操作系统标题栏、系统文件对话框、网页 iframe 与 ChatGPT 子 WebView 由各自的宿主接收输入。浏览器原生文本编辑、焦点切换等默认行为仍需要实际按键。
 - 在广场代理网页或 HTML 论文阅读器中，`chatgpt.page.ask` 点击工具栏的「向 ChatGPT 询问此页」。网页正文菜单已打开时，`chatgpt.page.contextAsk` 执行同一动作。添加后可用 `ui actions --json` 确认引用控件出现。`chatgpt.quote.attach` 将对应摘录上传为 Markdown 附件，`chatgpt.quote.copy` 和 `chatgpt.quote.remove` 操作本地预览。问题在 ChatGPT 网页输入框中填写。

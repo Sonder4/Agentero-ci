@@ -89,6 +89,7 @@
 	},
 	"composer": {
 		"add": "Add to message",
+		"resizeSidebar": "Resize Agent sidebar",
 		"addReference": "File or paper",
 		"addSkill": "Skill",
 		"addDiagnostic": "Compile diagnostic",
