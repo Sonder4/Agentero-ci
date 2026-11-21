@@ -74,9 +74,15 @@ export const AgentPanel = memo(function AgentPanel({
 	const { t } = useTranslation("agent");
 	const title = panelTitle ?? t("tabs.new");
 	const leadSessionId = useAgentSessionStore((s) => s.activeTabId);
+	const leadProviderId = useAgentSessionStore(
+		(s) =>
+			s.sessions.find((session) => session.id === s.activeTabId)
+				?.providerSessionId ?? null,
+	);
 	const team = useAgentTeam(
 		vaultPath,
 		leadSessionId,
+		leadProviderId,
 		useAgentSessionStore(isActiveTabRunning),
 	);
 	const conversationTitle = useAgentSessionStore(
@@ -407,11 +413,11 @@ export const AgentPanel = memo(function AgentPanel({
 							submitting={submitting}
 							headerActions={headerActions}
 							onNewConversation={() => {
-								team.selectLeadSession(null);
+								team.selectLeadSession([]);
 								newConversation();
 							}}
 							onOpenSession={(item) => {
-								team.selectLeadSession(item.id);
+								team.selectLeadSession([item.providerSessionId, item.id]);
 								openHistorySession(item);
 							}}
 							onDeleteSession={removeHistorySession}

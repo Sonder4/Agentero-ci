@@ -104,7 +104,7 @@ CLI 可用 `agent.composer.add`、`agent.composer.add.reference`、`agent.compos
 - **Lead 消息流**：输入框上方用灰色单行显示最近的「已派发给 X · 状态」和「X 已回报」，点开查看任务原文或回报正文，回报里可跳到对应协作者。
 - **协作者会话**：显示每次派发的任务、状态和回答。运行中的回答实时流式显示，结束后以回报正文为准。输入框可派发新任务；运行中另有「插队」（排到队头，下一轮执行）和「中断」；排队中的任务可取消；「归档」取消该协作者的运行和排队任务。询问权限模式下，权限请求在协作者会话的输入框位置原位显示。
 - **自动回报**：Lead 空闲时，前端认领一批待投递回报，按角色分节拼成一条用户消息发给 Lead；发送成功后确认；失败或 Lead 已切走时退回队列，等团队状态再变化或 Lead 跑完下一轮后重试。Lead 运行中到达的回报会合并进下一批。
-- **会话关联**：团队 ID 按「Vault + Lead 会话」记在 `localStorage`（`agentero-team::{vault}::{session}`）。打开历史会话时恢复对应团队，新建会话时清空。切换 Vault 时 Host 释放团队并取消运行中的任务，面板回到新对话；切回后从历史打开原会话才恢复它的协作者，之前的派发记录和回报不再显示。Lead 发送时带上 `teamId`，Host 才注入团队工具。
+- **会话关联**：团队 ID 按「Vault + Lead 会话」记在 `localStorage`（`agentero-team::{vault}::{session}`），会话的本地 ID 和 ACP provider 会话 ID 各记一份，从历史打开时先按 provider ID 查。打开历史会话时恢复对应团队，新建会话时清空。切换 Vault 时 Host 释放团队并取消运行中的任务，面板回到新对话；切回后从历史打开原会话才恢复它的协作者，之前的派发记录和回报不再显示。Lead 发送时带上 `teamId`，Host 才注入团队工具。
 - **代码**：`components/agent/agent-team.tsx`（切换行、Lead 活动行、协作者会话）、`components/agent/hooks/use-agent-team.ts`（快照、事件、回报投递）。
 
 CLI 控件：`agent.team.session.lead`、`agent.team.session.<workerId>`、`agent.team.add`、`agent.team.role` / `agent.team.role.<role>`、`agent.team.agent` / `agent.team.agent.<agentId>`、`agent.team.permission` / `agent.team.permission.readOnly|ask`、`agent.team.task`、`agent.team.create`、`agent.team.enable`、`agent.team.receipt.<dispatchId>`、`agent.team.report.<reportId>`、`agent.team.report.open.<reportId>`、`agent.team.worker.input`、`agent.team.dispatch`、`agent.team.steer.<workerId>`、`agent.team.interrupt.<workerId>`、`agent.team.cancel.<dispatchId>`、`agent.team.archive.<workerId>`。

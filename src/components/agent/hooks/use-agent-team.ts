@@ -15,6 +15,8 @@ import { listenEventSafe } from "@/lib/core/tauri-events";
 export function useAgentTeam(
 	vaultPath: string | null,
 	leadSession: string,
+	/** Durable ACP id of the Lead; history items are addressed by it. */
+	leadProviderId: string | null,
 	blocked: boolean,
 ) {
 	const { t } = useTranslation("agent");
@@ -94,27 +96,39 @@ export function useAgentTeam(
 		[storeSnapshot, vaultPath],
 	);
 
+	// Save under both ids: a new chat only has its local id at first, while a
+	// conversation reopened from history is found by its provider id.
 	useEffect(() => {
-		if (!team || !vaultPath || leadSession === "draft") return;
+		if (!team || !vaultPath) return;
 		try {
-			localStorage.setItem(keyFor(vaultPath, leadSession), team.id);
+			for (const id of [leadSession, leadProviderId]) {
+				if (id && id !== "draft")
+					localStorage.setItem(keyFor(vaultPath, id), team.id);
+			}
 		} catch {
 			/* browser storage unavailable */
 		}
-	}, [leadSession, team, vaultPath]);
+	}, [leadProviderId, leadSession, team, vaultPath]);
 
-	/** Drop the shown team and reopen the one saved for this Lead session. */
+	/**
+	 * Drop the shown team and reopen the one saved for this Lead session,
+	 * looked up by any of its ids (provider id first).
+	 */
 	const reopen = useCallback(
-		(session: string | null) => {
+		(ids: readonly (string | null | undefined)[]) => {
 			setWorkerId(null);
 			teamRef.current = null;
 			setScope(null);
 			consumedRevision.current = null;
-			if (!session || session === "draft" || !vaultPath) return;
+			if (!vaultPath) return;
 			try {
-				const saved = localStorage.getItem(keyFor(vaultPath, session));
-				if (saved)
+				for (const id of ids) {
+					if (!id || id === "draft") continue;
+					const saved = localStorage.getItem(keyFor(vaultPath, id));
+					if (!saved) continue;
 					void open(saved).catch((error) => notifyError(errorText(error)));
+					return;
+				}
 			} catch {
 				/* browser storage unavailable */
 			}
@@ -125,13 +139,13 @@ export function useAgentTeam(
 
 	// Leaving a Vault releases its Host team. Coming back must reopen it,
 	// not show the snapshot taken before the release.
-	const leadSessionRef = useRef(leadSession);
-	leadSessionRef.current = leadSession;
+	const leadIdsRef = useRef([leadProviderId, leadSession]);
+	leadIdsRef.current = [leadProviderId, leadSession];
 	const shownVault = useRef(vaultPath);
 	useEffect(() => {
 		if (shownVault.current === vaultPath) return;
 		shownVault.current = vaultPath;
-		reopen(leadSessionRef.current);
+		reopen(leadIdsRef.current);
 	}, [reopen, vaultPath]);
 
 	useEffect(() => {
