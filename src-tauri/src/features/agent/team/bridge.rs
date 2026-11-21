@@ -112,6 +112,9 @@ impl TeamBridge {
         };
         let bytes =
             serde_json::to_vec(&grant).map_err(|error| AppError::message(error.to_string()))?;
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
         crate::core::fs::atomic_write_with(
             &file,
             &bytes,
