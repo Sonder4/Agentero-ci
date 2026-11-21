@@ -103,20 +103,36 @@ export function useAgentTeam(
 		}
 	}, [leadSession, team, vaultPath]);
 
-	const selectLeadSession = (id: string | null) => {
-		setWorkerId(null);
-		teamRef.current = null;
-		setScope(null);
-		consumedRevision.current = null;
-		if (!id || !vaultPath) return;
-		try {
-			const saved = localStorage.getItem(keyFor(vaultPath, id));
-			if (saved)
-				void open(saved).catch((error) => notifyError(errorText(error)));
-		} catch {
-			/* browser storage unavailable */
-		}
-	};
+	/** Drop the shown team and reopen the one saved for this Lead session. */
+	const reopen = useCallback(
+		(session: string | null) => {
+			setWorkerId(null);
+			teamRef.current = null;
+			setScope(null);
+			consumedRevision.current = null;
+			if (!session || session === "draft" || !vaultPath) return;
+			try {
+				const saved = localStorage.getItem(keyFor(vaultPath, session));
+				if (saved)
+					void open(saved).catch((error) => notifyError(errorText(error)));
+			} catch {
+				/* browser storage unavailable */
+			}
+		},
+		[open, vaultPath],
+	);
+	const selectLeadSession = reopen;
+
+	// Leaving a Vault releases its Host team. Coming back must reopen it,
+	// not show the snapshot taken before the release.
+	const leadSessionRef = useRef(leadSession);
+	leadSessionRef.current = leadSession;
+	const shownVault = useRef(vaultPath);
+	useEffect(() => {
+		if (shownVault.current === vaultPath) return;
+		shownVault.current = vaultPath;
+		reopen(leadSessionRef.current);
+	}, [reopen, vaultPath]);
 
 	useEffect(() => {
 		const submit = sendReportsRef.current;
