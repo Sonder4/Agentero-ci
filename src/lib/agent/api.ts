@@ -2,6 +2,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import i18n from "@/i18n";
 import {
+	type AgentToolChange,
 	commands,
 	events,
 	type PiProjectTrustStatus,
@@ -218,6 +219,7 @@ export type AgentToolEvent = {
 	status?: string | null;
 	input?: unknown;
 	output?: unknown;
+	changes?: AgentToolChange[] | null;
 	full?: boolean;
 };
 
