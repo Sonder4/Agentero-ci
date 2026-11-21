@@ -29,7 +29,7 @@ export function AgentPinnedPlan() {
 	if (!plan?.length) return null;
 	const completed = plan.filter((entry) => entry.status === "completed").length;
 	return (
-		<Collapsible className="mx-auto w-full max-w-[35rem] px-3">
+		<Collapsible className="mx-auto w-full max-w-[35rem] shrink-0 px-3">
 			<CollapsibleTrigger
 				data-ui-action="agent.plan.toggle"
 				className="group flex min-h-7 w-full items-center gap-1.5 rounded px-1 text-left text-muted-foreground text-xs hover:text-foreground focus-visible:outline-ring"
