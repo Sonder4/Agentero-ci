@@ -1,5 +1,7 @@
 # 论文库 Library
 
+切换 Vault 时，Library 论文列表和自定义属性只接收当前 Vault 加载代的结果，迟到的错误也不会清空新列表。
+
 中间栏 catalog 表格；数据一次 `paper_list` 进内存。
 
 ## 外观

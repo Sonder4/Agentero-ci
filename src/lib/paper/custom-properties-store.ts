@@ -9,7 +9,7 @@ import { callApi } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { patchSettings, settingsStore } from "@/lib/settings/react-store";
-import { getVaultPath } from "@/lib/vault/store";
+import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
 import { setLibraryPapers } from "./library-store";
 
 export type CustomProperty = CustomProperty_Serialize;
@@ -52,11 +52,16 @@ export async function loadCustomProperties(
 		customPropertiesStore.setState({ properties: [], loading: false });
 		return;
 	}
+	const generation = vaultLoadGeneration();
+	const stillCurrent = () =>
+		getVaultPath() === vaultPath && vaultLoadGeneration() === generation;
+	if (!stillCurrent()) return;
 	customPropertiesStore.setState({ loading: true });
 	try {
 		const data = await callApi(() =>
 			commands.catalogListProperties({ vaultPath }),
 		);
+		if (!stillCurrent()) return;
 		customPropertiesStore.setState({ properties: data, loading: false });
 		const current = settingsStore.getState().libraryColumns;
 		const missing = data
@@ -72,6 +77,7 @@ export async function loadCustomProperties(
 			});
 		}
 	} catch (e) {
+		if (!stillCurrent()) return;
 		notifyError(errorText(e));
 		customPropertiesStore.setState({ loading: false });
 	}

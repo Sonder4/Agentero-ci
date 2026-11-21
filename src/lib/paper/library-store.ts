@@ -13,7 +13,7 @@ import type { CitingScanResult } from "@/lib/paper/refs";
 import type { PaperTagInput } from "@/lib/paper/tags";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper/types";
 import { watchRefreshDelayMs } from "@/lib/vault/shell-activity";
-import { getVaultPath } from "@/lib/vault/store";
+import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
 
 export type LibraryIoBusy =
 	| "import"
@@ -174,13 +174,17 @@ export async function refreshLibrary(): Promise<void> {
 		setLibraryPapers([]);
 		return;
 	}
+	const generation = vaultLoadGeneration();
+	const stillCurrent = () =>
+		getVaultPath() === vaultPath && vaultLoadGeneration() === generation;
 	libraryStore.setState({ loading: true });
 	try {
-		setLibraryPapers(await listPapers(vaultPath));
+		const papers = await listPapers(vaultPath);
+		if (stillCurrent()) setLibraryPapers(papers);
 	} catch {
-		setLibraryPapers([]);
+		if (stillCurrent()) setLibraryPapers([]);
 	} finally {
-		libraryStore.setState({ loading: false });
+		if (stillCurrent()) libraryStore.setState({ loading: false });
 	}
 }
 
@@ -211,15 +215,19 @@ export async function runLibraryRefresh(): Promise<void> {
 		setLibraryPapers([]);
 		return;
 	}
+	const generation = vaultLoadGeneration();
+	const stillCurrent = () =>
+		getVaultPath() === vaultPath && vaultLoadGeneration() === generation;
 	try {
 		// External moves (especially cross-directory drags in Finder) may not
 		// arrive as a trustworthy rename pair. Rebuild catalog rows from disk
 		// sidecars first so titles/metadata follow the new paths, then list.
 		await rescanPapers(vaultPath);
+		if (!stillCurrent()) return;
 		const papers = await listPapers(vaultPath);
-		if (getVaultPath() === vaultPath) setLibraryPapers(papers);
+		if (stillCurrent()) setLibraryPapers(papers);
 	} catch {
-		setLibraryPapers([]);
+		if (stillCurrent()) setLibraryPapers([]);
 	}
 }
 

@@ -103,6 +103,7 @@ vi.mock("@/lib/vault/remote/remote-vault", () => ({
 }));
 vi.mock("@/lib/vault/store", () => ({
 	getVaultPath: mocks.getVaultPath,
+	vaultLoadGeneration: () => 1,
 	refreshTree: mocks.refreshTree,
 	scheduleTreeRefresh: mocks.scheduleTreeRefresh,
 }));
