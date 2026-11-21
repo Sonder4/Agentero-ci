@@ -20,6 +20,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
+import { AgentTurnChanges } from "@/components/agent/agent-turn-changes";
 import {
 	ChatAttachedImages,
 	ChatVisualAnnotations,
@@ -728,6 +729,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 		const rowKey = `${activeTabId}:${line.id}`;
 		const processKey = `${rowKey}:${line.streaming ? "live" : "done"}`;
 		const processOpen = partOpenState[processKey] ?? Boolean(line.streaming);
+		const changesKey = `${rowKey}:changes`;
 		const parts = line.parts;
 		const lastIndex = parts.length - 1;
 		// PERF: agentTextFromParts joins the whole reply on every render of
@@ -893,6 +895,13 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 						) : null}
 						{parts.filter((part) => part.type === "text").map(renderAgentPart)}
 					</MessageContent>
+					{!line.streaming ? (
+						<AgentTurnChanges
+							parts={parts}
+							open={partOpenState[changesKey] ?? false}
+							onOpenChange={(open) => onPartOpenChange(changesKey, open)}
+						/>
+					) : null}
 					{!line.streaming && line.sources?.length ? (
 						<div className="px-1">
 							<ContextSourceLinks sources={line.sources} />

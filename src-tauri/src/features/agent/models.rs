@@ -385,6 +385,16 @@ pub struct AgentCollaborationEvent {
     pub modes: Vec<AgentModeChoice>,
 }
 
+/// A bounded preview of an ACP diff for the conversation transcript.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentToolChange {
+    pub path: String,
+    pub old_text: Option<String>,
+    pub new_text: String,
+    pub truncated: bool,
+}
+
 /// ACP tool call create/update for UI (`Tool` element).
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -404,6 +414,8 @@ pub struct AgentToolEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(type = Option<crate::core::json::Json>)]
     pub output: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes: Option<Vec<AgentToolChange>>,
     /// When true, fields are a full snapshot (ToolCall); false = patch (ToolCallUpdate).
     #[serde(default)]
     pub full: bool,

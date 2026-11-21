@@ -2,7 +2,7 @@ use crate::features::agent::models::{
     AgentCollaborationEvent, AgentCommand, AgentCommandInput, AgentCommandsEvent,
     AgentEffortChoice, AgentEffortEvent, AgentFastModeEvent, AgentModeChoice, AgentModelChoice,
     AgentModelsEvent, AgentPlanEntry, AgentPlanEvent, AgentSessionInfoEvent, AgentStatusEvent,
-    AgentStreamKind, AgentToolEvent, AgentUsageEvent,
+    AgentStreamKind, AgentToolChange, AgentToolEvent, AgentUsageEvent,
 };
 use crate::features::agent::runtime::events::AgentEventEmitter;
 use agent_client_protocol::schema::MaybeUndefined;
@@ -630,6 +630,30 @@ pub(crate) fn emit_session_config_options(
 /// transcript only renders a preview, so ship a bounded head + marker instead.
 pub(crate) const TOOL_PAYLOAD_MAX_BYTES: usize = 32 * 1024;
 
+fn tool_change_payload(content: &[ToolCallContent]) -> Option<Vec<AgentToolChange>> {
+    const MAX_FILES: usize = 8;
+    const PREVIEW_BYTES: usize = 8 * 1024;
+    let preview = |text: &str| text[..text.floor_char_boundary(PREVIEW_BYTES)].to_owned();
+    let changes: Vec<_> = content
+        .iter()
+        .filter_map(|item| match item {
+            ToolCallContent::Diff(diff) => Some(AgentToolChange {
+                path: diff.path.to_string_lossy().into_owned(),
+                old_text: diff.old_text.as_deref().map(preview),
+                new_text: preview(&diff.new_text),
+                truncated: diff.new_text.len() > PREVIEW_BYTES
+                    || diff
+                        .old_text
+                        .as_ref()
+                        .is_some_and(|text| text.len() > PREVIEW_BYTES),
+            }),
+            _ => None,
+        })
+        .take(MAX_FILES)
+        .collect();
+    (!changes.is_empty()).then_some(changes)
+}
+
 // ACP updates can carry output only in native content blocks. Retain those
 // alongside raw provider metadata; updates need not repeat the initial kind.
 fn tool_output_payload(
@@ -749,6 +773,7 @@ pub(crate) fn emit_rich_session_update(
                     status: Some(tool_status_str(tc.status).to_string()),
                     input: cap_tool_payload(tc.raw_input.clone()),
                     output: tool_output_payload(tc.raw_output.clone(), &tc.content),
+                    changes: tool_change_payload(&tc.content),
                     full: true,
                 },
             );
@@ -768,6 +793,7 @@ pub(crate) fn emit_rich_session_update(
                         f.raw_output.clone(),
                         f.content.as_deref().unwrap_or_default(),
                     ),
+                    changes: f.content.as_deref().and_then(tool_change_payload),
                     full: false,
                 },
             );

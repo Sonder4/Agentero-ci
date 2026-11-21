@@ -224,6 +224,12 @@
 		"annotationVisual": "视觉批注",
 		"annotationTranslation": "译文"
 	},
+	"changes": {
+		"files_other": "{{count}} 个文件已修改",
+		"preview": "部分预览",
+		"previewUnavailable": "变更内容过长，无法显示差异。",
+		"review": "审阅"
+	},
 	"edit": {
 		"action": "编辑",
 		"resend": "重新发送",

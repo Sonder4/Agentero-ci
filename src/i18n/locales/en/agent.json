@@ -226,6 +226,13 @@
 		"annotationVisual": "Visual annotation",
 		"annotationTranslation": "Translation"
 	},
+	"changes": {
+		"files_one": "{{count}} file changed",
+		"files_other": "{{count}} files changed",
+		"preview": "Partial preview",
+		"previewUnavailable": "This diff is too large to display.",
+		"review": "Review"
+	},
 	"edit": {
 		"action": "Edit",
 		"resend": "Resend",

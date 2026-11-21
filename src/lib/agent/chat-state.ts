@@ -27,7 +27,9 @@ import {
 	isVisualAnnotationPromptText,
 	stripPromptEnvelopeForDisplay,
 } from "@/lib/agent/prompt-display";
+import type { AgentToolChange } from "@/lib/core/bindings";
 import { copyTextToClipboard } from "@/lib/core/clipboard";
+import { normalizePath } from "@/lib/core/path";
 import { nextLineId, nextPartId } from "@/lib/pdf-visual/ids";
 import { selectionsPromptBlock } from "./selection-prompt";
 import type { SelectionContext } from "./selection-store";
@@ -80,6 +82,7 @@ export type ToolUiState = {
 	status: "pending" | "in_progress" | "completed" | "failed";
 	input?: unknown;
 	output?: unknown;
+	changes?: AgentToolChange[];
 	/** Locally recorded ask-user Q&A so the tool card can show it after answering. */
 	askUser?: ToolAskUserRecord;
 };
@@ -1067,9 +1070,35 @@ export type ToolPatch = {
 	status?: string | null;
 	input?: unknown;
 	output?: unknown;
+	changes?: AgentToolChange[];
 	full?: boolean;
 	askUser?: ToolAskUserRecord;
 };
+
+function mergeToolChanges(
+	previous: AgentToolChange[] | undefined,
+	next: AgentToolChange[] | undefined,
+) {
+	if (!previous?.length || !next?.length) return next ?? previous;
+	const byPath = new Map(
+		previous.map((change) => [normalizePath(change.path), change]),
+	);
+	for (const change of next) {
+		const key = normalizePath(change.path);
+		const first = byPath.get(key);
+		byPath.set(
+			key,
+			first
+				? {
+						...change,
+						oldText: first.oldText,
+						truncated: first.truncated || change.truncated,
+					}
+				: change,
+		);
+	}
+	return [...byPath.values()];
+}
 
 export function mergeToolState(
 	prev: ToolUiState | undefined,
@@ -1082,6 +1111,7 @@ export function mergeToolState(
 		status: mapToolStatus(patch.status ?? prev?.status),
 		input: patch.input !== undefined ? patch.input : prev?.input,
 		output: patch.output !== undefined ? patch.output : prev?.output,
+		changes: mergeToolChanges(prev?.changes, patch.changes),
 		askUser: patch.askUser ?? prev?.askUser,
 	};
 }

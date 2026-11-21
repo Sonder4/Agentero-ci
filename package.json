@@ -125,6 +125,7 @@
 		"cn": "0.4.0",
 		"codemirror": "^6.0.2",
 		"codemirror-lang-latex": "^0.6.1",
+		"diff": "8.0.4",
 		"dockview": "7.0.4",
 		"dockview-react": "^7.0.4",
 		"dompurify": "3.4.17",

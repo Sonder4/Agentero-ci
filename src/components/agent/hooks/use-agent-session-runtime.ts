@@ -595,6 +595,7 @@ export function useAgentSessionRuntime({
 					status: ev.status,
 					input: ev.input,
 					output: ev.output,
+					changes: ev.changes ?? undefined,
 					full: ev.full,
 				}),
 			);

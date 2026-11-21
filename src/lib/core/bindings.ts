@@ -1760,6 +1760,14 @@ export type AgentTemplate = "opencode" |
  */
 "zhihu" | "custom";
 
+/**  A bounded preview of an ACP diff for the conversation transcript. */
+export type AgentToolChange = {
+	path: string,
+	oldText: string | null,
+	newText: string,
+	truncated: boolean,
+};
+
 /**  ACP tool call create/update for UI (`Tool` element). */
 export type AgentToolEvent = AgentToolEvent_Serialize | AgentToolEvent_Deserialize;
 
@@ -1773,6 +1781,7 @@ export type AgentToolEvent_Deserialize = {
 	status?: string | null,
 	input?: Json | null,
 	output?: Json | null,
+	changes?: AgentToolChange[] | null,
 	/**  When true, fields are a full snapshot (ToolCall); false = patch (ToolCallUpdate). */
 	full?: boolean,
 };
@@ -1787,6 +1796,7 @@ export type AgentToolEvent_Serialize = {
 	status?: string | null,
 	input?: Json | null,
 	output?: Json | null,
+	changes?: AgentToolChange[] | null,
 	/**  When true, fields are a full snapshot (ToolCall); false = patch (ToolCallUpdate). */
 	full: boolean,
 };
