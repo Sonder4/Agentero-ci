@@ -44,6 +44,7 @@
 		"description": "The 32KB limit also counts global instructions (~/.codex/AGENTS.md) and thread instructions. This does not necessarily mean the current Vault AGENTS.md is over the limit."
 	},
 	"suggestions": {
+		"heading": "Try asking",
 		"summarizePaper": "Summarize the open paper",
 		"askLibrary": "Ask a question across my library",
 		"listClaims": "List key claims and evidence",

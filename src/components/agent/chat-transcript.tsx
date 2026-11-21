@@ -1365,7 +1365,9 @@ export const ChatTranscript = memo(function ChatTranscript({
 					<MessageScrollerContent>
 						<MessageScrollerItem className="flex w-full flex-col gap-6">
 							<ConversationEmptyState
-								className={zhihuEmpty ? "px-2 py-8" : undefined}
+								className={
+									zhihuEmpty ? "px-2 py-8" : "items-start px-0 py-4 text-left"
+								}
 								title={t("empty.title")}
 								description={t(
 									writing ? "empty.writingDescription" : "empty.description",
@@ -1374,26 +1376,33 @@ export const ChatTranscript = memo(function ChatTranscript({
 								{zhihuEmpty ? (
 									<ZhihuDiscussions paper={paper} />
 								) : activeTabId === "draft" || activeTabIsRunning ? (
-									<div className="mt-4 flex w-full max-w-sm flex-col items-stretch gap-2">
+									<div className="mx-auto flex w-full max-w-[35rem] flex-col items-stretch">
 										{activeTabIsRunning ? (
-											<Shimmer className="text-center text-sm">
+											<Shimmer className="text-sm">
 												{t("empty.waiting")}
 											</Shimmer>
 										) : (
-											suggestions.map((item) => {
-												const label = t(`suggestions.${item.key}`);
-												return (
-													<Suggestion
-														key={item.key}
-														suggestion={label}
-														className="h-auto w-full justify-start whitespace-normal rounded-lg px-3 py-2.5 text-left hover:shadow-raised"
-														onClick={(value) =>
-															onSendSuggestion(value, item.workflow)
-														}
-														disabled={activeTabIsRunning}
-													/>
-												);
-											})
+											<>
+												<h3 className="mb-1 px-2 font-medium text-sm">
+													{t("suggestions.heading")}
+												</h3>
+												{suggestions.map((item) => {
+													const label = t(`suggestions.${item.key}`);
+													return (
+														<Suggestion
+															key={item.key}
+															suggestion={label}
+															variant="ghost"
+															data-ui-action={`agent.suggestion.${item.key}`}
+															className="h-auto w-full justify-start whitespace-normal rounded-md px-2 py-1.5 text-left font-normal text-muted-foreground hover:bg-muted/55 hover:text-foreground"
+															onClick={(value) =>
+																onSendSuggestion(value, item.workflow)
+															}
+															disabled={activeTabIsRunning}
+														/>
+													);
+												})}
+											</>
 										)}
 									</div>
 								) : null}

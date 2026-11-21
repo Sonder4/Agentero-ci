@@ -44,6 +44,7 @@
 		"description": "32KB 限制会把全局指令（~/.codex/AGENTS.md）和 thread 指令也算进去，不一定是当前 Vault 的 AGENTS.md 超限。"
 	},
 	"suggestions": {
+		"heading": "可以试试",
 		"summarizePaper": "总结当前论文",
 		"askLibrary": "就我的文献库提问",
 		"listClaims": "列出关键论点与证据",
