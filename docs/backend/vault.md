@@ -65,6 +65,8 @@
 
 ## 回收站
 
+本地回收站的文件和 Catalog 操作在 blocking 线程池执行；Agent IO 与任务事件保留在异步路径。
+
 | Command | 说明 |
 |---|---|
 | `path_trash` | 移入 `.agentero/.trash/`（含 catalog 快照） |
