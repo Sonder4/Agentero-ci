@@ -20,8 +20,6 @@ mod screenshot;
 #[cfg(feature = "desktop")]
 use crate::core::error::AppError;
 #[cfg(feature = "desktop")]
-use std::path::Path;
-#[cfg(feature = "desktop")]
 use std::{
     collections::HashMap,
     sync::Mutex,
@@ -96,8 +94,11 @@ impl RecentUiDeliveries {
 
 /// Validate local directory, allow fs scope, store pending, emit + focus window.
 #[cfg(feature = "desktop")]
-pub fn handle_open_path<R: Runtime>(app: &AppHandle<R>, path: &Path) -> Result<String, AppError> {
-    let canonical = validate_open_dir(path)?;
+pub fn handle_open_request<R: Runtime>(
+    app: &AppHandle<R>,
+    request: VaultOpenRequest,
+) -> Result<(), AppError> {
+    let canonical = validate_open_dir(&request.path)?;
     let path_str = canonical.to_string_lossy().to_string();
 
     if let Err(e) = app.fs_scope().allow_directory(&canonical, true) {
@@ -108,8 +109,11 @@ pub fn handle_open_path<R: Runtime>(app: &AppHandle<R>, path: &Path) -> Result<S
         );
     }
 
-    if let Some(state) = app.try_state::<PendingVaultOpen>() {
-        state.set(path_str.clone());
+    if !app
+        .state::<PendingVaultOpen>()
+        .publish(&request, path_str.clone())
+    {
+        return Ok(());
     }
 
     let payload = VaultOpenPayload {
@@ -120,10 +124,11 @@ pub fn handle_open_path<R: Runtime>(app: &AppHandle<R>, path: &Path) -> Result<S
     focus_main_window(app);
     log::info!(
         target: "agentero::op",
-        "op end vault_open_request ok=true path={}",
+        "op end vault_open_request ok=true delivery={} path={}",
+        request.delivery_id.map(|id| id.to_string()).unwrap_or_default(),
         trunc(&path_str)
     );
-    Ok(path_str)
+    Ok(())
 }
 
 /// Validate a workspace UI action, allow fs scope, store pending, emit + focus.
@@ -224,8 +229,8 @@ pub fn handle_deep_link_urls<R: Runtime>(app: &AppHandle<R>, urls: &[String]) {
             continue;
         }
         match parse_open_url(raw) {
-            Ok(path) => {
-                if let Err(e) = handle_open_path(app, &path) {
+            Ok(request) => {
+                if let Err(e) = handle_open_request(app, request) {
                     log::warn!(
                         target: "agentero::op",
                         "op end vault_open_request ok=false url={} error={e}",
@@ -249,13 +254,14 @@ pub fn handle_deep_link_urls<R: Runtime>(app: &AppHandle<R>, urls: &[String]) {
 /// bare directory paths (shell integrations such as the Finder Quick Action or
 /// Explorer context menu pass the folder directly).
 #[cfg(feature = "desktop")]
-pub fn handle_argv_urls<R: Runtime>(app: &AppHandle<R>, argv: &[String]) {
+pub fn handle_argv_urls<R: Runtime>(app: &AppHandle<R>, argv: &[String]) -> bool {
     let (urls, dir) = collect_open_args(argv);
+    let has_request = !urls.is_empty() || dir.is_some();
     if !urls.is_empty() {
         handle_deep_link_urls(app, &urls);
     }
     if let Some(path) = dir {
-        if let Err(e) = handle_open_path(app, &path) {
+        if let Err(e) = handle_open_request(app, VaultOpenRequest::legacy(path.clone())) {
             log::warn!(
                 target: "agentero::op",
                 "op end vault_open_request ok=false argv_dir={} error={e}",
@@ -264,10 +270,11 @@ pub fn handle_argv_urls<R: Runtime>(app: &AppHandle<R>, argv: &[String]) {
             emit_open_error(app, &e.to_string());
         }
     }
+    has_request
 }
 
 #[cfg(feature = "desktop")]
-fn focus_main_window<R: Runtime>(app: &AppHandle<R>) {
+pub(crate) fn focus_main_window<R: Runtime>(app: &AppHandle<R>) {
     if let Some(win) = app.get_window("main") {
         // unminimize is desktop-only in Tauri (no window manager chrome on mobile).
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -304,7 +311,6 @@ fn trunc(s: &str) -> String {
 #[cfg(feature = "desktop")]
 pub fn spawn_cli_open_request_watcher<R: Runtime>(app: AppHandle<R>) {
     tauri::async_runtime::spawn(async move {
-        let mut last_handled: Option<String> = None;
         loop {
             tokio::time::sleep(Duration::from_millis(400)).await;
             let mut local_actions = Vec::new();
@@ -353,22 +359,10 @@ pub fn spawn_cli_open_request_watcher<R: Runtime>(app: AppHandle<R>) {
                     let _ = app.emit(EVENT_UI_REQUEST, &request);
                 }
             }
-            if let Some(path) = take_cli_open_request_file() {
-                let key = path.to_string_lossy().into_owned();
-                if last_handled.as_deref() != Some(key.as_str()) {
-                    match handle_open_path(&app, &path) {
-                        Ok(p) => {
-                            last_handled = Some(p);
-                        }
-                        Err(e) => {
-                            log::warn!(
-                                target: "agentero::op",
-                                "cli open request file failed path={} error={e}",
-                                trunc(&key)
-                            );
-                            emit_open_error(&app, &e.to_string());
-                        }
-                    }
+            if let Some(request) = take_cli_open_request_file() {
+                if let Err(e) = handle_open_request(&app, request) {
+                    log::warn!(target: "agentero::op", "cli open request file failed error={e}");
+                    emit_open_error(&app, &e.to_string());
                 }
             }
             if let Some(req) = take_cli_ui_request_file() {

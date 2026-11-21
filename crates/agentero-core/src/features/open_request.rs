@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use url::Url;
+use uuid::Uuid;
 
 pub const EVENT_VAULT_OPEN_REQUEST: &str = "vault:open-request";
 /// Generic workspace UI action request (open paper / path / window, close path).
@@ -146,7 +147,14 @@ const CLI_OPEN_REQUEST_MAX_AGE_SECS: u64 = 120;
 /// Last validated open path waiting for the frontend to consume.
 #[derive(Default)]
 pub struct PendingVaultOpen {
-    path: Mutex<Option<String>>,
+    state: Mutex<VaultOpenState>,
+}
+
+#[derive(Default)]
+struct VaultOpenState {
+    path: Option<String>,
+    latest_delivery: Option<(u64, Uuid)>,
+    last_legacy: Option<(PathBuf, std::time::Instant)>,
 }
 
 impl PendingVaultOpen {
@@ -154,19 +162,76 @@ impl PendingVaultOpen {
         Self::default()
     }
 
-    pub fn set(&self, path: String) {
-        if let Ok(mut guard) = self.path.lock() {
-            *guard = Some(path);
+    pub fn publish(&self, request: &VaultOpenRequest, path: String) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(delivery) = request.issued_at.zip(request.delivery_id) {
+            if state
+                .latest_delivery
+                .is_some_and(|latest| delivery <= latest)
+            {
+                return false;
+            }
+            state.latest_delivery = Some(delivery);
+        } else {
+            let now = std::time::Instant::now();
+            if state
+                .last_legacy
+                .as_ref()
+                .is_some_and(|(previous, accepted)| {
+                    previous == &request.path && now.duration_since(*accepted).as_secs() < 1
+                })
+            {
+                return false;
+            }
+            state.last_legacy = Some((request.path.clone(), now));
         }
+        state.path = Some(path);
+        true
     }
 
     pub fn take(&self) -> Option<String> {
-        self.path.lock().ok().and_then(|mut g| g.take())
+        self.state
+            .lock()
+            .ok()
+            .and_then(|mut state| state.path.take())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultOpenRequest {
+    pub path: PathBuf,
+    pub delivery_id: Option<Uuid>,
+    /// Unix timestamp in microseconds, used to reject late fallback deliveries.
+    pub issued_at: Option<u64>,
+}
+
+impl VaultOpenRequest {
+    pub fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            delivery_id: Some(Uuid::new_v4()),
+            issued_at: Some(unix_micros()),
+        }
     }
 
-    pub fn peek(&self) -> Option<String> {
-        self.path.lock().ok().and_then(|g| g.clone())
+    pub fn legacy(path: PathBuf) -> Self {
+        Self {
+            path,
+            delivery_id: None,
+            issued_at: None,
+        }
     }
+}
+
+fn unix_time() -> std::time::Duration {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+}
+
+fn unix_micros() -> u64 {
+    u64::try_from(unix_time().as_micros()).unwrap_or(u64::MAX)
 }
 
 #[derive(specta::Type, Debug, Clone, Serialize)]
@@ -499,7 +564,7 @@ pub fn normalize_vault_rel(rel: &str) -> Result<String, AppError> {
 }
 
 /// Parse `agentero://open?path=` (or `agentero:open?path=` variants).
-pub fn parse_open_url(raw: &str) -> Result<PathBuf, AppError> {
+pub fn parse_open_url(raw: &str) -> Result<VaultOpenRequest, AppError> {
     let url = Url::parse(raw).map_err(|e| AppError::message(format!("invalid open URL: {e}")))?;
     let scheme = url.scheme();
     if scheme != "agentero" {
@@ -523,7 +588,24 @@ pub fn parse_open_url(raw: &str) -> Result<PathBuf, AppError> {
         .map(|(_, v)| v.into_owned())
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| AppError::message("open URL missing path query"))?;
-    Ok(PathBuf::from(path))
+    let delivery_id = url
+        .query_pairs()
+        .find(|(key, _)| key == "deliveryId")
+        .and_then(|(_, value)| Uuid::parse_str(&value).ok());
+    let now = unix_micros();
+    let issued_at = url
+        .query_pairs()
+        .find(|(key, _)| key == "issuedAt")
+        .and_then(|(_, value)| value.parse::<u64>().ok());
+    if issued_at.is_some_and(|time| now.abs_diff(time) > CLI_OPEN_REQUEST_MAX_AGE_SECS * 1_000_000)
+    {
+        return Err(AppError::message("stale vault open URL"));
+    }
+    Ok(VaultOpenRequest {
+        path: PathBuf::from(path),
+        delivery_id,
+        issued_at,
+    })
 }
 
 /// Validate a local absolute directory for vault open (no AppHandle required).
@@ -589,7 +671,8 @@ pub fn collect_open_args(argv: &[String]) -> (Vec<String>, Option<PathBuf>) {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CliOpenRequestFile {
-    path: String,
+    #[serde(flatten)]
+    request: VaultOpenRequest,
     /// Unix epoch seconds when the CLI wrote the request.
     ts: u64,
 }
@@ -600,18 +683,20 @@ pub fn cli_open_request_path() -> PathBuf {
 }
 
 /// CLI (and tests): ask any running desktop Host to open `absolute_path`.
-pub fn write_cli_open_request(absolute_path: &Path) -> Result<PathBuf, AppError> {
-    let canonical = validate_open_dir(absolute_path)?;
-    let dir = agentero_config_dir();
-    std::fs::create_dir_all(&dir)?;
+pub fn write_cli_open_request(request: &VaultOpenRequest) -> Result<PathBuf, AppError> {
+    validate_open_dir(&request.path)?;
     let file = cli_open_request_path();
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let _lock = crate::fs::SidecarLock::acquire(&file)?;
+    if std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<CliOpenRequestFile>(&raw).ok())
+        .is_some_and(|pending| pending.request.issued_at > request.issued_at)
+    {
+        return Ok(file);
+    }
     let body = CliOpenRequestFile {
-        path: canonical.to_string_lossy().into_owned(),
-        ts,
+        request: request.clone(),
+        ts: unix_time().as_secs(),
     };
     let json = serde_json::to_string_pretty(&body)
         .map_err(|e| AppError::message(format!("serialize open request: {e}")))?;
@@ -621,15 +706,16 @@ pub fn write_cli_open_request(absolute_path: &Path) -> Result<PathBuf, AppError>
 }
 
 /// Read + delete a fresh CLI open request, if any.
-pub fn take_cli_open_request_file() -> Option<PathBuf> {
+pub fn take_cli_open_request_file() -> Option<VaultOpenRequest> {
     let file = cli_open_request_path();
+    if !file.is_file() {
+        return None;
+    }
+    let _lock = crate::fs::SidecarLock::acquire(&file).ok()?;
     let raw = std::fs::read_to_string(&file).ok()?;
-    let _ = std::fs::remove_file(&file);
+    std::fs::remove_file(&file).ok()?;
     let req: CliOpenRequestFile = serde_json::from_str(&raw).ok()?;
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let now = unix_time().as_secs();
     if now.saturating_sub(req.ts) > CLI_OPEN_REQUEST_MAX_AGE_SECS {
         log::info!(
             target: "agentero::op",
@@ -638,11 +724,19 @@ pub fn take_cli_open_request_file() -> Option<PathBuf> {
         );
         return None;
     }
-    let path = PathBuf::from(req.path);
-    if path.is_absolute() && path.is_dir() {
-        Some(path)
+    if req.request.path.is_absolute() && req.request.path.is_dir() {
+        Some(req.request)
     } else {
         None
+    }
+}
+
+/// Deletion acknowledges receipt. Replacement means a newer open superseded it.
+pub fn cli_open_request_claimed(file: &Path, delivery_id: Option<Uuid>) -> bool {
+    match std::fs::read_to_string(file) {
+        Ok(raw) => serde_json::from_str::<CliOpenRequestFile>(&raw)
+            .is_ok_and(|body| body.request.delivery_id != delivery_id),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
     }
 }
 
@@ -857,13 +951,13 @@ mod tests {
     #[test]
     fn parses_open_query() {
         let p = parse_open_url("agentero://open?path=%2Ftmp%2Fresearch").unwrap();
-        assert_eq!(p, PathBuf::from("/tmp/research"));
+        assert_eq!(p.path, PathBuf::from("/tmp/research"));
     }
 
     #[test]
     fn parses_open_path_form() {
         let p = parse_open_url("agentero:open?path=%2Ftmp%2Fresearch").unwrap();
-        assert_eq!(p, PathBuf::from("/tmp/research"));
+        assert_eq!(p.path, PathBuf::from("/tmp/research"));
     }
 
     #[test]

@@ -581,7 +581,7 @@ agentero ~/research    # 路径简写（已知子命令名优先）
 agentero .             # 当前目录
 ```
 
-CLI 通过 `agentero://open?path=…` 深链唤起已安装的桌面 App；无参数时仍打印 help，不会隐式打开最近 Vault。
+运行中的 App 优先通过请求文件接收 `agentero open`。收到请求后直接通过现有窗口打开 Vault；CLI 只在等待接收超时后才通过单实例、启动参数或系统深链择一唤起。重复投递沿用同一个 `actionId`，连续切换串行执行，等待期间以最新请求为准。无参数时仍打印 help。
 
 #### 工作区操作（`ui`）
 

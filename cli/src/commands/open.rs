@@ -1,19 +1,17 @@
 //! Open a local directory as a Vault in the desktop App.
 //!
-//! Reliability order (any one success is enough for the Host; we always write
-//! the request file first so a running App with the watcher picks it up even
-//! when deep-link / second-instance fails):
-//!
-//! 1. Write `cli-open-request.json` (Host polls every ~400ms)
-//! 2. Notify single-instance socket if a desktop process is listening
-//! 3. OS deep-link `agentero://open?path=…`
-//! 4. Spawn / activate the GUI binary with the URL on argv
+//! Use the request mailbox first, then one cold-start transport if the running
+//! Host does not claim it. The fallback URL carries the same delivery identity.
 
 use crate::error::CliError;
 use crate::resolve::GlobalOpts;
+use agentero_core::features::open_request::{
+    cli_open_request_claimed, write_cli_open_request, VaultOpenRequest,
+};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 /// Build the desktop deep-link URL for `agentero open <path>`.
 pub fn open_deep_link_url(absolute_path: &Path) -> String {
@@ -77,7 +75,11 @@ fn expand_user(path: &Path) -> PathBuf {
 /// Open the desktop app at `path` (or dry-run when `AGENTERO_OPEN_DRY_RUN=1`).
 pub fn run(path: &Path, globals: &GlobalOpts) -> Result<Value, CliError> {
     let abs = resolve_open_dir(path)?;
-    let url = open_deep_link_url(&abs);
+    let request = VaultOpenRequest::new(abs.clone());
+    let mut url = open_deep_link_url(&abs);
+    if let (Some(id), Some(issued_at)) = (request.delivery_id, request.issued_at) {
+        url.push_str(&format!("&deliveryId={id}&issuedAt={issued_at}"));
+    }
     let dry = is_dry_run();
 
     let mut methods: Vec<&'static str> = Vec::new();
@@ -85,11 +87,20 @@ pub fn run(path: &Path, globals: &GlobalOpts) -> Result<Value, CliError> {
     let mut gui_launched: Option<String> = None;
 
     if !dry {
-        // 1) Always leave a request file for the running Host watcher.
-        match agentero_core::features::open_request::write_cli_open_request(&abs) {
+        match write_cli_open_request(&request) {
             Ok(p) => {
                 methods.push("request-file");
                 request_file = Some(p.to_string_lossy().into_owned());
+                if !wait_for_vault_open_claim(&p, &request) {
+                    if notify_single_instance(&url) {
+                        methods.push("single-instance");
+                    } else if let Ok(gui) = launch_gui_with_url(&url) {
+                        methods.push("gui-argv");
+                        gui_launched = Some(gui.to_string_lossy().into_owned());
+                    } else if open_system_url(&url).is_ok() {
+                        methods.push("deep-link");
+                    }
+                }
             }
             Err(e) => {
                 return Err(CliError::message(format!(
@@ -97,10 +108,6 @@ pub fn run(path: &Path, globals: &GlobalOpts) -> Result<Value, CliError> {
                 )));
             }
         }
-
-        let delivery = deliver_deep_link(&url);
-        methods.extend(delivery.methods);
-        gui_launched = delivery.gui_launched;
     } else {
         methods.push("dry-run");
     }
@@ -108,6 +115,7 @@ pub fn run(path: &Path, globals: &GlobalOpts) -> Result<Value, CliError> {
     let method = methods.first().copied().unwrap_or("none");
     Ok(json!({
         "path": abs.to_string_lossy(),
+        "actionId": request.delivery_id,
         "url": url,
         "method": method,
         "methods": methods,
@@ -124,6 +132,19 @@ pub fn run(path: &Path, globals: &GlobalOpts) -> Result<Value, CliError> {
             )
         }],
     }))
+}
+
+fn wait_for_vault_open_claim(file: &Path, request: &VaultOpenRequest) -> bool {
+    let deadline = Instant::now() + Duration::from_millis(1_100);
+    loop {
+        if cli_open_request_claimed(file, request.delivery_id) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }
 
 /// Ask the running desktop App to open `paper_rel` inside `vault`.
@@ -485,7 +506,8 @@ fn launch_gui_with_url(url: &str) -> Result<PathBuf, CliError> {
 fn find_gui_binary() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
 
-    if let Ok(exe) = std::env::current_exe() {
+    let current = std::env::current_exe().ok();
+    if let Some(exe) = &current {
         if let Some(dir) = exe.parent() {
             // Prefer workspace GUI next to this CLI (dev).
             candidates.push(dir.join("agentero"));
@@ -515,7 +537,9 @@ fn find_gui_binary() -> Option<PathBuf> {
         }
     }
 
-    candidates.into_iter().find(|p| p.exists())
+    candidates
+        .into_iter()
+        .find(|p| p.exists() && current.as_deref() != Some(p.as_path()))
 }
 
 #[cfg(test)]
