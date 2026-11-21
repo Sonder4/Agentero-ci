@@ -9,15 +9,14 @@ import {
 	isAskUserSurfaceActive,
 } from "@/components/agent/agent-ask-user-surface";
 import { AgentComposer } from "@/components/agent/agent-composer";
-import { AgentConfigBar } from "@/components/agent/agent-config-bar";
 import { SidebarHistoryTrailing } from "@/components/agent/agent-history";
-import { AgentPermissionDialog } from "@/components/agent/agent-permission-dialog";
-import { AgentSwitcher } from "@/components/agent/agent-switcher";
 import { ChatTranscript } from "@/components/agent/chat-transcript";
+import { ComposerModelSelector } from "@/components/agent/composer/composer-model-selector";
 import { PiProjectTrustNotice } from "@/components/agent/pi-project-trust-notice";
 import type { AgentPanelProps } from "@/components/agent/types";
 import { useAgentPanel } from "@/components/agent/use-agent-panel";
 import { PaneHeader } from "@/components/shell/pane-header";
+import { useAgentSessionStore } from "@/lib/agent/agent-session-store";
 import { cn } from "@/lib/core/utils";
 
 const COMPOSER_DEFAULT_HEIGHT_PX = 208;
@@ -28,10 +27,7 @@ const COMPOSER_COMPACT_THRESHOLD_PX = 160;
 const WINDOW_COMPACT_THRESHOLD_PX = 600;
 const TRANSCRIPT_MIN_HEIGHT_PX = 160;
 
-// PERF: memoized at the usage site (definition file shared) — every prop is a
-// primitive, stable state, or an identity-stable handler, so the config bar
-// bails out on unrelated panel re-renders (streaming phase flips, typing).
-const AgentConfigBarMemo = memo(AgentConfigBar);
+const ComposerModelSelectorMemo = memo(ComposerModelSelector);
 
 function initialComposerHeightPx(): number {
 	if (typeof window === "undefined") return COMPOSER_DEFAULT_HEIGHT_PX;
@@ -54,7 +50,7 @@ export const AgentPanel = memo(function AgentPanel({
 	className,
 	headerActions,
 	autoFocus = false,
-	title = "Chat",
+	title: panelTitle,
 	onOpenAgentSettings,
 	onOpenSource,
 	initialAgentId = null,
@@ -66,6 +62,10 @@ export const AgentPanel = memo(function AgentPanel({
 	wide = false,
 }: AgentPanelProps) {
 	const { t } = useTranslation("agent");
+	const title = panelTitle ?? t("tabs.new");
+	const conversationTitle = useAgentSessionStore(
+		(s) => s.sessions.find((session) => session.id === s.activeTabId)?.title,
+	);
 	const panel = useAgentPanel({
 		vaultPath,
 		selectedPath,
@@ -224,7 +224,6 @@ export const AgentPanel = memo(function AgentPanel({
 		openHistorySession,
 		removeHistorySession,
 		options,
-		selectedAgentId,
 		hasRunningSessions,
 		selectAgent,
 		composerText,
@@ -249,6 +248,8 @@ export const AgentPanel = memo(function AgentPanel({
 		showMentionMenu,
 		mentionBrowseRoot,
 		mentionOptions,
+		recentMentionPaths,
+		mentionSessions,
 		mentionActiveIndex,
 		mentionCandidates,
 		leaveMentionFolder,
@@ -276,7 +277,6 @@ export const AgentPanel = memo(function AgentPanel({
 		toggleFavorite,
 		collaborationOptions,
 		collaborationModeId,
-		selectedCollaborationName,
 		pickCollaborationMode,
 		effortOptions,
 		reasoningEffort,
@@ -308,7 +308,7 @@ export const AgentPanel = memo(function AgentPanel({
 	});
 
 	// PERF: latest-ref wrappers keep memoized children (ChatTranscript,
-	// AgentConfigBar) props identity-stable — the sub-hooks return plain
+	// configuration) props identity-stable — the sub-hooks return plain
 	// functions whose identity changes every render. Wrappers always call
 	// the freshest handler, so stability never means stale closures.
 	const latestTranscriptHandlersRef = useRef({
@@ -381,38 +381,10 @@ export const AgentPanel = memo(function AgentPanel({
 						/>
 					}
 				>
-					<AgentSwitcher
-						options={options}
-						selected={selected}
-						selectedAgentId={selectedAgentId}
-						disabled={hasRunningSessions || switching || submitting}
-						onSelect={(opt) => void selectAgent(opt)}
-						onOpenAgentSettings={onOpenAgentSettings}
-					/>
+					<span className="min-w-0 truncate text-sm font-medium">
+						{conversationTitle || title}
+					</span>
 				</PaneHeader>
-
-				<AgentConfigBarMemo
-					modelSelectorOpen={modelSelectorOpen}
-					onModelSelectorOpenChange={setModelSelectorOpen}
-					models={models}
-					groupedModels={groupedModels}
-					modelId={modelId}
-					selectedModelName={selectedModelName}
-					favoriteIds={favoriteIds}
-					warming={warming}
-					onPickModel={handlePickModel}
-					onToggleFavorite={toggleFavorite}
-					collaborationOptions={collaborationOptions}
-					collaborationModeId={collaborationModeId}
-					selectedCollaborationName={selectedCollaborationName}
-					onPickCollaborationMode={pickCollaborationMode}
-					effortOptions={effortOptions}
-					reasoningEffort={reasoningEffort}
-					onReasoningEffortChange={pickReasoningEffort}
-					fastAvailable={fastAvailable}
-					fastEnabled={fastEnabled}
-					onFastEnabledToggle={toggleFastEnabled}
-				/>
 
 				<div ref={bodyRef} className="flex min-h-0 flex-1 flex-col">
 					<ChatTranscript
@@ -465,6 +437,7 @@ export const AgentPanel = memo(function AgentPanel({
 							<button
 								type="button"
 								aria-label={t("composer.resizeHandle")}
+								data-ui-action="agent.composer.resize"
 								title={t("composer.resizeHandle")}
 								className="group relative h-2 shrink-0 cursor-row-resize touch-none bg-muted/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 								onPointerDown={onComposerResizePointerDown}
@@ -474,6 +447,42 @@ export const AgentPanel = memo(function AgentPanel({
 							</button>
 
 							<AgentComposer
+								selectedPath={selectedPath}
+								config={
+									<ComposerModelSelectorMemo
+										agentOptions={options}
+										activeAgent={selected}
+										agentSwitchDisabled={
+											hasRunningSessions || switching || submitting
+										}
+										onPickAgent={(option) => void selectAgent(option)}
+										onOpenAgentSettings={onOpenAgentSettings}
+										open={modelSelectorOpen}
+										onOpenChange={setModelSelectorOpen}
+										models={models}
+										groupedModels={groupedModels}
+										modelId={modelId}
+										selectedModelName={selectedModelName}
+										favoriteIds={favoriteIds}
+										warming={warming}
+										onPickModel={handlePickModel}
+										onToggleFavorite={toggleFavorite}
+										collaborationOptions={collaborationOptions}
+										collaborationModeId={collaborationModeId}
+										onPickCollaborationMode={pickCollaborationMode}
+										effortOptions={effortOptions}
+										reasoningEffort={reasoningEffort}
+										onReasoningEffortChange={pickReasoningEffort}
+										fastAvailable={fastAvailable}
+										fastEnabled={fastEnabled}
+										onToggleFast={toggleFastEnabled}
+									/>
+								}
+								permissionRequest={permissionRequest}
+								onPermissionDismiss={(id) => {
+									if (permissionRequest?.requestId === id)
+										setPermissionRequest(null);
+								}}
 								wide={wide}
 								autoFocus={autoFocus}
 								heightPx={composerDisplayHeightPx}
@@ -520,6 +529,8 @@ export const AgentPanel = memo(function AgentPanel({
 								showMentionMenu={showMentionMenu}
 								mentionBrowseRoot={mentionBrowseRoot}
 								mentionOptions={mentionOptions}
+								recentMentionPaths={recentMentionPaths}
+								mentionSessions={mentionSessions}
 								mentionActiveIndex={mentionActiveIndex}
 								mentionCandidates={mentionCandidates}
 								onLeaveMentionFolder={leaveMentionFolder}
@@ -544,11 +555,6 @@ export const AgentPanel = memo(function AgentPanel({
 					) : null}
 				</div>
 			</div>
-
-			<AgentPermissionDialog
-				permissionRequest={permissionRequest}
-				onDismiss={() => setPermissionRequest(null)}
-			/>
 		</section>
 	);
 });

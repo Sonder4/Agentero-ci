@@ -1625,7 +1625,10 @@ export type AgentSkill = {
 	id: string,
 	name: string,
 	description?: string,
+	source: AgentSkillSource,
 };
+
+export type AgentSkillSource = "vault" | "user" | "agent";
 
 /**
  *  Phase transition of an in-flight agent turn, driving the streaming UI's

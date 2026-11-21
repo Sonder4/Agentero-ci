@@ -6,7 +6,6 @@ import { ImageIcon, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-	PromptInputButton,
 	PromptInputSubmit,
 	usePromptInputAttachments,
 } from "@/components/agent/composer/prompt-input";
@@ -37,7 +36,7 @@ export function ComposerImageAttachments({
 	return (
 		<div
 			className={cn(
-				"mb-2 flex flex-wrap gap-1.5",
+				"flex flex-wrap gap-1",
 				compact &&
 					"mb-0 max-w-[30%] shrink-0 flex-nowrap gap-1 overflow-hidden",
 			)}
@@ -50,15 +49,16 @@ export function ComposerImageAttachments({
 						key={file.id}
 						size="xs"
 						className={cn(
-							"inline-flex items-center border bg-muted/20 text-foreground text-xs transition-colors hover:bg-muted",
+							"inline-flex items-center border-0 bg-muted/55 text-foreground text-xs transition-colors hover:bg-muted",
 							compact
 								? "size-7 min-w-0 shrink-0 justify-center rounded-full p-0"
-								: "h-8 max-w-full gap-1.5 rounded-full px-1.5 pr-2",
+								: "h-6 max-w-full gap-1 rounded-full px-1 pr-1.5",
 						)}
 						title={t("composer.removeAttachedImage")}
 					>
 						<AttachmentTrigger
-							aria-label={t("composer.removeAttachedImage")}
+							aria-label={`${t("composer.removeAttachedImage")} · ${label}`}
+							data-ui-action={`agent.composer.removeImage.${file.id}`}
 							onClick={() => attachments.remove(file.id)}
 						/>
 						<AttachmentMedia variant="image" className="size-5!">
@@ -90,17 +90,13 @@ export function ComposerImageAttachments({
 	);
 }
 
-export function ComposerAttachImageButton({
-	disabled,
-}: {
-	disabled?: boolean;
-}) {
+export function usePickComposerImages() {
 	const { t } = useTranslation("agent");
 	const attachments = usePromptInputAttachments();
 	const [picking, setPicking] = useState(false);
 
-	const onAttachClick = async () => {
-		if (disabled || picking) return;
+	const pickImages = async () => {
+		if (picking) return;
 		const remaining = Math.max(
 			0,
 			COMPOSER_IMAGE_MAX_FILES - attachments.files.length,
@@ -148,18 +144,7 @@ export function ComposerAttachImageButton({
 		}
 	};
 
-	return (
-		<PromptInputButton
-			type="button"
-			className="size-7 text-foreground"
-			disabled={disabled || picking}
-			onClick={() => void onAttachClick()}
-			tooltip={t("composer.attachImage")}
-			aria-label={t("composer.attachImage")}
-		>
-			<ImageIcon className="size-3.5" />
-		</PromptInputButton>
-	);
+	return { pickImages, picking };
 }
 
 export function ComposerSubmitControl({
@@ -184,6 +169,7 @@ export function ComposerSubmitControl({
 	const idleEmpty = !stop && !canSubmit;
 	return (
 		<PromptInputSubmit
+			data-ui-action={stop ? "agent.composer.stop" : "agent.composer.send"}
 			className={cn(
 				// Filled circle: match attach/context footprint (`size-7`); solid fill like ChatGPT send.
 				"size-7 shrink-0 rounded-full border-0 shadow-none disabled:opacity-100",

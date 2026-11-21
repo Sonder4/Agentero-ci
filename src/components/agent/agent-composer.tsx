@@ -1,7 +1,8 @@
-import { ImageIcon } from "lucide-react";
+import { ImageIcon, Quote, Sparkles, X } from "lucide-react";
 import {
 	type KeyboardEvent,
 	type DragEvent as ReactDragEvent,
+	type ReactNode,
 	type RefObject,
 	useCallback,
 	useEffect,
@@ -9,6 +10,8 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
+import { ComposerAddMenu } from "@/components/agent/composer/composer-add-menu";
 import {
 	ComposerAnnotations,
 	type SelectionHoverAnchor,
@@ -25,6 +28,7 @@ import { ComposerDropTarget } from "@/components/agent/composer/composer-drop-ta
 import type { ComposerInlineInputHandle } from "@/components/agent/composer/composer-inline-input";
 import { ComposerInlineInput } from "@/components/agent/composer/composer-inline-input";
 import { ComposerMentionMenu } from "@/components/agent/composer/composer-mention-menu";
+import { ComposerPermission } from "@/components/agent/composer/composer-permission";
 import { ComposerQueue } from "@/components/agent/composer/composer-queue";
 import {
 	ComposerSkillMenu,
@@ -42,14 +46,17 @@ import {
 import { useComposerFileDrag } from "@/components/agent/hooks/use-composer-file-drag";
 import type { QueuedPrompt } from "@/components/agent/types";
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
-import type { AgentSkill, PromptImage } from "@/lib/agent";
+import { useTexRoot } from "@/hooks/use-tex-root";
+import type { AgentSkill, PermissionRequest, PromptImage } from "@/lib/agent";
 import {
 	useAgentSessionScope,
 	useAgentSessionStore,
 } from "@/lib/agent/agent-session-store";
 import { annotationOrdinal } from "@/lib/agent/annotation-prompt";
+import type { ChatSessionHistoryItem } from "@/lib/agent/chat-state";
 import {
 	extractMentionPaths,
+	extractSelectionTokens,
 	extractVisualIds,
 } from "@/lib/agent/composer-inline-tokens";
 import { openMentionTarget } from "@/lib/agent/mention-open";
@@ -61,11 +68,18 @@ import {
 	fileUiPartToPromptImage,
 	promptImageToFile,
 } from "@/lib/agent/prompt-image";
+import {
+	createSelectionContext,
+	pinSelection,
+} from "@/lib/agent/selection-store";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
 import type { PdfVisualDraft } from "@/lib/agent/visual-context-store";
 import { notifyError } from "@/lib/core/notify";
+import { normalizePath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { registerAgentHandoffReaders } from "@/lib/shell/workspace-broadcast";
+import { texBuildStore } from "@/lib/tex/build-state";
+import { parseLatexLog } from "@/lib/tex/log-problems";
 
 /** Copies live attachments into the handoff snapshot (blob URLs die with this webview). */
 function PublishHandoffImages() {
@@ -109,6 +123,10 @@ function SeedHandoffImages() {
 
 export type AgentComposerProps = {
 	autoFocus: boolean;
+	selectedPath: string | null;
+	config: ReactNode;
+	permissionRequest: PermissionRequest | null;
+	onPermissionDismiss: (id: string) => void;
 	heightPx?: number;
 	compact?: boolean;
 	/** Full-page surface: extra horizontal inset around the input shell. */
@@ -139,6 +157,8 @@ export type AgentComposerProps = {
 	showMentionMenu: boolean;
 	mentionBrowseRoot: string | null;
 	mentionOptions: string[];
+	recentMentionPaths: string[];
+	mentionSessions: ReadonlyMap<string, ChatSessionHistoryItem>;
 	mentionActiveIndex: number;
 	mentionCandidates: string[];
 	onLeaveMentionFolder: () => void;
@@ -192,7 +212,21 @@ export function AgentComposer(props: AgentComposerProps) {
 		onCancelRun,
 	} = props;
 	const { t } = useTranslation("agent");
+	const texPath = props.selectedPath?.toLowerCase().endsWith(".tex")
+		? props.selectedPath
+		: null;
+	const texRoot = useTexRoot(texPath);
+	const texBuild = useStore(texBuildStore, (state) =>
+		texRoot ? state.byRoot[normalizePath(texRoot)] : undefined,
+	);
+	const diagnostic =
+		texPath && texBuild
+			? parseLatexLog(texBuild.logs.join("\n")).find(
+					(entry) => entry.severity === "error",
+				)
+			: undefined;
 	const hasComposerText = Boolean(composerText.trim());
+	const selections = extractSelectionTokens(composerText);
 	const hasVisualDrafts = extractVisualIds(composerText).some((id) =>
 		visualDrafts.some((draft) => draft.id === id),
 	);
@@ -312,7 +346,7 @@ export function AgentComposer(props: AgentComposerProps) {
 				// Keep the same horizontal inset and bottom gap in both modes so
 				// the InputGroup width / distance to the panel bottom do not jump
 				// when crossing the compact height threshold.
-				"flex shrink-0 flex-col border-t bg-muted/10 pb-3",
+				"mx-auto flex w-full max-w-[35rem] shrink-0 flex-col pb-3",
 				wide ? "px-5 lg:px-10" : "px-3",
 				compact ? "gap-1 pt-2" : "gap-2 pt-3",
 			)}
@@ -324,35 +358,29 @@ export function AgentComposer(props: AgentComposerProps) {
 					onRemoveQueuedMessage={props.onRemoveQueuedMessage}
 				/>
 			) : null}
+			{props.permissionRequest ? (
+				<ComposerPermission
+					key={props.permissionRequest.requestId}
+					request={props.permissionRequest}
+					onDismiss={() => {
+						if (props.permissionRequest)
+							props.onPermissionDismiss(props.permissionRequest.requestId);
+					}}
+				/>
+			) : null}
 			<div
+				hidden={props.permissionRequest !== null}
 				ref={shellRef}
 				data-composer-drop-shell
 				className={cn(
-					"relative flex min-h-0 flex-col gap-1.5 overflow-hidden",
+					"relative min-h-0 flex-col gap-1.5 overflow-hidden",
+					!props.permissionRequest && "flex",
 					// Compact hugs the input row; a fixed height would leave empty
 					// space under the field inside the shell.
 					!compact && heightPx == null && "flex-1",
 				)}
 				style={!compact && heightPx != null ? { height: heightPx } : undefined}
 			>
-				{props.currentFilePath ? (
-					<div
-						className={cn(
-							"flex shrink-0 items-center gap-1.5",
-							compact ? "flex-nowrap overflow-hidden" : "flex-wrap",
-						)}
-					>
-						<ComposerContextChips
-							currentFilePath={props.currentFilePath}
-							currentFileLabel={props.currentFileLabel}
-							mentionChipPaths={[]}
-							directoryPathSet={props.directoryPathSet}
-							paperPathSet={props.paperPathSet}
-							labelForPath={props.labelForPath}
-							onRemoveContextPath={props.onRemoveContextPath}
-						/>
-					</div>
-				) : null}
 				{visualHover && hoveredVisual ? (
 					<VisualReferenceCard
 						draft={hoveredVisual}
@@ -436,23 +464,66 @@ export function AgentComposer(props: AgentComposerProps) {
 								<PopoverAnchor asChild>
 									<ComposerDropTarget
 										className={cn(
-											"relative flex w-full overflow-hidden",
-											compact
-												? // Single-line, vertically centered. py-2.5 matches the
-													// expanded footer pb-2.5 so the send button sits on the
-													// same bottom inset when crossing the compact threshold.
-													"min-h-0 flex-row items-center gap-1 px-3 py-2.5"
-												: "min-h-0 flex-1 flex-col px-3 pt-3",
+											"relative flex w-full flex-col px-3 pt-2",
+											!compact && "min-h-0 flex-1",
 										)}
 										onVaultPathDragOver={onComposerDragOver}
 										onVaultPathDrop={onComposerDrop}
 									>
-										<ComposerImageAttachments compact={compact} />
+										<div className="flex flex-wrap items-center gap-1 empty:hidden">
+											<ComposerContextChips
+												currentFilePath={props.currentFilePath}
+												currentFileLabel={props.currentFileLabel}
+												mentionChipPaths={[]}
+												directoryPathSet={props.directoryPathSet}
+												paperPathSet={props.paperPathSet}
+												labelForPath={props.labelForPath}
+												onRemoveContextPath={props.onRemoveContextPath}
+											/>
+											<ComposerImageAttachments compact={compact} />
+											{props.selectedSkills.map((skill) => (
+												<button
+													key={skill.id}
+													type="button"
+													data-ui-action={`agent.composer.removeSkill.${skill.id}`}
+													aria-label={t("composer.removeSkill", {
+														skill: skill.name,
+													})}
+													title={[
+														skill.description,
+														skill.source
+															? t(`composer.skillSource.${skill.source}`)
+															: "",
+													]
+														.filter(Boolean)
+														.join(" · ")}
+													onClick={() => props.onRemoveSkill(skill.id)}
+													className="flex h-6 max-w-full items-center gap-1 rounded-full bg-muted/55 px-1.5 text-xs hover:bg-muted"
+												>
+													<Sparkles className="size-3 shrink-0" aria-hidden />
+													<span className="truncate">{skill.name}</span>
+													<X
+														className="size-3 shrink-0 text-muted-foreground"
+														aria-hidden
+													/>
+												</button>
+											))}
+											{selections.length ? (
+												<span className="inline-flex h-6 items-center gap-1 rounded-full bg-muted/55 px-1.5 text-xs">
+													<Quote className="size-3" aria-hidden />{" "}
+													{t("composer.selectionCount", {
+														count: selections.length,
+													})}
+												</span>
+											) : null}
+										</div>
 										{/* The three menus stay in this Popover subtree on purpose — PopoverContent needs its context. */}
 										{showMentionMenu ? (
 											<ComposerMentionMenu
 												mentionBrowseRoot={props.mentionBrowseRoot}
 												mentionOptions={props.mentionOptions}
+												recentMentionPaths={props.recentMentionPaths}
+												mentionSessions={props.mentionSessions}
 												mentionActiveIndex={mentionActiveIndex}
 												mentionCandidates={props.mentionCandidates}
 												directoryPathSet={props.directoryPathSet}
@@ -539,37 +610,54 @@ export function AgentComposer(props: AgentComposerProps) {
 												activeTabIsRunning ? "" : t("composer.placeholder")
 											}
 										/>
-										{compact ? (
-											<ComposerSubmitControl
-												canSubmitBase={canSubmitBase}
-												switching={switching}
-												submitting={submitting}
-												activeTabIsRunning={activeTabIsRunning}
-												compact
-												onCancelRun={onCancelRun}
-											/>
-										) : null}
 									</ComposerDropTarget>
 								</PopoverAnchor>
 							</Popover>
 						</PromptInputBody>
-						{compact ? null : (
-							<PromptInputFooter className="flex-wrap items-end gap-x-2 gap-y-1.5 px-3 pb-2.5">
-								<PromptInputTools className="min-w-0 flex-1 flex-wrap gap-1">
-									<ComposerToolbar
-										switching={switching}
-										activeUsage={props.activeUsage}
-									/>
-								</PromptInputTools>
-								<ComposerSubmitControl
-									canSubmitBase={canSubmitBase}
-									switching={switching}
-									submitting={submitting}
-									activeTabIsRunning={activeTabIsRunning}
-									onCancelRun={onCancelRun}
+						<PromptInputFooter className="flex-nowrap items-center gap-1 px-2 pb-2">
+							<PromptInputTools className="min-w-0 flex-1 flex-nowrap gap-1">
+								<ComposerAddMenu
+									disabled={switching}
+									onReference={(trigger) => {
+										const prefix =
+											composerText && !/\s$/.test(composerText) ? " " : "";
+										props.composerInputRef.current?.insertAtCursor(
+											prefix + trigger,
+											true,
+										);
+									}}
+									onDiagnostic={
+										texRoot && texPath
+											? () => {
+													if (!diagnostic) {
+														notifyError(t("composer.noDiagnostic"));
+														return;
+													}
+													const selection = createSelectionContext({
+														text: diagnostic.message,
+														sourcePath: texRoot,
+														origin: "markdown",
+														lineFrom: diagnostic.line ?? undefined,
+														lineTo: diagnostic.line ?? undefined,
+													});
+													if (selection) pinSelection(selection);
+												}
+											: undefined
+									}
 								/>
-							</PromptInputFooter>
-						)}
+								{props.config}
+								{!compact ? (
+									<ComposerToolbar activeUsage={props.activeUsage} />
+								) : null}
+							</PromptInputTools>
+							<ComposerSubmitControl
+								canSubmitBase={canSubmitBase}
+								switching={switching}
+								submitting={submitting}
+								activeTabIsRunning={activeTabIsRunning}
+								onCancelRun={onCancelRun}
+							/>
+						</PromptInputFooter>
 					</PromptInput>
 					{isFileDragOver ? (
 						<div

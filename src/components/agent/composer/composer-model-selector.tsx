@@ -1,28 +1,52 @@
-import { ChevronDown, LoaderCircle, Star } from "lucide-react";
+import { ChevronDown, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ComposerReasoningEffort } from "@/components/agent/composer/composer-reasoning-effort";
+import { useStore } from "zustand";
 import { PromptInputButton } from "@/components/agent/composer/prompt-input";
 import {
-	ModelSelector,
-	ModelSelectorContent,
 	ModelSelectorEmpty,
 	ModelSelectorGroup,
 	ModelSelectorInput,
 	ModelSelectorItem,
 	ModelSelectorList,
-	ModelSelectorTrigger,
 } from "@/components/agent/elements/model-selector";
 import type { GroupedModel } from "@/components/agent/hooks/use-agent-config";
+import { Command } from "@/components/ui/command";
 import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
-import type { AgentEffortChoice, AgentModelChoice } from "@/lib/agent";
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
+import type {
+	AgentEffortChoice,
+	AgentModeChoice,
+	AgentModelChoice,
+} from "@/lib/agent";
+import type { AgentOption } from "@/lib/agent/chat-state";
 import { cn } from "@/lib/core/utils";
+import { patchSettings, settingsStore } from "@/lib/settings/react-store";
+
+const PERMISSION_MODES = ["restricted", "ask", "auto"] as const;
 
 export function ComposerModelSelector({
+	agentOptions,
+	activeAgent,
+	agentSwitchDisabled,
+	onPickAgent,
+	onOpenAgentSettings,
+	collaborationOptions,
+	collaborationModeId,
+	onPickCollaborationMode,
+	fastAvailable,
+	fastEnabled,
+	onToggleFast,
 	open,
 	onOpenChange,
 	models,
@@ -37,6 +61,17 @@ export function ComposerModelSelector({
 	reasoningEffort,
 	onReasoningEffortChange,
 }: {
+	agentOptions: AgentOption[];
+	activeAgent?: AgentOption | null;
+	agentSwitchDisabled: boolean;
+	onPickAgent: (option: AgentOption) => void;
+	onOpenAgentSettings?: () => void;
+	collaborationOptions: AgentModeChoice[];
+	collaborationModeId: string | null;
+	onPickCollaborationMode: (id: string) => void;
+	fastAvailable: boolean;
+	fastEnabled: boolean;
+	onToggleFast: () => void;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	models: AgentModelChoice[];
@@ -51,7 +86,8 @@ export function ComposerModelSelector({
 	reasoningEffort: string | null;
 	onReasoningEffortChange: (id: string) => void;
 }) {
-	const { t } = useTranslation("agent");
+	const { t } = useTranslation(["agent", "settings"]);
+	const permissionMode = useStore(settingsStore, (s) => s.agentPermissionMode);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const selectedItemRef = useRef<HTMLDivElement>(null);
 	const [pendingLocate, setPendingLocate] = useState<string | null>(null);
@@ -101,7 +137,7 @@ export function ComposerModelSelector({
 	}, [highlightedModelId]);
 
 	return (
-		<ModelSelector
+		<Popover
 			open={open}
 			onOpenChange={(next) => {
 				onOpenChange(next);
@@ -112,179 +148,265 @@ export function ComposerModelSelector({
 				}
 			}}
 		>
-			<ModelSelectorTrigger asChild>
+			<PopoverTrigger asChild>
 				<PromptInputButton
 					type="button"
-					className="h-7 min-w-0 max-w-[min(16rem,100%)] shrink gap-1 px-1.5 text-sm font-medium text-foreground"
-					disabled={warming}
-					tooltip={{
-						content:
-							models.length > 0 || selectedModelName
-								? t("models.selectTooltip")
-								: t("models.customOrReportedTooltip"),
-						side: "bottom",
-					}}
+					data-ui-action="agent.composer.modelPill"
+					aria-label={t("composer.configuration")}
+					title={t("composer.configuration")}
+					className="h-7 min-w-0 max-w-full shrink gap-1 rounded-full bg-muted/50 px-2 text-muted-foreground text-xs"
 				>
-					<span className="min-w-0 flex-1 truncate text-sm">
-						{selectedModelName ??
-							(warming ? t("models.loading") : t("models.button"))}
+					<span className="truncate">
+						{activeAgent?.name ?? t("defaultName")}
+						{selectedModelName ? ` · ${selectedModelName}` : ""}
 					</span>
-					<ChevronDown className="size-3 shrink-0 opacity-70" />
+					<ChevronDown className="size-3 shrink-0" aria-hidden />
 				</PromptInputButton>
-			</ModelSelectorTrigger>
-			<ModelSelectorContent
-				className="sm:max-w-md"
+			</PopoverTrigger>
+			<PopoverContent
+				side="top"
+				align="start"
+				aria-label={t("composer.configuration")}
+				className="w-[min(20rem,calc(100vw-1rem))] max-h-[min(30rem,var(--radix-popover-content-available-height))] overflow-auto rounded-xl p-2"
 				onOpenAutoFocus={(event) => {
 					event.preventDefault();
 					searchRef.current?.focus();
 				}}
-				header={
-					modelId || selectedModelName ? (
-						<div className="min-w-0 space-y-2 border-b px-3 py-3">
-							<div className="pr-8 text-xs text-muted-foreground">
-								{t("models.currentSelection")}
-							</div>
-							<div className="flex min-w-0 items-baseline gap-2">
-								{canLocate ? (
-									<Tooltip>
-										<TooltipTrigger asChild>
+			>
+				<div className="grid grid-cols-2 gap-2 p-1 text-muted-foreground text-xs">
+					<ConfigChoice
+						label={t("agentMenu.title")}
+						action="agent.composer.config.agent"
+						value={activeAgent?.key}
+						disabled={agentSwitchDisabled || agentOptions.length === 0}
+						choices={agentOptions.map((option) => ({
+							id: option.key,
+							name: option.name,
+						}))}
+						onChange={(id) => {
+							const option = agentOptions.find(
+								(candidate) => candidate.key === id,
+							);
+							if (option) onPickAgent(option);
+						}}
+					/>
+					<ConfigChoice
+						label={t("settings:agent.permission.label")}
+						action="agent.composer.config.permission"
+						value={permissionMode}
+						choices={PERMISSION_MODES.map((mode) => ({
+							id: mode,
+							name: t(`settings:agent.permission.${mode}.label`),
+						}))}
+						onChange={(id) => {
+							const mode = PERMISSION_MODES.find((value) => value === id);
+							if (mode) patchSettings({ agentPermissionMode: mode });
+						}}
+					/>
+					{effortOptions.length ? (
+						<ConfigChoice
+							label={t("composer.effort.label")}
+							action="agent.composer.config.effort"
+							value={reasoningEffort ?? undefined}
+							disabled={warming}
+							choices={effortOptions}
+							onChange={onReasoningEffortChange}
+						/>
+					) : null}
+					{collaborationOptions.length ? (
+						<ConfigChoice
+							label={t("composer.collaboration.label")}
+							action="agent.composer.config.collaboration"
+							value={collaborationModeId ?? undefined}
+							disabled={warming}
+							choices={collaborationOptions}
+							onChange={onPickCollaborationMode}
+						/>
+					) : null}
+					{fastAvailable ? (
+						<button
+							type="button"
+							aria-pressed={fastEnabled}
+							data-ui-action="agent.composer.config.fast"
+							className="rounded-md px-2 py-1 text-left hover:bg-muted aria-pressed:bg-muted aria-pressed:text-foreground"
+							onClick={onToggleFast}
+						>
+							{t("composer.fastToggle")}
+						</button>
+					) : null}
+					{onOpenAgentSettings ? (
+						<button
+							type="button"
+							data-ui-action="agent.composer.config.settings"
+							className="rounded-md px-2 py-1 text-left hover:bg-muted"
+							onClick={() => {
+								onOpenChange(false);
+								onOpenAgentSettings();
+							}}
+						>
+							{t("agentMenu.openSettings")}
+						</button>
+					) : null}
+				</div>
+				{canLocate ? (
+					<button
+						type="button"
+						data-ui-action="agent.composer.config.locateModel"
+						aria-label={t("models.locateCurrent")}
+						className="w-full truncate rounded-md px-2 py-1 text-left text-muted-foreground text-xs hover:bg-muted"
+						onClick={() => {
+							setModelQuery("");
+							setPendingLocate(modelId);
+						}}
+					>
+						{selectedModelName ?? modelId}
+					</button>
+				) : null}
+				<Command aria-label={t("models.button")}>
+					<ModelSelectorInput
+						ref={searchRef}
+						value={modelQuery}
+						onValueChange={setModelQuery}
+						aria-label={t("models.searchOrCustomPlaceholder")}
+						data-ui-action="agent.composer.config.modelSearch"
+						placeholder={t("models.searchOrCustomPlaceholder")}
+					/>
+					<ModelSelectorList className="max-h-[min(16rem,45dvh)]">
+						{canUseCustomModel ? (
+							<ModelSelectorGroup heading={t("models.customGroup")}>
+								<ModelSelectorItem
+									data-ui-action="agent.composer.config.customModel"
+									value={customModelId}
+									disabled={warming}
+									onSelect={() => onPickModel(customModelId)}
+								>
+									<span className="flex-1 truncate">
+										{t("models.useCustom", { id: customModelId })}
+									</span>
+								</ModelSelectorItem>
+							</ModelSelectorGroup>
+						) : null}
+						{groupedModels.map((group) => (
+							<ModelSelectorGroup key={group.id} heading={group.heading}>
+								{group.items.map((model) => {
+									const favorited = favoriteIds.includes(model.id);
+									const selected = modelId === model.id;
+									return (
+										<ModelSelectorItem
+											key={`${group.id}-${model.id}`}
+											ref={
+												selected && !group.isFavorites
+													? selectedItemRef
+													: undefined
+											}
+											disabled={warming}
+											data-checked={selected}
+											data-ui-action={`agent.composer.config.model.${group.id}.${model.id}`}
+											value={`${model.name} ${model.id}${
+												group.isFavorites ? "\u200b" : ""
+											}`}
+											onSelect={() => onPickModel(model.id)}
+											className={cn(
+												highlightedModelId === model.id &&
+													!group.isFavorites &&
+													"ring-2 ring-inset ring-primary/50",
+												selected &&
+													"bg-accent font-medium text-accent-foreground data-selected:bg-accent",
+											)}
+										>
+											<span className="flex-1 truncate">{model.name}</span>
 											<button
 												type="button"
-												className="flex h-7 min-w-0 items-center rounded-sm text-left font-medium outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
-												onClick={() => {
-													setModelQuery("");
-													setPendingLocate(modelId);
-												}}
-											>
-												<span className="truncate">
-													{selectedModelName ?? modelId}
-												</span>
-											</button>
-										</TooltipTrigger>
-										<TooltipContent>{t("models.locateCurrent")}</TooltipContent>
-									</Tooltip>
-								) : (
-									<span
-										className="min-w-0 truncate font-medium"
-										title={selectedModelName ?? modelId ?? undefined}
-									>
-										{selectedModelName ?? modelId}
-									</span>
-								)}
-								{effortOptions.length > 0 ? (
-									<ComposerReasoningEffort
-										options={effortOptions}
-										value={reasoningEffort}
-										disabled={warming}
-										onChange={onReasoningEffortChange}
-									/>
-								) : null}
-								{warming ? (
-									<LoaderCircle
-										className="size-3.5 shrink-0 self-center animate-spin motion-reduce:animate-none text-muted-foreground"
-										aria-label={t("models.loading")}
-									/>
-								) : null}
-							</div>
-						</div>
-					) : null
-				}
-			>
-				<ModelSelectorInput
-					ref={searchRef}
-					value={modelQuery}
-					onValueChange={setModelQuery}
-					placeholder={t("models.searchOrCustomPlaceholder")}
-				/>
-				<ModelSelectorList className="max-h-[min(16rem,45dvh)]">
-					{canUseCustomModel ? (
-						<ModelSelectorGroup heading={t("models.customGroup")}>
-							<ModelSelectorItem
-								value={customModelId}
-								disabled={warming}
-								onSelect={() => onPickModel(customModelId)}
-							>
-								<span className="flex-1 truncate">
-									{t("models.useCustom", { id: customModelId })}
-								</span>
-							</ModelSelectorItem>
-						</ModelSelectorGroup>
-					) : null}
-					{groupedModels.map((group) => (
-						<ModelSelectorGroup key={group.id} heading={group.heading}>
-							{group.items.map((model) => {
-								const favorited = favoriteIds.includes(model.id);
-								const selected = modelId === model.id;
-								return (
-									<ModelSelectorItem
-										key={`${group.id}-${model.id}`}
-										ref={
-											selected && !group.isFavorites
-												? selectedItemRef
-												: undefined
-										}
-										disabled={warming}
-										data-checked={selected}
-										value={`${model.name} ${model.id}${
-											group.isFavorites ? "\u200b" : ""
-										}`}
-										onSelect={() => onPickModel(model.id)}
-										className={cn(
-											highlightedModelId === model.id &&
-												!group.isFavorites &&
-												"ring-2 ring-inset ring-primary/50",
-											selected &&
-												"bg-accent font-medium text-accent-foreground data-selected:bg-accent",
-										)}
-									>
-										<span className="flex-1 truncate">{model.name}</span>
-										<button
-											type="button"
-											aria-label={
-												favorited
-													? t("models.removeFromFavorites")
-													: t("models.addToFavorites")
-											}
-											title={
-												favorited
-													? t("models.removeFromFavorites")
-													: t("models.addToFavorites")
-											}
-											className={cn(
-												"rounded p-0.5 text-muted-foreground transition hover:text-foreground",
-												favorited
-													? "opacity-100"
-													: "opacity-0 group-hover/command-item:opacity-100 group-data-selected/command-item:opacity-100",
-											)}
-											onClick={(e) => {
-												e.stopPropagation();
-												e.preventDefault();
-												onToggleFavorite(model.id);
-											}}
-											onPointerDown={(e) => e.stopPropagation()}
-											onMouseDown={(e) => e.stopPropagation()}
-										>
-											<Star
+												data-ui-action={`agent.composer.config.favorite.${group.id}.${model.id}`}
+												aria-label={
+													favorited
+														? t("models.removeFromFavorites")
+														: t("models.addToFavorites")
+												}
+												title={
+													favorited
+														? t("models.removeFromFavorites")
+														: t("models.addToFavorites")
+												}
 												className={cn(
-													"size-3.5",
-													favorited && "fill-current text-amber-500",
+													"rounded p-0.5 text-muted-foreground transition hover:text-foreground",
+													favorited
+														? "opacity-100"
+														: "opacity-0 group-hover/command-item:opacity-100 group-data-selected/command-item:opacity-100",
 												)}
-											/>
-										</button>
-									</ModelSelectorItem>
-								);
-							})}
-						</ModelSelectorGroup>
+												onClick={(e) => {
+													e.stopPropagation();
+													e.preventDefault();
+													onToggleFavorite(model.id);
+												}}
+												onPointerDown={(e) => e.stopPropagation()}
+												onMouseDown={(e) => e.stopPropagation()}
+											>
+												<Star
+													className={cn(
+														"size-3.5",
+														favorited && "fill-current text-amber-500",
+													)}
+												/>
+											</button>
+										</ModelSelectorItem>
+									);
+								})}
+							</ModelSelectorGroup>
+						))}
+						<ModelSelectorEmpty>
+							{canUseCustomModel
+								? null
+								: models.length === 0
+									? t("models.emptyNoneCustom")
+									: t("models.emptyNoMatch")}
+						</ModelSelectorEmpty>
+					</ModelSelectorList>
+				</Command>
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+function ConfigChoice({
+	label,
+	action,
+	value,
+	disabled,
+	choices,
+	onChange,
+}: {
+	label: string;
+	action: string;
+	value?: string;
+	disabled?: boolean;
+	choices: { id: string; name: string }[];
+	onChange: (id: string) => void;
+}) {
+	return (
+		<div className="min-w-0">
+			<div className="truncate px-1">{label}</div>
+			<Select value={value ?? ""} disabled={disabled} onValueChange={onChange}>
+				<SelectTrigger
+					size="sm"
+					aria-label={label}
+					data-ui-action={action}
+					className="w-full border-0 bg-muted/60 px-2"
+				>
+					<SelectValue placeholder={label} />
+				</SelectTrigger>
+				<SelectContent position="popper">
+					{choices.map((choice) => (
+						<SelectItem
+							key={choice.id}
+							value={choice.id}
+							data-ui-action={`${action}.${choice.id}`}
+						>
+							{choice.name || choice.id}
+						</SelectItem>
 					))}
-					<ModelSelectorEmpty>
-						{canUseCustomModel
-							? null
-							: models.length === 0
-								? t("models.emptyNoneCustom")
-								: t("models.emptyNoMatch")}
-					</ModelSelectorEmpty>
-				</ModelSelectorList>
-			</ModelSelectorContent>
-		</ModelSelector>
+				</SelectContent>
+			</Select>
+		</div>
 	);
 }

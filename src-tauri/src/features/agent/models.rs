@@ -275,11 +275,20 @@ pub struct RunOnceRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub enum AgentSkillSource {
+    Vault,
+    User,
+    Agent,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentSkill {
     pub id: String,
     pub name: String,
     #[serde(default)]
     pub description: String,
+    pub source: AgentSkillSource,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

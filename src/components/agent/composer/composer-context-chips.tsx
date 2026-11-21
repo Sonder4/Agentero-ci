@@ -40,12 +40,7 @@ function ChipExpandTrail({
 	const trimmed = label.trim();
 	if (!trimmed && !withRemove) return null;
 	return (
-		<span
-			className={cn(
-				"grid min-w-0 transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none",
-				"grid-cols-[0fr] group-hover:grid-cols-[1fr] group-focus-visible:grid-cols-[1fr]",
-			)}
-		>
+		<span className={cn("grid min-w-0 grid-cols-[1fr]")}>
 			<span className="min-w-0 overflow-hidden">
 				<span className="ml-1 flex max-w-[8rem] items-center gap-1 whitespace-nowrap">
 					{trimmed ? (
@@ -64,7 +59,7 @@ function ChipExpandTrail({
 
 function chipShellClass(extra?: string) {
 	return cn(
-		"group inline-flex h-7 max-w-full items-center rounded-full border bg-muted/20 px-1.5 text-foreground text-xs transition-colors hover:bg-muted",
+		"inline-flex h-6 max-w-full items-center rounded-full bg-muted/55 px-1.5 text-foreground text-xs transition-colors hover:bg-muted",
 		extra,
 	);
 }
@@ -99,6 +94,7 @@ export function ComposerContextChips({
 					className={chipShellClass()}
 					onClick={() => onRemoveContextPath(currentFilePath)}
 					aria-label={t("composer.currentFileRemove")}
+					data-ui-action="agent.composer.removeCurrentFile"
 				>
 					<ContextPathIcon
 						path={currentFilePath}

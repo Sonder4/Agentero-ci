@@ -43,10 +43,6 @@
 		"title": "Codex instruction budget warning",
 		"description": "The 32KB limit also counts global instructions (~/.codex/AGENTS.md) and thread instructions. This does not necessarily mean the current Vault AGENTS.md is over the limit."
 	},
-	"switchAgent": "Switch ACP agent",
-	"configBar": {
-		"label": "Model and session options"
-	},
 	"suggestions": {
 		"summarizePaper": "Summarize the open paper",
 		"askLibrary": "Ask a question across my library",
@@ -92,6 +88,31 @@
 		"openSettings": "Open Agent settings"
 	},
 	"composer": {
+		"add": "Add to message",
+		"addReference": "File or paper",
+		"addSkill": "Skill",
+		"addDiagnostic": "Compile diagnostic",
+		"noDiagnostic": "There is no compile error to attach.",
+		"selectionCount_one": "{{count}} selection",
+		"selectionCount_other": "{{count}} selections",
+		"configuration": "Agent and model settings",
+		"newChatDescription": "Start a new conversation",
+		"commandBusy": "Wait for the current response to finish.",
+		"noCommandDescription": "No description provided",
+		"skillSource": {
+			"vault": "Vault",
+			"user": "User",
+			"agent": "Agent"
+		},
+		"groups": {
+			"recent": "Recent",
+			"files": "Files and papers",
+			"plaza": "Plaza",
+			"sessions": "Conversations",
+			"builtin": "Built-in",
+			"commands": "Agent commands",
+			"skills": "Skills"
+		},
 		"inputLabel": "Agent prompt",
 		"placeholder": "How can I help you today?",
 		"queueLabel": "Queued",

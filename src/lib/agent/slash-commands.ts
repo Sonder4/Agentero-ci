@@ -10,7 +10,8 @@ export type AcpCommand = {
 	 * Slash-menu source. ACP commands are sent as text; local skills attach the
 	 * skill token so the Host can inject the SKILL.md body and skillIds.
 	 */
-	kind?: "command" | "skill";
+	kind?: "command" | "skill" | "builtin";
+	disabledReason?: string;
 	title: string;
 	description: string;
 	inputHint?: string;

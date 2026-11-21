@@ -1,6 +1,6 @@
 use crate::core::error::AppError;
 use crate::core::frontmatter::{frontmatter_block, scalar_field};
-use crate::features::agent::models::{AgentSkill, AgentTemplate};
+use crate::features::agent::models::{AgentSkill, AgentSkillSource, AgentTemplate};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -78,22 +78,23 @@ pub fn skill_activation_prefix(skill_ids: &[String], style: SkillMentionStyle) -
     }
 }
 
-fn skill_roots(vault_path: Option<&str>) -> Vec<PathBuf> {
+fn skill_roots(vault_path: Option<&str>) -> Vec<(PathBuf, AgentSkillSource)> {
     let mut roots = Vec::new();
     // Vault-local skills first (highest priority when same id exists later roots are skipped).
     if let Some(vault) = vault_path.map(Path::new).filter(|path| path.is_dir()) {
-        roots.push(vault.join(".agents/skills"));
+        roots.push((vault.join(".agents/skills"), AgentSkillSource::Vault));
     }
     if let Some(home) = dirs::home_dir() {
-        roots.push(home.join(".agents/skills"));
-        roots.push(
+        roots.push((home.join(".agents/skills"), AgentSkillSource::User));
+        roots.push((
             std::env::var_os("CODEX_HOME")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| home.join(".codex"))
                 .join("skills"),
-        );
+            AgentSkillSource::Agent,
+        ));
         // Claude Code / Claude Desktop user skills (e.g. paper-reader).
-        roots.push(home.join(".claude/skills"));
+        roots.push((home.join(".claude/skills"), AgentSkillSource::Agent));
     }
     roots
 }
@@ -107,10 +108,10 @@ fn parse_skill_metadata(content: &str, fallback_name: &str) -> (String, String) 
     (name, description)
 }
 
-fn skill_candidates(vault_path: Option<&str>) -> Vec<(String, PathBuf)> {
+fn skill_candidates(vault_path: Option<&str>) -> Vec<(String, PathBuf, AgentSkillSource)> {
     let mut seen = HashSet::new();
     let mut candidates = Vec::new();
-    for root in skill_roots(vault_path) {
+    for (root, source) in skill_roots(vault_path) {
         let Ok(entries) = fs::read_dir(root) else {
             continue;
         };
@@ -129,7 +130,7 @@ fn skill_candidates(vault_path: Option<&str>) -> Vec<(String, PathBuf)> {
             }
             let path = entry.path().join("SKILL.md");
             if path.is_file() {
-                candidates.push((id, path));
+                candidates.push((id, path, source.clone()));
             }
         }
     }
@@ -139,13 +140,14 @@ fn skill_candidates(vault_path: Option<&str>) -> Vec<(String, PathBuf)> {
 pub fn list_agent_skills(vault_path: Option<&str>) -> Vec<AgentSkill> {
     skill_candidates(vault_path)
         .into_iter()
-        .filter_map(|(id, path)| {
+        .filter_map(|(id, path, source)| {
             let content = fs::read_to_string(path).ok()?;
             let (name, description) = parse_skill_metadata(&content, &id);
             Some(AgentSkill {
                 id,
                 name,
                 description,
+                source,
             })
         })
         .collect()
@@ -200,7 +202,7 @@ pub fn load_skill_instructions(
     let candidates = skill_candidates(vault_path);
     let mut blocks = Vec::new();
     for skill_id in skill_ids {
-        let Some((_, path)) = candidates.iter().find(|(id, _)| id == skill_id) else {
+        let Some((_, path, _)) = candidates.iter().find(|(id, _, _)| id == skill_id) else {
             return Err(AppError::message(format!(
                 "local skill `{skill_id}` was not found"
             )));

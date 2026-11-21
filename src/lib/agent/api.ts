@@ -175,6 +175,7 @@ export type AgentSkill = {
 	id: string;
 	name: string;
 	description: string;
+	source?: "vault" | "user" | "agent";
 };
 
 export type AgentResultPayload = {

@@ -478,6 +478,8 @@ export function useAgentPanel({
 		showMentionMenu,
 		mentionBrowseRoot,
 		mentionOptions,
+		recentMentionPaths,
+		mentionSessions,
 		mentionActiveIndex,
 		mentionCandidates,
 		leaveMentionFolder,
@@ -517,6 +519,7 @@ export function useAgentPanel({
 		sessionId: activeTabId,
 		lines,
 		activeTabIsRunning,
+		onNewConversation: () => void newConversation(),
 		cancelCurrentRun,
 	});
 
@@ -839,6 +842,8 @@ export function useAgentPanel({
 		showMentionMenu,
 		mentionBrowseRoot,
 		mentionOptions,
+		recentMentionPaths,
+		mentionSessions,
 		mentionActiveIndex,
 		mentionCandidates,
 		leaveMentionFolder,

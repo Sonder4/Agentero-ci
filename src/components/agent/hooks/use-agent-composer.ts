@@ -15,6 +15,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import type { ComposerInlineInputHandle } from "@/components/agent/composer/composer-inline-input";
 import type { AgentPanelRefs } from "@/components/agent/hooks/use-agent-panel-context";
 import { useChatInputTarget } from "@/components/agent/hooks/use-chat-input-target";
@@ -25,8 +26,11 @@ import {
 } from "@/hooks/use-app-stores";
 import type { useSessionComposerState } from "@/hooks/use-session-composer-state";
 import type { AgentSkill } from "@/lib/agent";
-import { useAgentSessionScope } from "@/lib/agent/agent-session-store";
-import type { ChatLine } from "@/lib/agent/chat-state";
+import {
+	useAgentSessionScope,
+	useAgentSessionStore,
+} from "@/lib/agent/agent-session-store";
+import type { ChatLine, ChatSessionHistoryItem } from "@/lib/agent/chat-state";
 import {
 	appendMissingInlineTokens,
 	encodeCommandToken,
@@ -67,9 +71,13 @@ import {
 	mentionPathHasChildren,
 	pushRecentMentionPath,
 } from "@/lib/agent/mention";
-import { isPlazaCollectionPath } from "@/lib/agent/plaza-mention";
+import {
+	isPlazaCollectionPath,
+	isPlazaMentionPath,
+} from "@/lib/agent/plaza-mention";
 import { stripPromptEnvelopeForDisplay } from "@/lib/agent/prompt-display";
 import {
+	createSelectionContext,
 	removeSelection,
 	type SelectionContext,
 } from "@/lib/agent/selection-store";
@@ -133,6 +141,7 @@ export type UseAgentComposerOptions = {
 	sessionId: string;
 	lines: ChatLine[];
 	activeTabIsRunning: boolean;
+	onNewConversation: () => void;
 	cancelCurrentRun: () => Promise<void>;
 };
 
@@ -153,6 +162,8 @@ export type AgentComposer = {
 	showMentionMenu: boolean;
 	mentionBrowseRoot: string | null;
 	mentionOptions: string[];
+	recentMentionPaths: string[];
+	mentionSessions: ReadonlyMap<string, ChatSessionHistoryItem>;
 	mentionCandidates: string[];
 	leaveMentionFolder: () => void;
 	enterMentionFolder: (path: string) => void;
@@ -210,8 +221,11 @@ export function useAgentComposer({
 	sessionId,
 	lines,
 	activeTabIsRunning,
+	onNewConversation,
 	cancelCurrentRun,
 }: UseAgentComposerOptions): AgentComposer {
+	const { t } = useTranslation("agent");
+	const sessions = useAgentSessionStore((state) => state.sessions);
 	const { scopeId } = useAgentSessionScope();
 	// PDF visual drafts follow the rail composer only.
 	const railScope = scopeId === null;
@@ -485,7 +499,7 @@ export function useAgentComposer({
 
 	const mentionOptions = useMemo(() => {
 		if (!mentionMatch) return [];
-		return filterMentionOptions({
+		const paths = filterMentionOptions({
 			candidates: mentionCandidates,
 			query: mentionQuery,
 			exclude: contextPaths,
@@ -495,6 +509,11 @@ export function useAgentComposer({
 			pinned: pinnedMentionPaths,
 			limit: 8,
 		});
+		const group = (path: string) =>
+			recentMentionPaths.includes(path) ? 0 : isPlazaMentionPath(path) ? 2 : 1;
+		return mentionBrowseRoot
+			? paths
+			: paths.sort((left, right) => group(left) - group(right));
 	}, [
 		contextPaths,
 		mentionBrowseRoot,
@@ -505,6 +524,33 @@ export function useAgentComposer({
 		pinnedMentionPaths,
 		recentMentionPaths,
 	]);
+	const mentionSessions = useMemo(() => {
+		const matching =
+			!mentionMatch || mentionBrowseRoot || !vaultPath
+				? []
+				: sessions
+						.filter(
+							(session) =>
+								session.id !== sessionId &&
+								session.lines.length > 0 &&
+								session.title.toLocaleLowerCase().includes(mentionQuery),
+						)
+						.slice(0, 4);
+		return new Map(
+			matching.map((session) => [`session:${session.id}`, session]),
+		);
+	}, [
+		mentionBrowseRoot,
+		mentionMatch,
+		mentionQuery,
+		sessionId,
+		sessions,
+		vaultPath,
+	]);
+	const mentionRows = useMemo(
+		() => [...mentionOptions, ...mentionSessions.keys()],
+		[mentionOptions, mentionSessions],
+	);
 
 	const enterMentionFolder = useCallback((path: string) => {
 		setMentionBrowseRoot(path);
@@ -539,25 +585,48 @@ export function useAgentComposer({
 	const slashCommands = acpCommandsByAgent[selectedAgentId ?? ""] ?? [];
 	const slashOptions = useMemo(() => {
 		if (!slashMatch) return [];
-		return buildSlashOptions(slashCommands, skills, slashQuery, {
+		const options = buildSlashOptions(slashCommands, skills, slashQuery, {
 			selectedSkillIds: new Set(selectedSkillIds),
 		});
-	}, [slashCommands, slashMatch, slashQuery, selectedSkillIds, skills]);
+		const command: AcpCommand = {
+			id: "builtin:new-chat",
+			name: "new-chat",
+			prefix: "/",
+			kind: "builtin",
+			title: t("tabs.new"),
+			description: t("composer.newChatDescription"),
+			disabledReason: activeTabIsRunning
+				? t("composer.commandBusy")
+				: undefined,
+		};
+		return command.name.includes(slashQuery) ||
+			command.title.toLocaleLowerCase().includes(slashQuery)
+			? [command, ...options]
+			: options;
+	}, [
+		slashCommands,
+		slashMatch,
+		slashQuery,
+		selectedSkillIds,
+		skills,
+		activeTabIsRunning,
+		t,
+	]);
 
 	const showMentionMenu =
 		!composerMenuDismissed &&
 		Boolean(mentionMatch) &&
-		(mentionOptions.length > 0 || mentionBrowseRoot != null);
+		(mentionRows.length > 0 || mentionBrowseRoot != null);
 	const showSkillMenu = !composerMenuDismissed && skillOptions.length > 0;
 	const showSlashMenu = !composerMenuDismissed && slashOptions.length > 0;
 
 	useEffect(() => {
 		setMentionActiveIndex((index) =>
-			mentionOptions.length
-				? Math.max(0, Math.min(index, mentionOptions.length - 1))
+			mentionRows.length
+				? Math.max(0, Math.min(index, mentionRows.length - 1))
 				: 0,
 		);
-	}, [mentionOptions.length]);
+	}, [mentionRows.length]);
 
 	useEffect(() => {
 		setSkillActiveIndex((index) =>
@@ -619,10 +688,41 @@ export function useAgentComposer({
 
 	const attachMention = useCallback(
 		(path: string) => {
+			const session = mentionSessions.get(path);
+			if (session) {
+				const text = session.lines
+					.flatMap((line) => {
+						if (line.kind === "user")
+							return [stripPromptEnvelopeForDisplay(line.text)];
+						if (line.kind !== "agent") return [];
+						return line.parts
+							.filter((part) => part.type === "text")
+							.map((part) => part.text);
+					})
+					.filter(Boolean)
+					.join("\n\n")
+					.slice(-5000);
+				const selection = createSelectionContext({
+					text,
+					sourcePath: "",
+					sourceTitle: session.title,
+					origin: "chat",
+				});
+				if (!selection) return;
+				setComposerText((previous) =>
+					replaceTrailingTriggerWithToken(
+						previous,
+						"mention",
+						encodeSelectionToken(selection),
+					),
+				);
+				setComposerMenuDismissed(true);
+				return;
+			}
 			attachContextPaths([path]);
 			setMentionBrowseRoot(null);
 		},
-		[attachContextPaths],
+		[attachContextPaths, mentionSessions, setComposerText],
 	);
 
 	const removeContextPath = (path: string) => {
@@ -796,6 +896,15 @@ export function useAgentComposer({
 
 	const attachSlashCommand = useCallback(
 		(command: AcpCommand) => {
+			if (command.disabledReason) return;
+			if (command.kind === "builtin") {
+				setComposerMenuDismissed(true);
+				setComposerText((previous) =>
+					previous.replace(/(^|\s)\/[^\s]*$/, "$1"),
+				);
+				onNewConversation();
+				return;
+			}
 			if (command.kind === "skill") {
 				attachSkill({
 					id: command.name,
@@ -816,7 +925,7 @@ export function useAgentComposer({
 				return replaceTrailingTriggerWithToken(prev, "command", token);
 			});
 		},
-		[attachSkill, setComposerText],
+		[attachSkill, onNewConversation, setComposerText],
 	);
 
 	const handleComposerMenuKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -855,8 +964,7 @@ export function useAgentComposer({
 				return;
 			}
 			if (event.key === "ArrowRight") {
-				const path =
-					mentionOptions[mentionActiveIndex] ?? mentionOptions[0] ?? null;
+				const path = mentionRows[mentionActiveIndex] ?? mentionRows[0] ?? null;
 				if (
 					path &&
 					mentionPathHasChildren(path, mentionCandidates, paperPathSet)
@@ -868,17 +976,17 @@ export function useAgentComposer({
 			}
 			if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 				event.preventDefault();
-				if (mentionOptions.length === 0) return;
+				if (mentionRows.length === 0) return;
 				setMentionActiveIndex((index) =>
 					event.key === "ArrowDown"
-						? (index + 1) % mentionOptions.length
-						: (index - 1 + mentionOptions.length) % mentionOptions.length,
+						? (index + 1) % mentionRows.length
+						: (index - 1 + mentionRows.length) % mentionRows.length,
 				);
 				return;
 			}
 			if (event.key === "Enter") {
 				event.preventDefault();
-				const path = mentionOptions[mentionActiveIndex] ?? mentionOptions[0];
+				const path = mentionRows[mentionActiveIndex] ?? mentionRows[0];
 				if (path) attachMention(path);
 			}
 			return;
@@ -1020,7 +1128,9 @@ export function useAgentComposer({
 		selectedSkills,
 		showMentionMenu,
 		mentionBrowseRoot,
-		mentionOptions,
+		mentionOptions: mentionRows,
+		recentMentionPaths,
+		mentionSessions,
 		mentionCandidates,
 		leaveMentionFolder,
 		enterMentionFolder,
