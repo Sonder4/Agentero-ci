@@ -84,7 +84,7 @@
 		"new": "Start a new conversation"
 	},
 	"agentMenu": {
-		"title": "ACP backend",
+		"title": "Agent",
 		"empty": "No ready ACP agents. Configure one in Settings.",
 		"openSettings": "Open Agent settings"
 	},

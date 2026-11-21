@@ -166,6 +166,7 @@ export function ComposerModelSelector({
 			<PopoverContent
 				side="top"
 				align="start"
+				collisionPadding={8}
 				aria-label={t("composer.configuration")}
 				className="w-[min(20rem,calc(100vw-1rem))] max-h-[min(30rem,var(--radix-popover-content-available-height))] overflow-auto rounded-xl p-2"
 				onOpenAutoFocus={(event) => {
@@ -203,16 +204,6 @@ export function ComposerModelSelector({
 							if (mode) patchSettings({ agentPermissionMode: mode });
 						}}
 					/>
-					{effortOptions.length ? (
-						<ConfigChoice
-							label={t("composer.effort.label")}
-							action="agent.composer.config.effort"
-							value={reasoningEffort ?? undefined}
-							disabled={warming}
-							choices={effortOptions}
-							onChange={onReasoningEffortChange}
-						/>
-					) : null}
 					{collaborationOptions.length ? (
 						<ConfigChoice
 							label={t("composer.collaboration.label")}
@@ -234,34 +225,38 @@ export function ComposerModelSelector({
 							{t("composer.fastToggle")}
 						</button>
 					) : null}
-					{onOpenAgentSettings ? (
+				</div>
+				<div className="flex items-center gap-2">
+					{canLocate ? (
 						<button
 							type="button"
-							data-ui-action="agent.composer.config.settings"
-							className="rounded-md px-2 py-1 text-left hover:bg-muted"
+							data-ui-action="agent.composer.config.locateModel"
+							aria-label={t("models.locateCurrent")}
+							className="min-w-0 truncate rounded-md px-2 py-1 text-left text-muted-foreground text-xs hover:bg-muted"
 							onClick={() => {
-								onOpenChange(false);
-								onOpenAgentSettings();
+								setModelQuery("");
+								setPendingLocate(modelId);
 							}}
 						>
-							{t("agentMenu.openSettings")}
+							{selectedModelName ?? modelId}
 						</button>
+					) : (
+						<span className="min-w-0 truncate px-2 text-muted-foreground text-xs">
+							{selectedModelName ?? modelId ?? t("models.button")}
+						</span>
+					)}
+					{effortOptions.length ? (
+						<ConfigChoice
+							label={t("composer.effort.label")}
+							action="agent.composer.config.effort"
+							value={reasoningEffort ?? undefined}
+							disabled={warming}
+							choices={effortOptions}
+							hideLabel
+							onChange={onReasoningEffortChange}
+						/>
 					) : null}
 				</div>
-				{canLocate ? (
-					<button
-						type="button"
-						data-ui-action="agent.composer.config.locateModel"
-						aria-label={t("models.locateCurrent")}
-						className="w-full truncate rounded-md px-2 py-1 text-left text-muted-foreground text-xs hover:bg-muted"
-						onClick={() => {
-							setModelQuery("");
-							setPendingLocate(modelId);
-						}}
-					>
-						{selectedModelName ?? modelId}
-					</button>
-				) : null}
 				<Command aria-label={t("models.button")}>
 					<ModelSelectorInput
 						ref={searchRef}
@@ -301,7 +296,7 @@ export function ComposerModelSelector({
 											}
 											disabled={warming}
 											data-checked={selected}
-											data-ui-action={`agent.composer.config.model.${group.id}.${model.id}`}
+											data-ui-action={`agent.composer.config.model.${group.isFavorites ? "favorite." : ""}${model.id}`}
 											value={`${model.name} ${model.id}${
 												group.isFavorites ? "\u200b" : ""
 											}`}
@@ -317,7 +312,7 @@ export function ComposerModelSelector({
 											<span className="flex-1 truncate">{model.name}</span>
 											<button
 												type="button"
-												data-ui-action={`agent.composer.config.favorite.${group.id}.${model.id}`}
+												data-ui-action={`agent.composer.config.favorite.${group.isFavorites ? "favorite." : ""}${model.id}`}
 												aria-label={
 													favorited
 														? t("models.removeFromFavorites")
@@ -363,6 +358,19 @@ export function ComposerModelSelector({
 						</ModelSelectorEmpty>
 					</ModelSelectorList>
 				</Command>
+				{onOpenAgentSettings ? (
+					<button
+						type="button"
+						data-ui-action="agent.composer.config.settings"
+						className="w-fit px-2 py-1 text-left text-muted-foreground text-xs hover:text-foreground hover:underline"
+						onClick={() => {
+							onOpenChange(false);
+							onOpenAgentSettings();
+						}}
+					>
+						{t("agentMenu.openSettings")}
+					</button>
+				) : null}
 			</PopoverContent>
 		</Popover>
 	);
@@ -374,6 +382,7 @@ function ConfigChoice({
 	value,
 	disabled,
 	choices,
+	hideLabel,
 	onChange,
 }: {
 	label: string;
@@ -381,11 +390,12 @@ function ConfigChoice({
 	value?: string;
 	disabled?: boolean;
 	choices: { id: string; name: string }[];
+	hideLabel?: boolean;
 	onChange: (id: string) => void;
 }) {
 	return (
 		<div className="min-w-0">
-			<div className="truncate px-1">{label}</div>
+			{hideLabel ? null : <div className="truncate px-1">{label}</div>}
 			<Select value={value ?? ""} disabled={disabled} onValueChange={onChange}>
 				<SelectTrigger
 					size="sm"

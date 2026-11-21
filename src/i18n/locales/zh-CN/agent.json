@@ -84,7 +84,7 @@
 		"new": "新建会话"
 	},
 	"agentMenu": {
-		"title": "ACP 后端",
+		"title": "Agent",
 		"empty": "没有就绪的 ACP Agent。请在设置中配置。",
 		"openSettings": "打开 Agent 设置"
 	},
