@@ -110,6 +110,16 @@ pub enum PermissionPolicy {
     Auto,
     /// Forward each request to the user and await their choice.
     Ask,
+    /// A collaborator cannot invoke the Host terminal.
+    TeamReadOnly,
+    /// Ask before non-TeX actions when the adapter supplies a file path.
+    TeamAsk,
+}
+
+impl PermissionPolicy {
+    pub(crate) fn is_team_worker(self) -> bool {
+        matches!(self, Self::TeamReadOnly | Self::TeamAsk)
+    }
 }
 
 /// Payload for the `agent:permission-request` event (ask mode).

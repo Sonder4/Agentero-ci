@@ -15,6 +15,7 @@ pub mod remote_host;
 pub mod runtime;
 pub mod service;
 pub mod session;
+pub mod team;
 
 pub use acp::{probe_agent, PermissionPolicy};
 pub use models::AgentTelemetrySummary;

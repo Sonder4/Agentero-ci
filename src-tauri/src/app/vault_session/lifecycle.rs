@@ -66,6 +66,9 @@ pub async fn vault_release(
     window
         .state::<crate::integration::plugins::PluginManager>()
         .unload(window.label(), None, Some(std::path::Path::new(&key)));
+    window
+        .state::<std::sync::Arc<crate::features::agent::team::TeamService>>()
+        .release_window(std::path::Path::new(&key), window.label());
     if last_holder {
         release_vault_resources(&app, std::path::Path::new(&key)).await;
     }

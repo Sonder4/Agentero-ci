@@ -297,7 +297,12 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         context_fingerprint: prepared.fingerprint,
         context_usage: prepared.usage_path,
         context_vault: prepared.vault,
-        skip_warm_pool: prepared.skip_warm_pool,
+        skip_warm_pool: prepared.skip_warm_pool
+            || params.permission_policy.is_team_worker()
+            || params
+                .delegate_mcp
+                .iter()
+                .any(|server| matches!(server, agent_client_protocol::v1::schema::McpServer::Stdio(stdio) if stdio.name == "agentero-team")),
     })
 }
 
@@ -327,6 +332,7 @@ pub(crate) struct RunOnceContext {
     stop_reason: Arc<Mutex<Option<String>>>,
     /// Terminal capability: headless command execution on behalf of the agent.
     terminals: Arc<tokio::sync::Mutex<AcpTerminalManager>>,
+    terminal_allowed: bool,
     context_fingerprint: Option<String>,
     context_usage: Option<PathBuf>,
     context_vault: Option<PathBuf>,
@@ -374,7 +380,12 @@ impl RunOnceContext {
             live_stream: Arc::new(AtomicBool::new(params.resume_session_id.is_none())),
             prompt_sent: Arc::new(AtomicBool::new(false)),
             stop_reason: Arc::new(Mutex::new(None)),
-            terminals: acp_terminals(Some(cwd)),
+            terminals: if params.permission_policy.is_team_worker() {
+                Arc::new(tokio::sync::Mutex::new(AcpTerminalManager::disabled()))
+            } else {
+                acp_terminals(Some(cwd))
+            },
+            terminal_allowed: !params.permission_policy.is_team_worker(),
             context_fingerprint: None,
             context_usage: None,
             context_vault: None,
@@ -761,10 +772,12 @@ impl RunOnceContext {
         cwd: &Path,
         mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
     ) -> Result<TurnPhase<ConnectedSession>, agent_client_protocol::Error> {
+        let mut initialize = client_initialize_request();
+        initialize.client_capabilities.terminal = self.terminal_allowed;
         let init = tokio::select! {
             result = timed_acp_initialize(
                 connection
-                    .send_request(client_initialize_request())
+                    .send_request(initialize)
                     .block_task(),
             ) => result?,
             () = wait_for_cancellation(&mut *cancellation) => {

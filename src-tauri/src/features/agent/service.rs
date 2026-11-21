@@ -191,6 +191,30 @@ pub async fn accept_run_once(
         }
     };
     let (session_id, message_id) = new_ids();
+    let team_id = request.team_id.as_deref();
+    if team_id.is_some() && (builtin || remote_target_early.is_some()) {
+        return Err(AppError::message(
+            "the collaboration lead must be a local ACP agent",
+        ));
+    }
+    let teams = window
+        .app_handle()
+        .state::<Arc<crate::features::agent::team::TeamService>>();
+    let team_server = match team_id {
+        Some(id) => Some(
+            teams
+                .inner()
+                .attach_lead(
+                    window.app_handle(),
+                    id,
+                    window.label(),
+                    &session_id,
+                    request.vault_path.as_deref(),
+                )
+                .await?,
+        ),
+        None => None,
+    };
     let accepted = RunOnceAccepted {
         session_id: session_id.clone(),
         message_id: message_id.clone(),
@@ -200,6 +224,9 @@ pub async fn accept_run_once(
     let cancellation = match runs.register(&session_id) {
         Ok(cancellation) => cancellation,
         Err(error) => {
+            if let Some(team_id) = team_id {
+                teams.finish_lead(team_id, &session_id);
+            }
             op.finish_err(&error);
             return Err(error);
         }
@@ -274,7 +301,7 @@ pub async fn accept_run_once(
     let remote_for_spawn = remote_target_early;
     let attach_delegate =
         remote_for_spawn.is_none() && request.workflow.as_deref() != Some("translate");
-    let delegate_mcp = if attach_delegate {
+    let mut delegate_mcp: Vec<_> = if attach_delegate {
         window
             .app_handle()
             .try_state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
@@ -284,7 +311,10 @@ pub async fn accept_run_once(
     } else {
         Vec::new()
     };
-    let delegate_hint = if attach_delegate {
+    delegate_mcp.extend(team_server);
+    let delegate_hint = if team_id.is_some() {
+        Some("Use the agentero-team tools to manage collaborators in this conversation. Their reports can arrive in a later turn.".to_string())
+    } else if attach_delegate {
         local_delegate_hint(remote_hosts, registry).await
     } else {
         None
@@ -327,6 +357,11 @@ pub async fn accept_run_once(
             user_wait: None,
         })
         .await;
+        if let Some(team_id) = request.team_id {
+            app_handle
+                .state::<Arc<crate::features::agent::team::TeamService>>()
+                .finish_lead(&team_id, &session_id);
+        }
         if run_result.is_ok() {
             app_handle.state::<AgentWarmGate>().clear(&session_agent_id);
         }

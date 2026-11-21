@@ -229,6 +229,7 @@ pub fn run() {
         .manage(settings_store)
         .manage(agent_registry)
         .manage(AgentRunController::new())
+        .manage(crate::features::agent::team::TeamService::new())
         .manage(std::sync::Arc::new(
             crate::features::agent::session::pool::AgentWarmPool::new(),
         ))
@@ -636,6 +637,9 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 menu::release_window(window.app_handle(), window.label());
                 window.state::<FsWatchController>().stop(window.label());
+                window
+                    .state::<Arc<crate::features::agent::team::TeamService>>()
+                    .release_closed_window(window.label());
                 // The window is gone, so it must not keep pinning any vault's
                 // Host resources (see `VaultHolders`). The global release
                 // sequence is async; spawn it so this synchronous event
@@ -713,6 +717,8 @@ pub fn run() {
                 app.state::<Arc<crate::features::agent::session::query::AgentQueryPool>>()
                     .shutdown();
                 app.state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
+                    .shutdown();
+                app.state::<Arc<crate::features::agent::team::TeamService>>()
                     .shutdown();
                 #[cfg(not(target_os = "ios"))]
                 app.state::<Arc<ConnectorController>>().stop();

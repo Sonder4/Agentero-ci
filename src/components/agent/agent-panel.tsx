@@ -11,13 +11,22 @@ import {
 import { AgentComposer } from "@/components/agent/agent-composer";
 import { SidebarHistoryTrailing } from "@/components/agent/agent-history";
 import { AgentPinnedPlan } from "@/components/agent/agent-pinned-plan";
+import {
+	AgentTeamActivity,
+	AgentTeamRow,
+	AgentWorkerView,
+} from "@/components/agent/agent-team";
 import { ChatTranscript } from "@/components/agent/chat-transcript";
 import { ComposerModelSelector } from "@/components/agent/composer/composer-model-selector";
+import { useAgentTeam } from "@/components/agent/hooks/use-agent-team";
 import { PiProjectTrustNotice } from "@/components/agent/pi-project-trust-notice";
 import type { AgentPanelProps } from "@/components/agent/types";
 import { useAgentPanel } from "@/components/agent/use-agent-panel";
 import { PaneHeader } from "@/components/shell/pane-header";
-import { useAgentSessionStore } from "@/lib/agent/agent-session-store";
+import {
+	isActiveTabRunning,
+	useAgentSessionStore,
+} from "@/lib/agent/agent-session-store";
 import { cn } from "@/lib/core/utils";
 
 const COMPOSER_DEFAULT_HEIGHT_PX = 208;
@@ -64,10 +73,17 @@ export const AgentPanel = memo(function AgentPanel({
 }: AgentPanelProps) {
 	const { t } = useTranslation("agent");
 	const title = panelTitle ?? t("tabs.new");
+	const leadSessionId = useAgentSessionStore((s) => s.activeTabId);
+	const team = useAgentTeam(
+		vaultPath,
+		leadSessionId,
+		useAgentSessionStore(isActiveTabRunning),
+	);
 	const conversationTitle = useAgentSessionStore(
 		(s) => s.sessions.find((session) => session.id === s.activeTabId)?.title,
 	);
 	const panel = useAgentPanel({
+		teamId: team.team?.id,
 		vaultPath,
 		selectedPath,
 		selectedPaperTitle,
@@ -82,6 +98,15 @@ export const AgentPanel = memo(function AgentPanel({
 		onOpenHistoryHandled,
 		suppressHistoryImport,
 	});
+	team.sendReportsRef.current = (text) =>
+		panel.send(text, {
+			fromQueue: true,
+			contextPaths: [],
+			skillIds: [],
+			selections: [],
+			visualDrafts: [],
+			images: [],
+		});
 	const bodyRef = useRef<HTMLDivElement>(null);
 	const [composerHeightPx, setComposerHeightPx] = useState(
 		initialComposerHeightPx,
@@ -381,8 +406,14 @@ export const AgentPanel = memo(function AgentPanel({
 							activeTabId={activeTabId}
 							submitting={submitting}
 							headerActions={headerActions}
-							onNewConversation={newConversation}
-							onOpenSession={openHistorySession}
+							onNewConversation={() => {
+								team.selectLeadSession(null);
+								newConversation();
+							}}
+							onOpenSession={(item) => {
+								team.selectLeadSession(item.id);
+								openHistorySession(item);
+							}}
 							onDeleteSession={removeHistorySession}
 						/>
 					}
@@ -392,7 +423,22 @@ export const AgentPanel = memo(function AgentPanel({
 					</span>
 				</PaneHeader>
 
-				<div ref={bodyRef} className="flex min-h-0 flex-1 flex-col">
+				<AgentTeamRow
+					controller={team}
+					agents={options}
+					selectedAgentId={panel.selectedAgentId}
+					disabled={!vaultPath || switching}
+				/>
+				{team.worker ? (
+					<AgentWorkerView key={team.worker.id} controller={team} />
+				) : null}
+				<div
+					ref={bodyRef}
+					className={cn(
+						"min-h-0 flex-1 flex-col",
+						team.worker ? "hidden" : "flex",
+					)}
+				>
 					<ChatTranscript
 						wide={wide}
 						activeTabId={activeTabId}
@@ -420,6 +466,7 @@ export const AgentPanel = memo(function AgentPanel({
 						paper={selectedPaperMeta}
 					/>
 
+					<AgentTeamActivity controller={team} />
 					<AgentPinnedPlan key={activeTabId} />
 
 					{/* Questionnaire replaces the composer until submit/cancel. */}

@@ -15,6 +15,8 @@ pub mod mcp;
 pub mod remote;
 #[cfg(feature = "desktop")]
 pub mod sync;
+#[cfg(feature = "desktop")]
+pub mod team_mcp;
 
 #[cfg(all(
     feature = "desktop",

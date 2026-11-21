@@ -717,6 +717,10 @@ export const commands = {
 	 */
 	zhihuQuestionDraft: (input: QuestionDraftInput) => __TAURI_INVOKE<ApiResult<ZhihuQuestionDraft>>("zhihu_question_draft", { input }),
 	agentRunOnce: (request: RunOnceRequest_Deserialize) => typedError<ApiResult<RunOnceAccepted>, string>(__TAURI_INVOKE("agent_run_once", { request })),
+	agentTeamOpen: (vaultPath: string, teamId: string) => __TAURI_INVOKE<ApiResult<TeamSnapshot>>("agent_team_open", { vaultPath, teamId }),
+	agentTeamAction: (teamId: string, action: TeamAction) => __TAURI_INVOKE<ApiResult<TeamSnapshot>>("agent_team_action", { teamId, action }),
+	agentTeamClaimReports: (teamId: string) => __TAURI_INVOKE<ApiResult<TeamReportBatch | null>>("agent_team_claim_reports", { teamId }),
+	agentTeamFinishReports: (teamId: string, batchId: string, accepted: boolean) => __TAURI_INVOKE<ApiResult<null>>("agent_team_finish_reports", { teamId, batchId, accepted }),
 	/**  List ACP sessions for an agent via `session/list`. */
 	agentListSessions: (agentId: string | null, vaultPath: string | null, cursor: string | null) => typedError<ApiResult<AcpListSessionsResult_Serialize>, string>(__TAURI_INVOKE("agent_list_sessions", { agentId, vaultPath, cursor })),
 	/**  Load an ACP session's history via `session/load`. */
@@ -1026,6 +1030,7 @@ export const events = {
 	agentSessionInfo: makeEvent<AgentSessionInfoEvt_Deserialize>("agent:session-info"),
 	agentStatus: makeEvent<AgentStatusEvt_Deserialize>("agent:status"),
 	agentStream: makeEvent<AgentStreamEvt>("agent:stream"),
+	agentTeamChanged: makeEvent<AgentTeamChangedEvt>("agent:team-changed"),
 	agentTool: makeEvent<AgentToolEvt_Deserialize>("agent:tool"),
 	agentUsage: makeEvent<AgentUsageEvt>("agent:usage"),
 	bridgeHostStatus: makeEvent<BridgeHostStatusEvent>("bridge:host-status"),
@@ -1688,6 +1693,8 @@ export type AgentStreamEvt = AgentStreamEvent;
 
 /**  Stream chunk kind: assistant message body vs internal thought/reasoning. */
 export type AgentStreamKind = "message" | "thought";
+
+export type AgentTeamChangedEvt = TeamSnapshot;
 
 export type AgentTemplate = "opencode" | 
 /**
@@ -5536,6 +5543,7 @@ export type RunOnceAccepted = {
 export type RunOnceRequest = RunOnceRequest_Serialize | RunOnceRequest_Deserialize;
 
 export type RunOnceRequest_Deserialize = {
+	teamId?: string | null,
 	agentId?: string | null,
 	/**
 	 *  ACP provider session id for multi-turn continue.
@@ -5603,6 +5611,7 @@ export type RunOnceRequest_Deserialize = {
 };
 
 export type RunOnceRequest_Serialize = {
+	teamId?: string | null,
 	agentId?: string | null,
 	/**
 	 *  ACP provider session id for multi-turn continue.
@@ -6033,6 +6042,55 @@ export type SyncTexSource = {
 
 export type SyncVaultArgs = {
 	vaultPath: string,
+};
+
+export type TeamAction = { action: "create"; config: TeamWorkerConfig; prompt: string | null } | { action: "send"; workerId: string; prompt: string; steer: boolean } | { action: "cancelQueued"; workerId: string; dispatchId: string } | { action: "interrupt"; workerId: string } | { action: "archive"; workerId: string };
+
+export type TeamDispatch = {
+	id: string,
+	prompt: string,
+	status: TeamDispatchStatus,
+};
+
+export type TeamDispatchStatus = "queued" | "running" | "completed" | "cancelled" | "failed";
+
+export type TeamPermission = "readOnly" | "ask";
+
+export type TeamReceipt = {
+	id: string,
+	workerId: string,
+	dispatchId: string,
+	text: string,
+	status: TeamDispatchStatus,
+};
+
+export type TeamReportBatch = {
+	id: string,
+	reports: TeamReceipt[],
+};
+
+export type TeamRole = "literature" | "analysis" | "writing" | "reviewer" | "typesetting";
+
+export type TeamSnapshot = {
+	id: string,
+	revision: number,
+	workers: TeamWorkerSnapshot[],
+	reports: TeamReceipt[],
+	awaitingDelivery: boolean,
+};
+
+export type TeamWorkerConfig = {
+	role: TeamRole,
+	agentId: string,
+	permission: TeamPermission,
+};
+
+export type TeamWorkerSnapshot = {
+	id: string,
+	config: TeamWorkerConfig,
+	archived: boolean,
+	providerSessionId: string | null,
+	dispatches: TeamDispatch[],
 };
 
 /**  One row in Settings. `name` is a brand name shown verbatim. */

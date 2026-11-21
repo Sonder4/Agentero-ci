@@ -79,6 +79,7 @@ export type UseAgentPanelArgs = Pick<
 	| "paperMetaByRelPath"
 	| "paperTreeLabelMode"
 > & {
+	teamId?: string;
 	/** Start with this harness instead of the registry default (Zen slots). */
 	initialAgentId?: string | null;
 	/** Report the active harness to the host surface (Zen slot rows). */
@@ -95,6 +96,7 @@ export type UseAgentPanelArgs = Pick<
 };
 
 export function useAgentPanel({
+	teamId,
 	vaultPath,
 	selectedPath = null,
 	selectedPaperTitle = null,
@@ -429,6 +431,7 @@ export function useAgentPanel({
 		answerToolAskUser,
 		recordAskUserAnswers,
 	} = useAgentSend({
+		teamId,
 		refs,
 		t,
 		i18nLanguage: i18n.language,

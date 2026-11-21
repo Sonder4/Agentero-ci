@@ -160,9 +160,29 @@ pub(crate) async fn decide_permission(
     request: &RequestPermissionRequest,
 ) -> RequestPermissionResponse {
     match policy {
-        PermissionPolicy::Restricted => permission_response(request, false),
+        PermissionPolicy::Restricted | PermissionPolicy::TeamReadOnly => {
+            permission_response(request, false)
+        }
+        PermissionPolicy::TeamAsk
+            if request
+                .tool_call
+                .fields
+                .locations
+                .as_ref()
+                .is_none_or(|locations| {
+                    locations.is_empty()
+                        || locations.iter().any(|location| {
+                            location
+                                .path
+                                .extension()
+                                .is_some_and(|extension| extension.eq_ignore_ascii_case("tex"))
+                        })
+                }) =>
+        {
+            permission_response(request, false)
+        }
         PermissionPolicy::Auto => permission_response(request, true),
-        PermissionPolicy::Ask => {
+        PermissionPolicy::Ask | PermissionPolicy::TeamAsk => {
             await_user_permission(app, gate, session_id, host, user_wait, request).await
         }
     }

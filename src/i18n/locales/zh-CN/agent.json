@@ -1,4 +1,40 @@
 {
+	"team": {
+		"title": "协作者",
+		"lead": "主会话",
+		"add": "添加协作者",
+		"role": "角色",
+		"permission": "权限",
+		"readOnly": "只读",
+		"ask": "修改前询问",
+		"task": "任务",
+		"taskOptional": "任务（可选）",
+		"enableLead": "只开启协作，由主会话派活",
+		"cancel": "取消排队任务",
+		"archive": "归档协作者",
+		"interrupt": "中止",
+		"steer": "调整当前任务",
+		"send": "发送任务",
+		"openWorker": "打开协作者",
+		"dispatched": "{{name}} 已接收任务",
+		"reported": "{{name}} 已回报",
+		"worker": "协作者",
+		"reportIntro": "以下是协作者的回报：",
+		"roles": {
+			"literature": "文献调研",
+			"analysis": "精读分析",
+			"writing": "写作",
+			"reviewer": "审稿人",
+			"typesetting": "排版审阅"
+		},
+		"status": {
+			"queued": "排队中",
+			"running": "进行中",
+			"completed": "已完成",
+			"cancelled": "已取消",
+			"failed": "失败"
+		}
+	},
 	"acpStatus": {
 		"ready": "ACP 就绪",
 		"failed": "ACP 失败",

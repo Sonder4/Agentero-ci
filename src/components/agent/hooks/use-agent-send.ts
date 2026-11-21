@@ -156,6 +156,7 @@ export type AgentTurnConfig = {
 };
 
 export type UseAgentSendOptions = {
+	teamId?: string;
 	refs: Pick<
 		AgentPanelRefs,
 		| "activeConversationRef"
@@ -225,6 +226,7 @@ export type AgentSend = {
 };
 
 export function useAgentSend({
+	teamId,
 	refs: {
 		activeConversationRef,
 		activeTabRef,
@@ -465,6 +467,7 @@ export function useAgentSend({
 		resumeTranscript?: string;
 	}) =>
 		runOnce({
+			teamId,
 			agentId: turn.agentId,
 			sessionId: turn.resumeSessionId,
 			prompt: turn.prompt,

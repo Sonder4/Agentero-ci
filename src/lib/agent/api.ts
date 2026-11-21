@@ -603,6 +603,7 @@ export async function runPartialUninstall(
 }
 
 export async function runOnce(request: {
+	teamId?: string;
 	agentId?: string;
 	/** Durable provider conversation id; Codex uses its native thread id. */
 	sessionId?: string;
@@ -673,6 +674,7 @@ export async function runOnce(request: {
 	return callApiResult(
 		() =>
 			commands.agentRunOnce({
+				teamId: request.teamId,
 				agentId: request.agentId,
 				sessionId: request.sessionId,
 				prompt: request.prompt,

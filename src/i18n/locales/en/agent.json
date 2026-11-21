@@ -1,4 +1,40 @@
 {
+	"team": {
+		"title": "Collaborators",
+		"lead": "Main session",
+		"add": "Add collaborator",
+		"role": "Role",
+		"permission": "Permissions",
+		"readOnly": "Read-only",
+		"ask": "Ask before changes",
+		"task": "Task",
+		"taskOptional": "Task (optional)",
+		"enableLead": "Enable only, let the main chat assign work",
+		"cancel": "Cancel queued task",
+		"archive": "Archive collaborator",
+		"interrupt": "Interrupt",
+		"steer": "Steer",
+		"send": "Send task",
+		"openWorker": "Open collaborator",
+		"dispatched": "{{name}} received a task",
+		"reported": "{{name}} reported back",
+		"worker": "Collaborator",
+		"reportIntro": "Updates from your collaborators:",
+		"roles": {
+			"literature": "Literature research",
+			"analysis": "Close reading",
+			"writing": "Writing",
+			"reviewer": "Reviewer",
+			"typesetting": "Typesetting review"
+		},
+		"status": {
+			"queued": "Queued",
+			"running": "Running",
+			"completed": "Completed",
+			"cancelled": "Cancelled",
+			"failed": "Failed"
+		}
+	},
 	"acpStatus": {
 		"ready": "ACP ready",
 		"failed": "ACP failed",

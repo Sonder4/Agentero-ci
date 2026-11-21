@@ -202,6 +202,8 @@ pub struct PromptImage {
 #[serde(rename_all = "camelCase")]
 pub struct RunOnceRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<String>,
     /// ACP provider session id for multi-turn continue.
     /// Host picks restore method from agent capabilities:
