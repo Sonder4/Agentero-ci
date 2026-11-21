@@ -88,7 +88,7 @@ Agent / Reasoning 消息里的 Markdown：`Streamdown` + `PlainTable` / `PlainCo
 | `components/wiki/` | 反链列表 / 引用近邻图（`graph-panel`） |
 | `components/settings/` | 设置页 |
 | `components/dialogs/` | 命令面板、权限、迁移等 |
-| `components/ui/` | shadcn 基础件；`math-text.tsx` 用 KaTeX 渲染标题内联公式（`$\\pi$`） |
+| `components/ui/` | shadcn 基础件；论文标题内联数学由 `components/paper/math-text.tsx` 负责 |
 
 ## 状态订阅
 

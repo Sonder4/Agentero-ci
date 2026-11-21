@@ -32,6 +32,7 @@ import {
 import { EditablePaperTag } from "@/components/library/editable-paper-tag";
 import { PaperTagRemoveButton } from "@/components/library/paper-tag-chip";
 import { TagColorPalette } from "@/components/library/tag-color-palette";
+import { MathText } from "@/components/paper/math-text";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,7 +41,6 @@ import {
 	CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
-import { MathText } from "@/components/ui/math-text";
 import {
 	Popover,
 	PopoverContent,
