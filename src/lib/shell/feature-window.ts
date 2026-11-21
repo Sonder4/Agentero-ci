@@ -65,7 +65,7 @@ export async function openFeatureWindow(view: FeatureViewType): Promise<void> {
 		notifyError(i18n.t("app:windows.featureDesktopOnly"));
 		return;
 	}
-	let stopHandoff: (() => void) | undefined;
+	let handoff: { stop: () => void; completed: Promise<boolean> } | undefined;
 	try {
 		const { getActiveTabId, getTabs } = await import("@/lib/workspace/store");
 		const activeId = getActiveTabId();
@@ -82,7 +82,7 @@ export async function openFeatureWindow(view: FeatureViewType): Promise<void> {
 			const { beginAgentSessionHandoff } = await import(
 				"@/lib/shell/workspace-broadcast"
 			);
-			stopHandoff = await beginAgentSessionHandoff(featureWindowLabel(view));
+			handoff = await beginAgentSessionHandoff(featureWindowLabel(view));
 		}
 		const res = await commands.featureWindowOpen(
 			view,
@@ -92,8 +92,13 @@ export async function openFeatureWindow(view: FeatureViewType): Promise<void> {
 			featureWindowTitle(view),
 		);
 		if (res.status === "error") {
-			stopHandoff?.();
+			handoff?.stop();
 			notifyError(res.error);
+			return;
+		}
+		if (handoff && !(await handoff.completed)) {
+			const failed = await WebviewWindow.getByLabel(featureWindowLabel(view));
+			await failed?.close();
 			return;
 		}
 		await clearMainHostForFeature(view);
@@ -107,7 +112,7 @@ export async function openFeatureWindow(view: FeatureViewType): Promise<void> {
 			paperTitle: active?.paperMeta?.title ?? null,
 		});
 	} catch (e) {
-		stopHandoff?.();
+		handoff?.stop();
 		notifyError(String(e));
 	}
 }

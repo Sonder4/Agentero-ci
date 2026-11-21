@@ -151,6 +151,8 @@
 		"loading": "加载中…",
 		"docMissingPath": "未提供文档路径。",
 		"docUnsupported": "论文库与回收站不能在新窗口中打开。",
+		"agentHandoffFailed": "无法移动 Agent 会话，仍可在原窗口使用。",
+		"agentHandoffTimeout": "Agent 窗口未在规定时间内接收会话。",
 		"featureDesktopOnly": "功能窗口需要桌面应用。",
 		"docDesktopOnly": "文档窗口需要桌面应用。",
 		"moveUnsaved": "文档窗口有未保存的修改，此标签仍留在当前窗口。",

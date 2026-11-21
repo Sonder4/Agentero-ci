@@ -151,6 +151,8 @@
 		"loading": "Loading…",
 		"docMissingPath": "No document path was provided.",
 		"docUnsupported": "Library and Trash cannot be opened in a new window.",
+		"agentHandoffFailed": "Could not move the Agent session. It is still available in the original window.",
+		"agentHandoffTimeout": "The Agent window did not accept the session in time.",
 		"featureDesktopOnly": "Feature windows require the desktop app.",
 		"docDesktopOnly": "Document windows require the desktop app.",
 		"moveUnsaved": "This document window has unsaved changes, so the tab stayed open.",

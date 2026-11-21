@@ -8,6 +8,7 @@
  * window until that snapshot is acked.
  */
 
+import i18n from "@/i18n";
 import type {
 	AgentHandoffQueuedPrompt,
 	AgentSessionRecord,
@@ -31,6 +32,8 @@ import {
 import type { PdfVisualDraft } from "@/lib/agent/visual-context-store";
 import { currentVisualDrafts } from "@/lib/agent/visual-context-store";
 import { commands } from "@/lib/core/bindings";
+import { errorText } from "@/lib/core/error";
+import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { broadcastSafe } from "@/lib/core/tauri-events";
 import { getVaultPath } from "@/lib/vault/store";
@@ -260,7 +263,14 @@ async function rebindAgentEventWindow(
 	sourceLabel: string,
 	targetLabel: string,
 ): Promise<void> {
-	await commands.agentRebindEventWindow(sourceLabel, targetLabel);
+	const result = await commands.agentRebindEventWindow(
+		sourceLabel,
+		targetLabel,
+	);
+	if (!result.ok || !result.data)
+		throw new Error(
+			result.error?.message ?? i18n.t("app:windows.agentHandoffFailed"),
+		);
 }
 
 /**
@@ -273,20 +283,29 @@ async function rebindAgentEventWindow(
  */
 export async function beginAgentSessionHandoff(
 	targetLabel: string,
-): Promise<() => void> {
-	if (!isTauri()) return () => {};
+): Promise<{ stop: () => void; completed: Promise<boolean> }> {
+	if (!isTauri()) return { stop: () => {}, completed: Promise.resolve(false) };
 	const snapshot = await captureAgentSessionHandoffSnapshot(targetLabel);
 	let phase: HandoffPhase = "waiting-ready";
-	let stopped = false;
-	let rebindStarted = false;
 	let unlisten: (() => void) | null = null;
-	const stop = () => {
-		if (stopped) return;
-		stopped = true;
+	let watching = true;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let finish: (success: boolean) => void = () => {};
+	const completed = new Promise<boolean>((resolve) => {
+		finish = resolve;
+	});
+	const stopListening = () => {
+		watching = false;
+		clearTimeout(timer);
 		unlisten?.();
+		unlisten = null;
+	};
+	const stop = () => {
+		stopListening();
+		finish(false);
 	};
 	unlisten = await listenAgentSessionHandoff((message) => {
-		if (stopped) return;
+		if (!watching) return;
 		const step = stepHandoffDelivery(phase, message, {
 			targetLabel: snapshot.targetLabel,
 			deliveryId: snapshot.deliveryId,
@@ -296,24 +315,26 @@ export async function beginAgentSessionHandoff(
 			broadcastAgentSessionHandoff(snapshot);
 			return;
 		}
-		if (step.effect !== "rebind" || rebindStarted) return;
-		rebindStarted = true;
+		if (step.effect !== "rebind") return;
+		stopListening();
 		void rebindAgentEventWindow(snapshot.sourceLabel, snapshot.targetLabel)
-			.then(() => {
-				stop();
-			})
-			.catch(() => {
-				// Ack arrived but the host did not retarget. Keep emitting to the
-				// source; do not treat the handoff as delivered.
-				rebindStarted = false;
-				phase = "snapshot-sent";
+			.then(() => finish(true))
+			.catch((error) => {
+				notifyError(i18n.t("app:windows.agentHandoffFailed"), {
+					description: errorText(error),
+				});
+				finish(false);
 			});
 	});
-	if (stopped) {
+	if (!watching) {
 		unlisten();
-		return () => {};
+	} else {
+		timer = setTimeout(() => {
+			notifyError(i18n.t("app:windows.agentHandoffTimeout"));
+			stop();
+		}, 8000);
 	}
-	return stop;
+	return { stop, completed };
 }
 
 export async function listenAgentSessionHandoff(
