@@ -349,6 +349,10 @@ impl TeamService {
     }
 
     pub fn release_window(&self, vault: &Path, window: &str) {
+        // Teams store the path from `validate_open_dir`; the release key is a
+        // plain canonical path, which keeps the `\\?\` prefix on Windows.
+        let vault = crate::features::open_request::validate_open_dir(vault)
+            .unwrap_or_else(|_| vault.to_path_buf());
         self.release_teams(|team| team.vault == vault && team.window == window);
     }
 
