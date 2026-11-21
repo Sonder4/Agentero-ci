@@ -12,6 +12,7 @@ use crate::features::import::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::time::Duration;
 
 /// Formats accepted by translation-server `?format=` (see zotero/translation-server formats.js).
@@ -123,7 +124,17 @@ pub async fn import_catalog_with_mode(
     }
     let parent_rel = normalize_parent_dir(args.parent_dir.as_deref().unwrap_or("papers"))?;
 
-    let items = translator_import_items(content, args.translator_base_url.as_deref()).await?;
+    let tagged = tag_bibtex_citation_keys(content);
+    let mut items = translator_import_items(
+        tagged
+            .as_ref()
+            .map_or(content, |tagged| tagged.content.as_str()),
+        args.translator_base_url.as_deref(),
+    )
+    .await?;
+    if let Some(tagged) = tagged {
+        tagged.restore_keys(&mut items);
+    }
     let mut imported = 0usize;
     let mut skipped = 0usize;
     let mut paths = Vec::new();
@@ -149,6 +160,77 @@ pub async fn import_catalog_with_mode(
         titles,
         errors,
     })
+}
+
+/// Zotero drops BibTeX itemID when converting to API JSON. An annote field
+/// survives as a separate child note, so correlate keys by parent item, never
+/// by response order or by a lossy title match.
+struct TaggedBibtex {
+    content: String,
+    marker: String,
+    keys: Vec<String>,
+}
+
+fn tag_bibtex_citation_keys(content: &str) -> Option<TaggedBibtex> {
+    let text = content.trim_start_matches('\u{feff}');
+    if !text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with('%'))?
+        .starts_with('@')
+    {
+        return None;
+    }
+    let entries = crate::features::paper::analyze::refs::bib::parse_with_key_positions(text);
+    let marker = format!("AgenteroBibKey{}", uuid::Uuid::new_v4().simple());
+    let mut content = text.to_owned();
+    let mut keys = Vec::new();
+    for (entry, position) in entries.into_iter().rev() {
+        let Some(position) = position else { continue };
+        let index = keys.len();
+        content.insert_str(position, &format!(" annote={{{marker}Index{index}}},"));
+        keys.push(entry.key);
+    }
+    (!keys.is_empty()).then_some(TaggedBibtex {
+        content,
+        marker,
+        keys,
+    })
+}
+
+impl TaggedBibtex {
+    fn restore_keys(&self, items: &mut Vec<Value>) {
+        let mut keys = HashMap::new();
+        items.retain(|item| {
+            if item["itemType"] != "note" {
+                return true;
+            }
+            let Some(note) = item["note"].as_str() else {
+                return true;
+            };
+            let note = note.trim();
+            let note = note
+                .strip_prefix("<p>")
+                .and_then(|s| s.strip_suffix("</p>"))
+                .unwrap_or(note);
+            let Some(index) = note
+                .strip_prefix(&self.marker)
+                .and_then(|s| s.strip_prefix("Index"))
+                .and_then(|s| s.parse::<usize>().ok())
+            else {
+                return true;
+            };
+            if let (Some(parent), Some(key)) = (item["parentItem"].as_str(), self.keys.get(index)) {
+                keys.insert(parent.to_owned(), key);
+            }
+            false
+        });
+        for item in items {
+            if let Some(key) = item["key"].as_str().and_then(|parent| keys.get(parent)) {
+                item["citationKey"] = json!(key);
+            }
+        }
+    }
 }
 
 async fn import_one_item(
@@ -309,6 +391,19 @@ pub fn paper_record_to_zotero_item(r: &PaperRecord) -> Value {
         map.insert("libraryCatalog".into(), json!(v));
     } else {
         map.insert("libraryCatalog".into(), json!("Agentero"));
+    }
+    if let Some(key) = r.bibtex_key.as_deref().filter(|key| !key.trim().is_empty()) {
+        map.insert("citationKey".into(), json!(key));
+        if !extra_parts
+            .iter()
+            .flat_map(|extra| extra.lines())
+            .any(|line| {
+                line.split_once(':')
+                    .is_some_and(|(name, _)| name.trim().eq_ignore_ascii_case("citation key"))
+            })
+        {
+            extra_parts.push(format!("Citation Key: {key}"));
+        }
     }
     if !extra_parts.is_empty() {
         map.insert("extra".into(), json!(extra_parts.join("\n")));

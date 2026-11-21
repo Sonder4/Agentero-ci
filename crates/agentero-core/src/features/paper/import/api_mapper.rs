@@ -83,6 +83,23 @@ fn apply_zotero_extras(item: &Value, record: &mut PaperRecord) {
     record.place = str_field(item, "place");
     record.series = str_field(item, "series");
 
+    if let Some(key) = str_field(item, "citationKey").or_else(|| {
+        record
+            .extra
+            .as_deref()
+            .and_then(|extra| {
+                extra.lines().find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    let key = value.trim();
+                    (name.trim().eq_ignore_ascii_case("citation key") && !key.is_empty())
+                        .then_some(key)
+                })
+            })
+            .map(str::to_owned)
+    }) {
+        record.bibtex_key = Some(key);
+    }
+
     if let Some(tags) = item.get("tags").and_then(|v| v.as_array()) {
         record.tags = tags
             .iter()

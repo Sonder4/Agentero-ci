@@ -12,6 +12,14 @@ pub struct BibEntry {
 }
 
 pub fn parse(input: &str) -> Vec<BibEntry> {
+    parse_with_key_positions(input)
+        .into_iter()
+        .map(|(entry, _)| entry)
+        .collect()
+}
+
+/// Parse entries and keep the offset just after each key's separating comma.
+pub(crate) fn parse_with_key_positions(input: &str) -> Vec<(BibEntry, Option<usize>)> {
     let bytes = input.as_bytes();
     let mut entries = Vec::new();
     let mut i = 0;
@@ -44,9 +52,12 @@ pub fn parse(input: &str) -> Vec<BibEntry> {
             i += 1;
         }
         let key = input[key_start..i].trim().to_string();
-        if i < bytes.len() && bytes[i] == b',' {
+        let position = if i < bytes.len() && bytes[i] == b',' {
             i += 1;
-        }
+            Some(i)
+        } else {
+            None
+        };
         let mut fields = HashMap::new();
         loop {
             while i < bytes.len() && ((bytes[i] as char).is_whitespace() || bytes[i] == b',') {
@@ -74,7 +85,7 @@ pub fn parse(input: &str) -> Vec<BibEntry> {
             }
         }
         if !key.is_empty() {
-            entries.push(BibEntry { key, kind, fields });
+            entries.push((BibEntry { key, kind, fields }, position));
         }
     }
     entries
@@ -94,7 +105,13 @@ fn parse_value(input: &str, bytes: &[u8], mut i: usize, closer: u8) -> (String, 
             b'{' => {
                 let start = i + 1;
                 let end = skip_balanced(bytes, start, b'}');
-                parts.push(input[start..end.saturating_sub(1)].to_string());
+                let content_end =
+                    if end <= bytes.len() && bytes.get(end.saturating_sub(1)) == Some(&b'}') {
+                        end - 1
+                    } else {
+                        bytes.len()
+                    };
+                parts.push(input[start..content_end].to_string());
                 i = end;
             }
             b'"' => {

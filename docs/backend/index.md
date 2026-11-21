@@ -1,5 +1,7 @@
 # 后端
 
+BibTeX 入库通过 Translator 子注释关联并保存原始 citation key；BibTeX 导出使用 Catalog 中保存的 key。
+
 Tauri 2 + Rust Host：文件系统、Catalog、索引、ACP Client、远程 Vault。tauri 无关的基座与数据域在 `agentero-core` crate；CLI（`cli/`）只依赖 `agentero-core`，Host 经桥接 re-export 复用同一实现。
 
 > 整体架构与跨层工作流见 [../architecture.md](../architecture.md)。
