@@ -16,11 +16,19 @@ pub enum AppError {
 
     #[error("sqlite: {0}")]
     Sqlite(String),
+
+    #[error("sqlite: {0}")]
+    SqliteBusy(String),
 }
 
 impl From<rusqlite::Error> for AppError {
     fn from(value: rusqlite::Error) -> Self {
-        Self::Sqlite(value.to_string())
+        match value.sqlite_error_code() {
+            Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
+                Self::SqliteBusy(value.to_string())
+            }
+            _ => Self::Sqlite(value.to_string()),
+        }
     }
 }
 
@@ -43,7 +51,7 @@ impl AppError {
             Self::Domain { code, .. } => code,
             Self::Io(_) => "io",
             Self::Json(_) => "json",
-            Self::Sqlite(_) => "sqlite",
+            Self::Sqlite(_) | Self::SqliteBusy(_) => "sqlite",
         }
     }
 }

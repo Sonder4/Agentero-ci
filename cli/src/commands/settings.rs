@@ -644,13 +644,8 @@ fn read_object_input(
             ));
         }
     };
-    let value = serde_json::from_str::<Value>(&raw).map_err(|error| {
-        CliError::new(
-            "settings_invalid_json",
-            format!("settings input is not valid JSON: {error}"),
-            ExitCode::Business,
-        )
-    })?;
+    let value = serde_json::from_str::<Value>(&raw)
+        .map_err(|error| CliError::usage(format!("settings input is not valid JSON: {error}")))?;
     if !value.is_object() {
         return Err(CliError::usage(
             "settings patch/replace input must be a JSON object",
@@ -671,11 +666,9 @@ fn parse_value(raw: &str, string: bool, parse_json: bool) -> Result<Value, CliEr
     }
     match serde_json::from_str::<Value>(raw) {
         Ok(value) => Ok(value),
-        Err(error) if parse_json => Err(CliError::new(
-            "settings_invalid_json",
-            format!("settings value is not valid JSON: {error}"),
-            ExitCode::Business,
-        )),
+        Err(error) if parse_json => Err(CliError::usage(format!(
+            "settings value is not valid JSON: {error}"
+        ))),
         Err(_) => Ok(Value::String(raw.to_string())),
     }
 }

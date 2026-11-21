@@ -113,37 +113,21 @@ impl std::error::Error for CliError {}
 impl From<agentero_core::error::AppError> for CliError {
     fn from(err: agentero_core::error::AppError) -> Self {
         use agentero_core::error::AppError;
-        // Preserve stable domain codes (layout_index_missing, usage, …).
-        if let AppError::Domain { code, message } = &err {
-            let exit = if *code == "usage" {
-                ExitCode::Usage
-            } else {
-                ExitCode::Business
-            };
-            return Self::new(code, message.clone(), exit);
-        }
-        let msg = err.to_string();
-        let lower = msg.to_ascii_lowercase();
-        if lower.contains("not found") {
-            return Self::new("paper_not_found", msg, ExitCode::Business);
-        }
-        if lower.contains("vault") && lower.contains("not a directory") {
-            return Self::vault_not_found(msg);
-        }
-        // Prefer domain-specific codes for Translator IO. Export maps its own
-        // failures explicitly (`export_failed`); matching the bare substring
-        // here would also catch URLs such as `export.arxiv.org`.
-        if lower.contains("translator") || lower.contains("import") {
-            return Self::import_failed(msg);
-        }
-        // Map generic app errors to business failure with host-aligned codes.
-        let code = match err.code() {
-            "sqlite" => "catalog_busy",
-            "io" => "io",
-            "json" => "json",
-            _ => "message",
+        let code = if matches!(err, AppError::SqliteBusy(_)) {
+            "catalog_busy"
+        } else {
+            err.code()
         };
-        Self::new(code, msg, ExitCode::Business)
+        let exit = match code {
+            "usage" => ExitCode::Usage,
+            "vault_not_found" => ExitCode::Vault,
+            _ => ExitCode::Business,
+        };
+        let message = match err {
+            AppError::Domain { message, .. } => message,
+            _ => err.to_string(),
+        };
+        Self::new(code, message, exit)
     }
 }
 

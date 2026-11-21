@@ -56,7 +56,7 @@ Headless Vault / Catalog / Wiki 接口；**不含** BYOA / paper-reader。
 注意：
 
 - clap 层的参数解析错误（未知子命令、未知 flag）在 `--json` 下也**不**包信封，直接由 clap 把带样式的用法文本写到 stderr，退出码 2。脚本应先看退出码，再解析 stdout。
-- 部分错误码目前由错误消息文本推断：Core 返回的所有 SQLite 错误都映射为 `catalog_busy`（不只是锁冲突），消息中含 `not found` 的错误映射为 `paper_not_found`。`feed` 子命令自行映射，SQLite 错误以 `sqlite` 返回。不要把 `catalog_busy` 无条件当作可重试。
+- 通用错误保留 Core 的结构化错误码。SQLite busy/locked 返回 `catalog_busy`，其余 SQLite 错误返回 `sqlite`；`feed` 保持底层 `sqlite` 语义。不存在的回收站条目返回 `trash_item_not_found`，缺失的科研表格返回 `not_found`。命令输入中的无效 JSON 返回 `usage`，磁盘上的设置 JSON 损坏仍返回 `settings_invalid_json`。
 - 文本模式下 `export bib` 输出到 stdout 时，stdout 只有导出内容，`exported N entries as … → -` 摘要写到 stderr（`-q` 不输出），`> lib.bib` 可以直接得到合法文件。
 
 ### 应用设置（`settings`）

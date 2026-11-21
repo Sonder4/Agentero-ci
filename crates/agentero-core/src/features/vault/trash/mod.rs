@@ -669,7 +669,7 @@ pub fn restore_item(vault_root: &Path, batch_id: &str, stored: &str) -> Result<S
         .items
         .iter()
         .position(|i| i.stored == stored)
-        .ok_or_else(|| AppError::message("trash item not found"))?;
+        .ok_or_else(|| AppError::domain("trash_item_not_found", "trash item not found"))?;
 
     restore_local_entry(vault_root, &batch_dir, &mut manifest, idx)?;
     let item = manifest.items.remove(idx);
@@ -691,7 +691,7 @@ pub fn purge_item(vault_root: &Path, batch_id: &str, stored: &str) -> Result<(),
         .items
         .iter()
         .position(|i| i.stored == stored)
-        .ok_or_else(|| AppError::message("trash item not found"))?;
+        .ok_or_else(|| AppError::domain("trash_item_not_found", "trash item not found"))?;
     let item = manifest.items.remove(idx);
     let stored_path = batch_dir.join(&item.stored);
     if stored_path.is_dir() {
