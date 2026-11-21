@@ -457,6 +457,7 @@ export function useAgentPanel({
 		startEditingMessage,
 		cancelEditingMessage,
 		resendEditedMessage,
+		retryMessage,
 	} = useAgentMessageEdit({
 		refs,
 		activeTabId,
@@ -798,6 +799,7 @@ export function useAgentPanel({
 		setEditingText,
 		cancelEditingMessage,
 		resendEditedMessage,
+		retryMessage,
 		startEditingMessage,
 		openSelectedAgentLogin,
 		selectedLogin,

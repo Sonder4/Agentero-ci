@@ -48,6 +48,7 @@ export const Tool = ({
 export type ToolPart = ToolUIPart | DynamicToolUIPart;
 
 export type ToolHeaderProps = {
+	"data-ui-action"?: string;
 	title?: string;
 	className?: string;
 	swapIconOnHover?: boolean;

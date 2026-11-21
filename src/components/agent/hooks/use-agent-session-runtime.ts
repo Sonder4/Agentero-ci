@@ -758,10 +758,12 @@ export function useAgentSessionRuntime({
 				);
 			}
 			if (ev.stopReason === "cancelled") {
+				const finishedAtMs = Date.now();
 				const cancelledLine: ChatLine = {
 					id: nextLineId("sys"),
 					kind: "system",
 					text: t("messages.cancelled"),
+					interrupted: true,
 				};
 				updateSessionLinesOrdered(ev.sessionId, (prev) => {
 					const next = [...prev];
@@ -772,6 +774,7 @@ export function useAgentSessionRuntime({
 								...last,
 								parts: failIncompleteTools(last.parts),
 								streaming: false,
+								finishedAtMs,
 							};
 						} else {
 							next.pop();
@@ -798,6 +801,7 @@ export function useAgentSessionRuntime({
 				return;
 			}
 			playCue("done");
+			const finishedAtMs = Date.now();
 			thinkParsersRef.current.delete(ev.sessionId);
 			updateSessionLinesOrdered(ev.sessionId, (prev) => {
 				const next = [...prev];
@@ -849,6 +853,7 @@ export function useAgentSessionRuntime({
 						parts,
 						sources: ev.sources,
 						streaming: false,
+						finishedAtMs,
 					};
 					return next;
 				}
@@ -890,6 +895,7 @@ export function useAgentSessionRuntime({
 			if (!isChatOwnedSession(sessionId)) return;
 			playCue("error");
 			clearPhase(sessionId);
+			const finishedAtMs = Date.now();
 			const failedLine: ChatLine = errorChatLine(error);
 			updateSessionLinesOrdered(sessionId, (prev) => {
 				const next = [...prev];
@@ -900,6 +906,7 @@ export function useAgentSessionRuntime({
 							...last,
 							parts: failIncompleteTools(last.parts),
 							streaming: false,
+							finishedAtMs,
 						};
 					} else {
 						next.pop();

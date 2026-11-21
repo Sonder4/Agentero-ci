@@ -1137,9 +1137,7 @@ export async function confirmCreate(name: string): Promise<void> {
 				: null;
 			if (table) table.fields[0].name = i18n.t("editor:researchTable.name");
 			const initialContent = table ? `${JSON.stringify(table, null, 2)}\n` : "";
-			await writeVaultFile(full, initialContent);
-			await refreshTree(vaultPath);
-			openPath(full);
+			await writeAndOpenVaultText(vaultPath, full, initialContent);
 		} else {
 			await createVaultDirectory(full);
 			await refreshTree(vaultPath);
@@ -1150,6 +1148,31 @@ export async function confirmCreate(name: string): Promise<void> {
 	} finally {
 		setVaultBusy(false);
 	}
+}
+
+/** Save a chat message with a unique Markdown name in the current Vault. */
+export async function saveAgentMessageNote(markdown: string): Promise<void> {
+	const vaultPath = getVaultPath();
+	if (!vaultPath) throw new Error(i18n.t("agent:transcript.noteNeedsVault"));
+	const stamp = new Date().toISOString().slice(0, 10);
+	const name = `${i18n.t("agent:transcript.noteTitle")} ${stamp}-${crypto.randomUUID().slice(0, 8)}.md`;
+	const directory = joinVaultPath(vaultPath, "notes");
+	await writeAndOpenVaultText(
+		vaultPath,
+		joinVaultPath(directory, name),
+		`${markdown.trim()}\n`,
+	);
+}
+
+async function writeAndOpenVaultText(
+	vaultPath: string,
+	path: string,
+	content: string,
+): Promise<void> {
+	await writeVaultFile(path, content);
+	if (getVaultPath() !== vaultPath) return;
+	await refreshTree(vaultPath);
+	if (getVaultPath() === vaultPath) openPath(path);
 }
 
 export async function createNewVault(): Promise<void> {

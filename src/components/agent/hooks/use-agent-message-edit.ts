@@ -7,11 +7,13 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type { AgentPanelRefs } from "@/components/agent/hooks/use-agent-panel-context";
 import type { SendOptions } from "@/components/agent/hooks/use-agent-send";
 import { useImeGuard } from "@/hooks/use-ime-guard";
-import type { ChatLine } from "@/lib/agent/chat-state";
+import { type ChatLine, lastUserLineIndex } from "@/lib/agent/chat-state";
 import {
 	extractVisualIds,
 	retainTranscriptChips,
+	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
+import { stripPromptEnvelopeForDisplay } from "@/lib/agent/prompt-display";
 
 export type UseAgentMessageEditOptions = {
 	refs: Pick<
@@ -39,6 +41,7 @@ export type AgentMessageEdit = {
 	startEditingMessage: (lineId: string, text: string) => void;
 	cancelEditingMessage: () => void;
 	resendEditedMessage: (lineId: string) => Promise<void>;
+	retryMessage: (lineId: string) => Promise<void>;
 };
 
 export function useAgentMessageEdit({
@@ -105,8 +108,7 @@ export function useAgentMessageEdit({
 	// Resend an edited user message: drop everything from that message onward
 	// (the stale answer / partial run) and start a fresh turn with the new text.
 	// Preserve original visual crops / image attachments from that user line.
-	const resendEditedMessage = async (lineId: string) => {
-		const text = editingText.trim();
+	const resendMessage = async (lineId: string, text: string) => {
 		if (
 			!text ||
 			activeTabIsRunning ||
@@ -165,6 +167,17 @@ export function useAgentMessageEdit({
 		});
 	};
 
+	const resendEditedMessage = (lineId: string) =>
+		resendMessage(lineId, editingText.trim());
+	const retryMessage = async (lineId: string) => {
+		const original = lines[lastUserLineIndex(lines)];
+		if (original?.kind !== "user" || original.id !== lineId) return;
+		const text = stripPromptEnvelopeForDisplay(
+			stripInlineTokens(original.text),
+		);
+		await resendMessage(lineId, text.trim());
+	};
+
 	return {
 		editingLineId,
 		editingText,
@@ -175,5 +188,6 @@ export function useAgentMessageEdit({
 		startEditingMessage,
 		cancelEditingMessage,
 		resendEditedMessage,
+		retryMessage,
 	};
 }

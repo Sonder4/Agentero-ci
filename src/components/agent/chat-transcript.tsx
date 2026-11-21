@@ -1,8 +1,11 @@
 import {
+	ArrowUp,
+	BookPlus,
 	Check,
 	ChevronDownIcon,
 	CopyIcon,
 	Pencil,
+	RotateCcw,
 	Terminal,
 } from "lucide-react";
 import type { RefObject } from "react";
@@ -17,7 +20,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import { AgentThinkingOrb } from "@/components/agent/agent-thinking-orb";
 import {
 	ChatAttachedImages,
 	ChatVisualAnnotations,
@@ -29,22 +31,13 @@ import {
 	ConversationContent,
 	ConversationEmptyState,
 	ConversationScrollButton,
+	useConversationViewport,
 } from "@/components/agent/conversation";
 import {
 	Checkpoint,
 	CheckpointIcon,
 	CheckpointTrigger,
 } from "@/components/agent/elements/checkpoint";
-import {
-	Plan,
-	PlanAction,
-	PlanContent,
-	PlanDescription,
-	PlanHeader,
-	PlanStep,
-	PlanTitle,
-	PlanTrigger,
-} from "@/components/agent/elements/plan";
 import {
 	Reasoning,
 	ReasoningContent,
@@ -110,6 +103,7 @@ import {
 	type ChatLine,
 	copyText,
 	isPendingAskUserToolStatus,
+	lastUserLineIndex,
 	parseAskUserQuestions,
 	streamingLabel,
 	suggestionItems,
@@ -128,8 +122,11 @@ import { stripPromptEnvelopeForDisplay } from "@/lib/agent/prompt-display";
 import { selectionNavigationStore } from "@/lib/agent/selection-navigation-state";
 import { selectionsPromptBlock } from "@/lib/agent/selection-prompt";
 import { terminalToolData } from "@/lib/agent/terminal-tool";
+import { errorText } from "@/lib/core/error";
+import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper";
+import { vaultStore } from "@/lib/vault/store";
 import { workspaceStore } from "@/lib/workspace/store";
 import { isTexPath } from "@/lib/workspace/viewer";
 
@@ -191,9 +188,7 @@ function AskUserToolAnswers({
 }
 
 function isNonTextPart(part: AgentPart): boolean {
-	return (
-		part.type === "reasoning" || part.type === "plan" || part.type === "tool"
-	);
+	return part.type === "reasoning" || part.type === "tool";
 }
 
 /**
@@ -255,127 +250,74 @@ function HistorySessionShimmer() {
 	);
 }
 
-type AgentProcessCollapsibleProps = {
-	rowKey: string;
-	partOpenState: Record<string, boolean>;
-	onPartOpenChange: (key: string, open: boolean) => void;
-	children: ReactNode;
-};
-
-/** Fold reasoning/plan/tool parts into one "Chain of Thought" block once the turn is done. */
-function AgentProcessCollapsible({
-	rowKey,
-	partOpenState,
-	onPartOpenChange,
-	children,
-}: AgentProcessCollapsibleProps) {
-	const { t } = useTranslation("aiElements");
-	const processKey = `${rowKey}:__process__`;
-	const open = partOpenState[processKey] ?? false;
-
-	return (
-		<Collapsible
-			open={open}
-			onOpenChange={(next) => onPartOpenChange(processKey, next)}
-			className="not-prose w-full"
-		>
-			<CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:text-foreground">
-				<span className="font-medium">{t("chainOfThought.title")}</span>
-				<ChevronDownIcon
-					className={cn(
-						"size-4 shrink-0 transition-transform",
-						open && "rotate-180",
-					)}
-				/>
-			</CollapsibleTrigger>
-			<CollapsibleContent className="p-2">
-				<div className="flex flex-col gap-1 rounded-lg border bg-muted/20 p-2">
-					{children}
-				</div>
-			</CollapsibleContent>
-		</Collapsible>
-	);
-}
-
-/** Compact activity line shown while assistant is streaming reasoning/tool calls. */
-function StreamingActivityRow({
-	parts,
+function AgentWorkGroup({
+	open,
+	onOpenChange,
 	streaming,
-	phase = null,
-	expanded = false,
-	onToggle,
+	startedAtMs,
+	finishedAtMs,
+	status,
+	children,
 }: {
-	parts: AgentPart[];
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
 	streaming: boolean;
-	/** Backend loading phase (starting / waiting-model / reconnecting) outranks part-derived labels. */
-	phase?: AgentPhaseState | null;
-	/** Whether the synchronized live parts are currently shown. */
-	expanded?: boolean;
-	/** When provided, the row toggles the live reasoning/tool parts. */
-	onToggle?: () => void;
+	startedAtMs?: number;
+	finishedAtMs?: number;
+	status: string;
+	children?: ReactNode;
 }) {
 	const { t } = useTranslation("agent");
-	const [elapsed, setElapsed] = useState(0);
-
+	const [now, setNow] = useState(Date.now);
 	useEffect(() => {
-		if (!streaming) return;
-		const start = Date.now();
-		setElapsed(0);
-		const timer = setInterval(() => {
-			setElapsed(Math.floor((Date.now() - start) / 1000));
-		}, 1000);
+		if (!streaming || startedAtMs === undefined) return;
+		const timer = setInterval(() => setNow(Date.now()), 1000);
 		return () => clearInterval(timer);
-	}, [streaming]);
-
-	if (!streaming) return null;
-
-	const label = streamingLabel(phase, parts, t);
-	const content = (
-		<>
-			<AgentThinkingOrb
-				parts={parts}
-				streaming={streaming}
-				phase={phase}
-				showLabel={false}
-			/>
-			<span className="min-w-0 flex-1 truncate">{label}</span>
-			<span className="text-xs tabular-nums">
-				{t("streaming.elapsed", { count: elapsed })}
-			</span>
-			{onToggle ? (
-				<ChevronDownIcon
-					className={cn(
-						"size-3.5 shrink-0 transition-transform",
-						expanded && "rotate-180",
-					)}
-				/>
-			) : null}
-		</>
-	);
-
-	if (!onToggle) {
+	}, [startedAtMs, streaming]);
+	const elapsed =
+		startedAtMs !== undefined && (streaming || finishedAtMs !== undefined)
+			? Math.max(
+					0,
+					Math.floor(
+						((streaming ? now : (finishedAtMs ?? now)) - startedAtMs) / 1000,
+					),
+				)
+			: undefined;
+	const label = streaming
+		? status
+		: elapsed === undefined
+			? t("streaming.workDetails")
+			: t("streaming.worked", { count: elapsed });
+	if (!children) {
 		return (
-			<div className="flex w-full items-center gap-2 text-muted-foreground text-sm">
-				{content}
+			<div role="status" className="truncate text-muted-foreground text-xs">
+				{label}
 			</div>
 		);
 	}
-
 	return (
-		<button
-			type="button"
-			aria-expanded={expanded}
-			aria-label={t(
-				expanded ? "streaming.collapseProcess" : "streaming.expandProcess",
-			)}
-			title={t(
-				expanded ? "streaming.collapseProcess" : "streaming.expandProcess",
-			)}
-			onClick={onToggle}
-			className="flex w-full items-center gap-2 rounded-md text-left text-muted-foreground text-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+		<Collapsible
+			open={open}
+			onOpenChange={onOpenChange}
+			className="not-prose w-full"
 		>
-			{content}
-		</button>
+			<CollapsibleTrigger
+				data-ui-action="agent.workgroup.toggle"
+				className="group flex w-full items-center gap-1.5 rounded py-1 text-left text-muted-foreground text-xs hover:text-foreground focus-visible:outline-ring"
+			>
+				<span className="min-w-0 truncate">{label}</span>
+				{streaming && elapsed !== undefined ? (
+					<span className="shrink-0 tabular-nums">
+						{t("streaming.elapsed", { count: elapsed })}
+					</span>
+				) : null}
+				<ChevronDownIcon
+					className="size-3 shrink-0 -rotate-90 transition-transform group-data-[state=open]:rotate-0"
+					aria-hidden
+				/>
+			</CollapsibleTrigger>
+			<CollapsibleContent className="pl-2">{children}</CollapsibleContent>
+		</Collapsible>
 	);
 }
 
@@ -395,6 +337,7 @@ type RowHandlers = {
 	onEditingTextChange: (text: string) => void;
 	onCancelEditing: () => void;
 	onResendEdited: (lineId: string) => void;
+	onRetry: (lineId: string) => void;
 	onStartEditing: (lineId: string, text: string) => void;
 	onSendSuggestion: (label: string, workflow?: string) => void;
 	onAgentLogin?: () => void;
@@ -418,8 +361,8 @@ function CopyAction({ getText }: { getText: () => string }) {
 		try {
 			await copyText(getText());
 			setCopied(true);
-		} catch {
-			// Keep the existing silent failure behavior.
+		} catch (error) {
+			notifyError(errorText(error));
 		}
 	}, [getText]);
 
@@ -431,6 +374,7 @@ function CopyAction({ getText }: { getText: () => string }) {
 
 	return (
 		<MessageAction
+			data-ui-action="agent.message.copy"
 			tooltip={copied ? t("copied") : t("copy")}
 			label={copied ? t("copied") : t("copy")}
 			onClick={handleCopy}
@@ -440,6 +384,44 @@ function CopyAction({ getText }: { getText: () => string }) {
 			) : (
 				<CopyIcon className="size-3.5" />
 			)}
+		</MessageAction>
+	);
+}
+
+function SaveNoteAction({ getText }: { getText: () => string }) {
+	const { t } = useTranslation("agent");
+	const [saving, setSaving] = useState(false);
+	return (
+		<MessageAction
+			data-ui-action="agent.message.saveNote"
+			tooltip={t("transcript.saveNote")}
+			disabled={saving}
+			onClick={async () => {
+				setSaving(true);
+				try {
+					const { saveAgentMessageNote } = await import("@/lib/vault/actions");
+					await saveAgentMessageNote(getText());
+				} catch (error) {
+					notifyError(errorText(error));
+				} finally {
+					setSaving(false);
+				}
+			}}
+		>
+			<BookPlus className="size-3.5" aria-hidden />
+		</MessageAction>
+	);
+}
+
+function RetryMessageAction({ onRetry }: { onRetry: () => void }) {
+	const { t } = useTranslation("agent");
+	return (
+		<MessageAction
+			data-ui-action="agent.message.retry"
+			tooltip={t("transcript.retry")}
+			onClick={onRetry}
+		>
+			<RotateCcw className="size-3.5" aria-hidden />
 		</MessageAction>
 	);
 }
@@ -520,6 +502,8 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 	handlers,
 	partOpenState,
 	onPartOpenChange,
+	retryLineId,
+	canSaveNote,
 	phase = null,
 }: {
 	line: ChatLine;
@@ -538,6 +522,8 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 	 */
 	partOpenState: Record<string, boolean>;
 	onPartOpenChange: (key: string, open: boolean) => void;
+	retryLineId?: string;
+	canSaveNote: boolean;
 	/** Loading phase, only passed to the last streaming agent row. */
 	phase?: AgentPhaseState | null;
 }) {
@@ -573,7 +559,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 					{attachedImages.length > 0 ? (
 						<ChatAttachedImages images={attachedImages} />
 					) : null}
-					<div className="ml-auto flex w-full flex-col gap-2 rounded-lg bg-black/5 px-3 py-2.5 ring-1 ring-black/10 dark:bg-white/10 dark:ring-white/15">
+					<div className="ml-auto flex w-full flex-col gap-2 rounded-lg bg-muted px-3 py-2.5">
 						<textarea
 							ref={editTextareaRef}
 							className="max-h-60 min-h-16 w-full resize-none overflow-y-auto bg-transparent text-foreground text-sm leading-6 outline-none"
@@ -700,7 +686,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 									snapshots={annotationCards}
 								/>
 							) : (
-								<MessageResponse className="text-base leading-relaxed">
+								<MessageResponse className="text-sm leading-relaxed">
 									{userDisplay}
 								</MessageResponse>
 							)}
@@ -710,7 +696,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 						</MessageContent>
 					) : null}
 					{/* Hovers beside the bubble's bottom-left, outside the box. */}
-					<MessageActions className="absolute right-full bottom-0 mr-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+					<MessageActions className="justify-end opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
 						{activeTabIsRunning || !userDisplay ? null : (
 							<MessageAction
 								tooltip={t("edit.action")}
@@ -722,6 +708,14 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 							</MessageAction>
 						)}
 						<CopyAction getText={buildCopyPayload} />
+						{retryLineId && !submitting && !switching ? (
+							<RetryMessageAction
+								onRetry={() => handlers.onRetry(retryLineId)}
+							/>
+						) : null}
+						{canSaveNote && userDisplay ? (
+							<SaveNoteAction getText={buildCopyPayload} />
+						) : null}
 					</MessageActions>
 				</div>
 			</Message>
@@ -732,8 +726,8 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 		// leaks across sessions when history line ids collide
 		// (e.g. Codex thread message ids).
 		const rowKey = `${activeTabId}:${line.id}`;
-		const liveKey = `${rowKey}:__live__`;
-		const showLiveProcess = partOpenState[liveKey] ?? false;
+		const processKey = `${rowKey}:${line.streaming ? "live" : "done"}`;
+		const processOpen = partOpenState[processKey] ?? Boolean(line.streaming);
 		const parts = line.parts;
 		const lastIndex = parts.length - 1;
 		// PERF: agentTextFromParts joins the whole reply on every render of
@@ -743,19 +737,16 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 		);
 		const isStreaming = Boolean(line.streaming);
 
-		const renderAgentPart = (
-			part: AgentPart,
-			index: number,
-			insideProcess: boolean,
-		) => {
+		const renderAgentPart = (part: AgentPart) => {
+			const isLast = part === parts[lastIndex];
 			const partKey = `${rowKey}:${part.id}`;
 			if (part.type === "reasoning") {
-				const streaming = Boolean(line.streaming) && index === lastIndex;
+				const streaming = Boolean(line.streaming) && isLast;
 				if (!part.text.trim() && !streaming) return null;
 				return (
 					<Reasoning
 						key={partKey}
-						className={insideProcess ? "mb-0" : "mb-2"}
+						className="mb-0"
 						isStreaming={streaming}
 						// Collapsed by default; the compact activity row above the
 						// parts carries the live one-line progress. Expand on click
@@ -766,11 +757,11 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 						onOpenChange={(open) => onPartOpenChange(partKey, open)}
 					>
 						<ReasoningTrigger
-							className={insideProcess ? "px-2 py-1.5 text-xs" : undefined}
-							swapIconOnHover={insideProcess}
+							className="py-1 text-muted-foreground text-xs"
+							swapIconOnHover
 						/>
 						<ReasoningContent
-							className={insideProcess ? "mt-2 px-2 pb-2" : undefined}
+							className="mt-1 px-2 pb-2"
 							onOpenSource={onOpenSource}
 						>
 							{part.text}
@@ -778,60 +769,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 					</Reasoning>
 				);
 			}
-			if (part.type === "plan") {
-				const plan = part.entries;
-				if (plan.length === 0) return null;
-				const planStreaming =
-					Boolean(line.streaming) && plan.some((p) => p.status !== "completed");
-				return (
-					<Plan
-						key={partKey}
-						className={cn(
-							"shadow-none",
-							insideProcess
-								? "mb-0 rounded-none border-0 bg-transparent"
-								: "mb-2",
-						)}
-						isStreaming={planStreaming}
-						open={partOpenState[partKey] ?? true}
-						onOpenChange={(open) => onPartOpenChange(partKey, open)}
-					>
-						<PlanHeader className={insideProcess ? "px-2 py-2" : undefined}>
-							<div className="min-w-0 flex-1 space-y-1">
-								<PlanTitle>{t("plan.title")}</PlanTitle>
-								<PlanDescription>
-									{t("plan.steps", {
-										completed: plan.filter((p) => p.status === "completed")
-											.length,
-										total: plan.length,
-									})}
-								</PlanDescription>
-							</div>
-							<PlanAction>
-								<PlanTrigger />
-							</PlanAction>
-						</PlanHeader>
-						<PlanContent className={insideProcess ? "px-2 pb-2 pt-0" : "pt-0"}>
-							<ol className="space-y-2">
-								{plan.map((entry) => (
-									<PlanStep
-										key={`${entry.status}:${entry.priority}:${entry.content}`}
-										status={
-											entry.status === "completed"
-												? "completed"
-												: entry.status === "in_progress"
-													? "in_progress"
-													: "pending"
-										}
-									>
-										{entry.content}
-									</PlanStep>
-								))}
-							</ol>
-						</PlanContent>
-					</Plan>
-				);
-			}
+			if (part.type === "plan") return null;
 			if (part.type === "tool") {
 				const tool = part.tool;
 				const state = toolPartState(tool.status);
@@ -853,7 +791,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 							key={partKey}
 							data={terminal}
 							tool={tool}
-							compact={insideProcess}
+							compact
 							open={
 								partOpenState[partKey] ??
 								(tool.status === "in_progress" && Boolean(terminal.output))
@@ -864,17 +802,14 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 				return (
 					<Tool
 						key={partKey}
-						className={
-							insideProcess
-								? "mb-0 rounded-none border-0 bg-transparent shadow-none"
-								: undefined
-						}
+						className="mb-0 rounded-none border-0 bg-transparent shadow-none"
 						open={partOpenState[partKey] ?? askPending}
 						onOpenChange={(open) => onPartOpenChange(partKey, open)}
 					>
 						<ToolHeader
-							className={insideProcess ? "px-2 py-1.5" : undefined}
-							swapIconOnHover={insideProcess}
+							data-ui-action={`agent.tool.toggle.${tool.id}`}
+							className="py-1 text-muted-foreground"
+							swapIconOnHover
 							title={
 								delegateToolTitle(tool, t) ||
 								tool.title ||
@@ -889,12 +824,10 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 							<AskUserToolAnswers
 								record={askRecord}
 								questions={askUserQuestion}
-								className={insideProcess ? "border-t-0 px-2 py-2" : undefined}
+								className="border-t-0 px-2 py-1"
 							/>
 						) : (
-							<ToolContent
-								className={insideProcess ? "border-t-0 px-2 py-2" : undefined}
-							>
+							<ToolContent className="border-t-0 px-2 py-1">
 								{tool.input !== undefined ? (
 									<ToolInput input={tool.input} />
 								) : null}
@@ -911,7 +844,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 			}
 			if (!part.text) return null;
 			const isAnimating =
-				Boolean(line.streaming) && index === lastIndex && part.text.length > 0;
+				Boolean(line.streaming) && isLast && part.text.length > 0;
 			return (
 				<div
 					key={partKey}
@@ -935,61 +868,30 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 			);
 		};
 
-		const nonTextParts = parts.filter(isNonTextPart);
-		const textParts = parts.filter((p) => !isNonTextPart(p));
-		const groupNonText = !line.streaming && nonTextParts.length > 0;
+		const activities = parts.filter(isNonTextPart);
+		const visibleActivities = isStreaming ? activities.slice(-5) : activities;
 
 		return (
-			<div className="flex w-full flex-col gap-3">
-				<Message from="assistant">
-					<MessageContent className="w-full gap-3 text-base leading-relaxed">
-						{groupNonText ? (
-							<>
-								<AgentProcessCollapsible
-									rowKey={rowKey}
-									partOpenState={partOpenState}
-									onPartOpenChange={onPartOpenChange}
-								>
-									{nonTextParts.map((part, index) =>
-										renderAgentPart(part, index, true),
-									)}
-								</AgentProcessCollapsible>
-								{textParts.map((part, index) =>
-									renderAgentPart(part, index, false),
-								)}
-							</>
-						) : isStreaming ? (
-							<>
-								{/* Default view mirrors the old compact stream: one live line
-								    plus answer text. Clicking the line reveals the synchronized
-								    reasoning / plan / tool parts in place; clicking again folds
-								    them back. */}
-								{parts.length === 0 || nonTextParts.length > 0 || phase ? (
-									<StreamingActivityRow
-										parts={parts}
-										streaming={isStreaming}
-										phase={phase}
-										expanded={showLiveProcess}
-										onToggle={
-											nonTextParts.length > 0
-												? () => onPartOpenChange(liveKey, !showLiveProcess)
-												: undefined
-										}
-									/>
-								) : null}
-								{showLiveProcess
-									? parts.map((part, index) =>
-											renderAgentPart(part, index, false),
-										)
-									: parts.map((part, index) =>
-											isNonTextPart(part)
-												? null
-												: renderAgentPart(part, index, false),
-										)}
-							</>
-						) : (
-							parts.map((part, index) => renderAgentPart(part, index, false))
-						)}
+			<div className="flex w-full flex-col gap-2">
+				<Message from="assistant" className="max-w-full">
+					<MessageContent className="w-full gap-2 text-sm leading-relaxed">
+						{activities.length ||
+						isStreaming ||
+						line.finishedAtMs !== undefined ? (
+							<AgentWorkGroup
+								open={processOpen}
+								onOpenChange={(next) => onPartOpenChange(processKey, next)}
+								streaming={isStreaming}
+								startedAtMs={line.startedAtMs}
+								finishedAtMs={line.finishedAtMs}
+								status={isStreaming ? streamingLabel(phase, parts, t) : ""}
+							>
+								{visibleActivities.length
+									? visibleActivities.map(renderAgentPart)
+									: undefined}
+							</AgentWorkGroup>
+						) : null}
+						{parts.filter((part) => part.type === "text").map(renderAgentPart)}
 					</MessageContent>
 					{!line.streaming && line.sources?.length ? (
 						<div className="px-1">
@@ -999,6 +901,14 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 					{!line.streaming && hasAgentText ? (
 						<MessageActions className="-mt-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
 							<CopyAction getText={() => agentTextFromParts(parts)} />
+							{retryLineId && !submitting && !switching ? (
+								<RetryMessageAction
+									onRetry={() => handlers.onRetry(retryLineId)}
+								/>
+							) : null}
+							{canSaveNote ? (
+								<SaveNoteAction getText={() => agentTextFromParts(parts)} />
+							) : null}
 						</MessageActions>
 					) : null}
 				</Message>
@@ -1010,7 +920,10 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 			Boolean(handlers.onAgentLogin) && isAgentAuthFailure(line.text);
 		return (
 			<Message from="assistant">
-				<MessageContent className="text-destructive">
+				<MessageContent
+					role="alert"
+					className="w-full rounded-md bg-destructive/5 px-2 py-1.5 text-destructive"
+				>
 					<MessageResponse>{line.text}</MessageResponse>
 					{canLogin ? (
 						<Button
@@ -1026,6 +939,16 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 					) : null}
 				</MessageContent>
 			</Message>
+		);
+	}
+	if (line.interrupted) {
+		return (
+			<div
+				role="status"
+				className="rounded-md bg-muted/50 px-2 py-1.5 text-muted-foreground text-xs"
+			>
+				{line.text}
+			</div>
 		);
 	}
 	return (
@@ -1078,12 +1001,51 @@ function TranscriptBody({
 	/** Loading phase, forwarded only to the last streaming agent row. */
 	phase?: AgentPhaseState | null;
 }) {
+	const { t } = useTranslation("agent");
+	const canSaveNote = useStore(vaultStore, (state) => Boolean(state.vaultPath));
+	const viewportRef = useConversationViewport();
 	const { rowVirtualizer, virtualized } = useTranscriptVirtualizer({
 		lines,
 		activeTabId,
 		forceVirtualize,
 	});
 	useSelectionSource(`Chat ${activeTabId}`);
+	const jumpToPreviousQuestion = () => {
+		const viewport = viewportRef.current;
+		if (!viewport) return;
+		if (virtualized) {
+			const firstVisible = rowVirtualizer
+				.getVirtualItems()
+				.find((row) => row.end > viewport.scrollTop + 1);
+			const boundary =
+				(firstVisible?.index ?? lines.length) +
+				(firstVisible && firstVisible.start < viewport.scrollTop - 1 ? 1 : 0);
+			const index = lastUserLineIndex(lines, boundary);
+			if (index >= 0) rowVirtualizer.scrollToIndex(index, { align: "start" });
+			return;
+		}
+		const top = viewport.getBoundingClientRect().top;
+		const questions = Array.from(
+			viewport.querySelectorAll<HTMLElement>("[data-agent-question]"),
+		);
+		questions
+			.reverse()
+			.find((element) => element.getBoundingClientRect().top < top - 1)
+			?.scrollIntoView({ block: "start" });
+	};
+	const questionJump = lines.some((line) => line.kind === "user") ? (
+		<Button
+			type="button"
+			variant="ghost"
+			size="sm"
+			data-ui-action="agent.jump.prevQuestion"
+			onClick={jumpToPreviousQuestion}
+			className="sticky top-0 z-10 ml-auto h-6 w-fit shrink-0 gap-1 rounded-full bg-sidebar px-2 text-muted-foreground text-xs"
+		>
+			<ArrowUp className="size-3" aria-hidden />{" "}
+			{t("transcript.previousQuestion")}
+		</Button>
+	) : null;
 
 	// PERF: narrow subscriptions — `nonce` only invalidates the navigation
 	// promise on the writer side, and a whole-store subscription re-rendered
@@ -1131,6 +1093,18 @@ function TranscriptBody({
 		}
 	}
 
+	const lastUserIndex = lastUserLineIndex(lines);
+	const lastUser = lines[lastUserIndex];
+	const lastAgent = lines
+		.slice(lastUserIndex + 1)
+		.reverse()
+		.find((line) => line.kind === "agent");
+	const retryId =
+		!activeTabIsRunning &&
+		lastUser?.kind === "user" &&
+		stripPromptEnvelopeForDisplay(stripInlineTokens(lastUser.text)).trim()
+			? lastUser.id
+			: undefined;
 	const renderRow = (line: ChatLine) => {
 		const isEditing = editingLineId === line.id;
 		return (
@@ -1146,6 +1120,10 @@ function TranscriptBody({
 				handlers={handlers}
 				partOpenState={partOpenState}
 				onPartOpenChange={onPartOpenChange}
+				retryLineId={
+					line === lastUser || line === lastAgent ? retryId : undefined
+				}
+				canSaveNote={canSaveNote}
 				phase={phase && line.id === lastStreamingAgentId ? phase : null}
 			/>
 		);
@@ -1153,41 +1131,48 @@ function TranscriptBody({
 
 	if (!virtualized) {
 		return (
-			<MessageScrollerContent className="w-full min-h-0">
-				{lines.map((line) => (
-					<MessageScrollerItem
-						key={transcriptLineKey(line, activeTabId)}
-						messageId={transcriptLineKey(line, activeTabId)}
-						className="[content-visibility:visible]"
-					>
-						{renderRow(line)}
-					</MessageScrollerItem>
-				))}
-			</MessageScrollerContent>
+			<>
+				{questionJump}
+				<MessageScrollerContent className="w-full min-h-0">
+					{lines.map((line) => (
+						<MessageScrollerItem
+							key={transcriptLineKey(line, activeTabId)}
+							messageId={transcriptLineKey(line, activeTabId)}
+							data-agent-question={line.kind === "user" ? "" : undefined}
+							className="[content-visibility:visible]"
+						>
+							{renderRow(line)}
+						</MessageScrollerItem>
+					))}
+				</MessageScrollerContent>
+			</>
 		);
 	}
 
 	return (
-		<MessageScrollerContent className="min-h-0 gap-0">
-			<MessageScrollerItem
-				messageId={`virtual:${activeTabId}`}
-				className="relative w-full [content-visibility:visible] [contain-intrinsic-size:none]"
-				style={{ height: rowVirtualizer.getTotalSize() }}
-			>
-				{rowVirtualizer.getVirtualItems().map((virtualRow) => (
-					// pb-8 replaces the flex gap-8 spacing (absolute rows have no gap).
-					<div
-						key={virtualRow.key}
-						className="absolute top-0 left-0 w-full pb-6"
-						style={{ transform: `translateY(${virtualRow.start}px)` }}
-						ref={rowVirtualizer.measureElement}
-						data-index={virtualRow.index}
-					>
-						{renderRow(lines[virtualRow.index])}
-					</div>
-				))}
-			</MessageScrollerItem>
-		</MessageScrollerContent>
+		<>
+			{questionJump}
+			<MessageScrollerContent className="min-h-0 gap-0">
+				<MessageScrollerItem
+					messageId={`virtual:${activeTabId}`}
+					className="relative w-full [content-visibility:visible] [contain-intrinsic-size:none]"
+					style={{ height: rowVirtualizer.getTotalSize() }}
+				>
+					{rowVirtualizer.getVirtualItems().map((virtualRow) => (
+						// pb-8 replaces the flex gap-8 spacing (absolute rows have no gap).
+						<div
+							key={virtualRow.key}
+							className="absolute top-0 left-0 w-full pb-6"
+							style={{ transform: `translateY(${virtualRow.start}px)` }}
+							ref={rowVirtualizer.measureElement}
+							data-index={virtualRow.index}
+						>
+							{renderRow(lines[virtualRow.index])}
+						</div>
+					))}
+				</MessageScrollerItem>
+			</MessageScrollerContent>
+		</>
 	);
 }
 
@@ -1214,6 +1199,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 	onEditingTextChange,
 	onCancelEditing,
 	onResendEdited,
+	onRetry,
 	onStartEditing,
 	onSendSuggestion,
 	onAgentLogin,
@@ -1245,6 +1231,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 	onEditingTextChange: (text: string) => void;
 	onCancelEditing: () => void;
 	onResendEdited: (lineId: string) => void;
+	onRetry: (lineId: string) => void;
 	onStartEditing: (lineId: string, text: string) => void;
 	onSendSuggestion: (label: string, workflow?: string) => void;
 	onAgentLogin?: () => void;
@@ -1291,6 +1278,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 		onEditingTextChange,
 		onCancelEditing,
 		onResendEdited,
+		onRetry,
 		onStartEditing,
 		onSendSuggestion,
 		onAgentLogin,
@@ -1302,6 +1290,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 		onEditingTextChange,
 		onCancelEditing,
 		onResendEdited,
+		onRetry,
 		onStartEditing,
 		onSendSuggestion,
 		onAgentLogin,
@@ -1323,6 +1312,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 			onCancelEditing: () => latestHandlersRef.current.onCancelEditing(),
 			onResendEdited: (lineId) =>
 				latestHandlersRef.current.onResendEdited(lineId),
+			onRetry: (lineId) => latestHandlersRef.current.onRetry(lineId),
 			onStartEditing: (lineId, text) =>
 				latestHandlersRef.current.onStartEditing(lineId, text),
 			onSendSuggestion: (label, workflow) =>
@@ -1347,7 +1337,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 	return (
 		<Conversation className="min-h-0 flex-1">
 			<ConversationContent
-				className={wide ? "px-5 lg:px-10" : undefined}
+				className={cn("mx-auto w-full max-w-[35rem]", wide && "px-5")}
 				scrollClassName={
 					compact
 						? "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -1427,7 +1417,11 @@ export const ChatTranscript = memo(function ChatTranscript({
 					/>
 				)}
 			</ConversationContent>
-			<ConversationScrollButton />
+			<ConversationScrollButton
+				data-ui-action="agent.jump.bottom"
+				variant="ghost"
+				className="bg-muted text-muted-foreground"
+			/>
 		</Conversation>
 	);
 });

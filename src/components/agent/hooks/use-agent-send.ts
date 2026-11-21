@@ -548,6 +548,7 @@ export function useAgentSend({
 			kind: "agent",
 			parts: [],
 			streaming: true,
+			startedAtMs: Date.now(),
 		};
 		// Clone so history entry and active view never share array/object identity
 		// (prevents cross-session stream updates mutating the wrong transcript).

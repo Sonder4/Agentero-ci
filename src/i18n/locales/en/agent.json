@@ -208,12 +208,20 @@
 		"waitingModel": "Waiting for model…",
 		"reconnecting": "Upstream reconnecting",
 		"elapsed": "{{count}}s",
+		"worked_one": "Worked for {{count}} second",
+		"worked_other": "Worked for {{count}} seconds",
+		"workDetails": "Work details",
 		"expandProcess": "Show live process",
 		"collapseProcess": "Collapse live process"
 	},
 	"copy": "Copy",
 	"copied": "Copied",
 	"transcript": {
+		"previousQuestion": "Previous question",
+		"retry": "Retry",
+		"saveNote": "Save as note",
+		"noteTitle": "Agent message",
+		"noteNeedsVault": "Open a Vault to save this message as a note.",
 		"annotationLabel": "Annotation {{n}}",
 		"annotationVisual": "Visual annotation",
 		"annotationTranslation": "Translation"

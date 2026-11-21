@@ -172,9 +172,11 @@ export type ChatLine =
 			parts: AgentPart[];
 			sources?: string[];
 			streaming?: boolean;
+			startedAtMs?: number;
+			finishedAtMs?: number;
 	  }
 	| { id: string; kind: "error"; text: string }
-	| { id: string; kind: "system"; text: string };
+	| { id: string; kind: "system"; text: string; interrupted?: boolean };
 
 export type ChatSessionHistoryItem = {
 	id: string;
@@ -200,6 +202,16 @@ export type ChatSessionHistoryItem = {
 	 */
 	resumeable?: boolean;
 };
+
+export function lastUserLineIndex(
+	lines: ChatLine[],
+	before = lines.length,
+): number {
+	for (let index = before - 1; index >= 0; index -= 1) {
+		if (lines[index]?.kind === "user") return index;
+	}
+	return -1;
+}
 
 /** Resolve the provider-owned id required by ACP session/load and session/resume. */
 export function providerSessionIdForHistoryLoad(

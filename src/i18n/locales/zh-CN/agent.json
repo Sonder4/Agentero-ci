@@ -207,12 +207,19 @@
 		"waitingModel": "等待模型输出…",
 		"reconnecting": "上游重连中",
 		"elapsed": "{{count}}秒",
+		"worked_other": "已工作 {{count}} 秒",
+		"workDetails": "工作详情",
 		"expandProcess": "展开实时过程",
 		"collapseProcess": "收起实时过程"
 	},
 	"copy": "复制",
 	"copied": "已复制",
 	"transcript": {
+		"previousQuestion": "上一问",
+		"retry": "重试",
+		"saveNote": "保存为笔记",
+		"noteTitle": "Agent 消息",
+		"noteNeedsVault": "打开知识库后可以保存这条消息。",
 		"annotationLabel": "批注 {{n}}",
 		"annotationVisual": "视觉批注",
 		"annotationTranslation": "译文"

@@ -10,6 +10,7 @@ import {
 } from "@/components/agent/agent-ask-user-surface";
 import { AgentComposer } from "@/components/agent/agent-composer";
 import { SidebarHistoryTrailing } from "@/components/agent/agent-history";
+import { AgentPinnedPlan } from "@/components/agent/agent-pinned-plan";
 import { ChatTranscript } from "@/components/agent/chat-transcript";
 import { ComposerModelSelector } from "@/components/agent/composer/composer-model-selector";
 import { PiProjectTrustNotice } from "@/components/agent/pi-project-trust-notice";
@@ -211,6 +212,7 @@ export const AgentPanel = memo(function AgentPanel({
 		setEditingText,
 		cancelEditingMessage,
 		resendEditedMessage,
+		retryMessage,
 		startEditingMessage,
 		openSelectedAgentLogin,
 		selectedLogin,
@@ -314,12 +316,14 @@ export const AgentPanel = memo(function AgentPanel({
 		submitComposer,
 		cancelEditingMessage,
 		resendEditedMessage,
+		retryMessage,
 		startEditingMessage,
 	});
 	latestTranscriptHandlersRef.current = {
 		submitComposer,
 		cancelEditingMessage,
 		resendEditedMessage,
+		retryMessage,
 		startEditingMessage,
 	};
 	const sendSuggestion = useCallback((label: string, workflow?: string) => {
@@ -331,6 +335,9 @@ export const AgentPanel = memo(function AgentPanel({
 	);
 	const handleResendEdited = useCallback((lineId: string) => {
 		void latestTranscriptHandlersRef.current.resendEditedMessage(lineId);
+	}, []);
+	const handleRetryMessage = useCallback((lineId: string) => {
+		void latestTranscriptHandlersRef.current.retryMessage(lineId);
 	}, []);
 	const handleStartEditing = useCallback(
 		(lineId: string, text: string) =>
@@ -404,6 +411,7 @@ export const AgentPanel = memo(function AgentPanel({
 						onEditingTextChange={setEditingText}
 						onCancelEditing={handleCancelEditing}
 						onResendEdited={handleResendEdited}
+						onRetry={handleRetryMessage}
 						onStartEditing={handleStartEditing}
 						onSendSuggestion={sendSuggestion}
 						onAgentLogin={selectedLogin ? openSelectedAgentLogin : undefined}
@@ -411,6 +419,8 @@ export const AgentPanel = memo(function AgentPanel({
 						agentTemplate={selected?.template ?? null}
 						paper={selectedPaperMeta}
 					/>
+
+					<AgentPinnedPlan key={activeTabId} />
 
 					{/* Questionnaire replaces the composer until submit/cancel. */}
 					<AgentAskUserSurface

@@ -44,9 +44,15 @@ export function TerminalTool({
 		if (open) onOpenChange(true);
 	}, [running, data.output, open, onOpenChange]);
 	return (
-		<Trace className={cn("not-prose", !compact && "mb-1.5")}>
+		<Trace
+			className={cn(
+				"not-prose border-0 bg-transparent shadow-none",
+				!compact && "mb-1.5",
+			)}
+		>
 			<TraceCollapsible open={open} onOpenChange={onOpenChange}>
 				<TraceCollapsibleTrigger
+					data-ui-action={`agent.tool.toggle.${tool.id}`}
 					className={compact ? "px-2 py-1.5" : undefined}
 				>
 					<TraceLine status={status}>
