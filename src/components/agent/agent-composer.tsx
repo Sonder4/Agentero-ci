@@ -1,5 +1,6 @@
 import { ImageIcon, Quote, Sparkles, X } from "lucide-react";
 import {
+	type CSSProperties,
 	type KeyboardEvent,
 	type DragEvent as ReactDragEvent,
 	type ReactNode,
@@ -341,11 +342,6 @@ export function AgentComposer(props: AgentComposerProps) {
 	return (
 		<div
 			className={cn(
-				// Queue sits in normal flow above the shell; fixed height applies only
-				// to the input shell so the waitlist never covers the composer.
-				// Keep the same horizontal inset and bottom gap in both modes so
-				// the InputGroup width / distance to the panel bottom do not jump
-				// when crossing the compact height threshold.
 				"mx-auto flex w-full max-w-[35rem] shrink-0 flex-col pb-3",
 				wide ? "px-5 lg:px-10" : "px-3",
 				compact ? "gap-1 pt-2" : "gap-2 pt-3",
@@ -375,11 +371,12 @@ export function AgentComposer(props: AgentComposerProps) {
 				className={cn(
 					"relative min-h-0 flex-col gap-1.5 overflow-hidden",
 					!props.permissionRequest && "flex",
-					// Compact hugs the input row; a fixed height would leave empty
-					// space under the field inside the shell.
-					!compact && heightPx == null && "flex-1",
 				)}
-				style={!compact && heightPx != null ? { height: heightPx } : undefined}
+				style={
+					heightPx == null
+						? undefined
+						: ({ "--agent-composer-cap": `${heightPx}px` } as CSSProperties)
+				}
 			>
 				{visualHover && hoveredVisual ? (
 					<VisualReferenceCard
@@ -404,17 +401,12 @@ export function AgentComposer(props: AgentComposerProps) {
 						onRemove={props.onRemoveContextPath}
 					/>
 				) : null}
-				<div
-					className={cn(
-						"relative min-h-0",
-						compact ? "flex items-end" : "flex-1",
-					)}
-				>
+				<div className="relative min-h-0">
 					<PromptInput
-						className={cn("w-full", compact ? "flex items-end" : "h-full")}
+						className="w-full"
 						inputGroupClassName={cn(
 							"!flex min-h-0 !flex-col overflow-hidden rounded-xl border border-border bg-background shadow-none transition-[background-color,box-shadow,border-color] duration-150",
-							compact ? "h-auto" : "!h-full",
+							"max-h-[var(--agent-composer-cap,16rem)]",
 							// Keep the same surface while any child is disabled or a run is
 							// in progress — never dim / recolor the composer for "processing".
 							"has-disabled:bg-transparent has-disabled:opacity-100 dark:has-disabled:bg-input/30 dark:bg-background",
@@ -470,7 +462,7 @@ export function AgentComposer(props: AgentComposerProps) {
 										onVaultPathDragOver={onComposerDragOver}
 										onVaultPathDrop={onComposerDrop}
 									>
-										<div className="flex flex-wrap items-center gap-1 empty:hidden">
+										<div className="flex max-h-12 shrink-0 flex-wrap items-center gap-1 overflow-y-auto empty:hidden">
 											<ComposerContextChips
 												currentFilePath={props.currentFilePath}
 												currentFileLabel={props.currentFileLabel}
@@ -614,7 +606,7 @@ export function AgentComposer(props: AgentComposerProps) {
 								</PopoverAnchor>
 							</Popover>
 						</PromptInputBody>
-						<PromptInputFooter className="flex-nowrap items-center gap-1 px-2 pb-2">
+						<PromptInputFooter className="shrink-0 flex-nowrap items-center gap-1 px-2 pb-2">
 							<PromptInputTools className="min-w-0 flex-1 flex-nowrap gap-1">
 								<ComposerAddMenu
 									disabled={switching}

@@ -189,8 +189,7 @@ export const AgentPanel = memo(function AgentPanel({
 	// Compact is driven only by composer height so the resize handle can always
 	// leave or re-enter compact, even when the app window is short.
 	const composerCompact = composerHeightPx <= COMPOSER_COMPACT_THRESHOLD_PX;
-	// Compact mode hugs content (no fixed height) so the shell does not leave a
-	// empty band under the single-line input. Non-compact keeps the resize budget.
+	// In expanded mode the resize handle sets the ceiling for the growing draft.
 	const composerDisplayHeightPx = composerCompact
 		? undefined
 		: composerHeightPx;

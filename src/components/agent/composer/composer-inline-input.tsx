@@ -581,9 +581,7 @@ export const ComposerInlineInput = forwardRef<
 							aria-hidden
 							className={cn(
 								"pointer-events-none absolute inset-0 px-0 text-muted-foreground/80",
-								compact
-									? "py-0 text-sm leading-5"
-									: "py-1 text-[15px] leading-5",
+								compact ? "py-0 text-sm leading-5" : "py-1 text-sm leading-5",
 							)}
 						>
 							{placeholder}
@@ -607,7 +605,7 @@ export const ComposerInlineInput = forwardRef<
 							"agentero-scroll relative min-h-0 overflow-y-auto px-0 text-foreground outline-none",
 							compact
 								? "h-6 max-h-none min-w-0 flex-1 py-0 text-sm leading-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-								: "min-h-0 flex-1 py-1 text-[15px] leading-5",
+								: "min-h-[2.5rem] flex-1 py-1 text-sm leading-5",
 							disabled && "opacity-60",
 							className,
 						)}
