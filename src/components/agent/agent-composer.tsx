@@ -11,7 +11,6 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useStore } from "zustand";
 import { ComposerAddMenu } from "@/components/agent/composer/composer-add-menu";
 import {
 	ComposerAnnotations,
@@ -75,12 +74,46 @@ import {
 } from "@/lib/agent/selection-store";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
 import type { PdfVisualDraft } from "@/lib/agent/visual-context-store";
+import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
 import { normalizePath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { registerAgentHandoffReaders } from "@/lib/shell/workspace-broadcast";
 import { texBuildStore } from "@/lib/tex/build-state";
-import { parseLatexLog } from "@/lib/tex/log-problems";
+import { editorLintStore } from "@/lib/tex/editor-lint-bridge";
+import { parseLatexLog, resolveLogProblemPath } from "@/lib/tex/log-problems";
+
+/**
+ * The first error the Writing problems list shows for this file: the editor
+ * check of the open source first, then the last compile log.
+ */
+function currentTexError(
+	texPath: string,
+	texRoot: string,
+): { message: string; sourcePath: string; line?: number } | null {
+	const lint = editorLintStore.getState().current;
+	if (lint && normalizePath(lint.path) === normalizePath(texPath)) {
+		const error = lint.diagnostics.find((entry) => entry.severity === "error");
+		if (error)
+			return {
+				message: error.message,
+				sourcePath: lint.path,
+				line: error.line,
+			};
+	}
+	const build = texBuildStore.getState().byRoot[normalizePath(texRoot)];
+	const problem = build
+		? parseLatexLog(build.logs.join("\n")).find(
+				(entry) => entry.severity === "error",
+			)
+		: undefined;
+	if (!problem) return null;
+	return {
+		message: problem.message,
+		sourcePath: resolveLogProblemPath(texRoot, problem.file),
+		line: problem.line,
+	};
+}
 
 /** Copies live attachments into the handoff snapshot (blob URLs die with this webview). */
 function PublishHandoffImages() {
@@ -217,15 +250,6 @@ export function AgentComposer(props: AgentComposerProps) {
 		? props.selectedPath
 		: null;
 	const texRoot = useTexRoot(texPath);
-	const texBuild = useStore(texBuildStore, (state) =>
-		texRoot ? state.byRoot[normalizePath(texRoot)] : undefined,
-	);
-	const diagnostic =
-		texPath && texBuild
-			? parseLatexLog(texBuild.logs.join("\n")).find(
-					(entry) => entry.severity === "error",
-				)
-			: undefined;
 	const hasComposerText = Boolean(composerText.trim());
 	const selections = extractSelectionTokens(composerText);
 	const hasVisualDrafts = extractVisualIds(composerText).some((id) =>
@@ -621,16 +645,23 @@ export function AgentComposer(props: AgentComposerProps) {
 									onDiagnostic={
 										texRoot && texPath
 											? () => {
+													const diagnostic = currentTexError(texPath, texRoot);
 													if (!diagnostic) {
+														logger.warn(
+															"composer diagnostic: no error to attach",
+															{
+																texPath,
+															},
+														);
 														notifyError(t("composer.noDiagnostic"));
 														return;
 													}
 													const selection = createSelectionContext({
 														text: diagnostic.message,
-														sourcePath: texRoot,
+														sourcePath: diagnostic.sourcePath,
 														origin: "markdown",
-														lineFrom: diagnostic.line ?? undefined,
-														lineTo: diagnostic.line ?? undefined,
+														lineFrom: diagnostic.line,
+														lineTo: diagnostic.line,
 													});
 													if (selection) pinSelection(selection);
 												}
