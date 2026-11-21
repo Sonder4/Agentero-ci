@@ -47,6 +47,7 @@ import { useComposerFileDrag } from "@/components/agent/hooks/use-composer-file-
 import type { QueuedPrompt } from "@/components/agent/types";
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
 import { useTexRoot } from "@/hooks/use-tex-root";
+import { useActiveWritingRoot } from "@/hooks/use-writing-project";
 import type { AgentSkill, PermissionRequest, PromptImage } from "@/lib/agent";
 import {
 	useAgentSessionScope,
@@ -84,15 +85,21 @@ import { editorLintStore } from "@/lib/tex/editor-lint-bridge";
 import { parseLatexLog, resolveLogProblemPath } from "@/lib/tex/log-problems";
 
 /**
- * The first error the Writing problems list shows for this file: the editor
- * check of the open source first, then the last compile log.
+ * The first error of the Writing problems badge for this project, so the
+ * composer and the badge never disagree: the editor check (of the root, or of
+ * the open file), then the root's compile log, then a failed build.
  */
 function currentTexError(
 	texPath: string,
 	texRoot: string,
+	buildFailed: string,
 ): { message: string; sourcePath: string; line?: number } | null {
 	const lint = editorLintStore.getState().current;
-	if (lint && normalizePath(lint.path) === normalizePath(texPath)) {
+	const lintPath = lint ? normalizePath(lint.path) : null;
+	if (
+		lint &&
+		(lintPath === normalizePath(texRoot) || lintPath === normalizePath(texPath))
+	) {
 		const error = lint.diagnostics.find((entry) => entry.severity === "error");
 		if (error)
 			return {
@@ -102,16 +109,24 @@ function currentTexError(
 			};
 	}
 	const build = texBuildStore.getState().byRoot[normalizePath(texRoot)];
-	const problem = build
-		? parseLatexLog(build.logs.join("\n")).find(
-				(entry) => entry.severity === "error",
-			)
-		: undefined;
-	if (!problem) return null;
+	if (!build) return null;
+	const problem = parseLatexLog(build.logs.join("\n")).find(
+		(entry) => entry.severity === "error",
+	);
+	if (problem)
+		return {
+			message: problem.message,
+			sourcePath: resolveLogProblemPath(texRoot, problem.file),
+			line: problem.line,
+		};
+	if (build.status !== "failed") return null;
+	const diagnostic = build.diagnostics.find(
+		(entry) => entry.severity === "error",
+	);
 	return {
-		message: problem.message,
-		sourcePath: resolveLogProblemPath(texRoot, problem.file),
-		line: problem.line,
+		message: diagnostic?.message || buildFailed,
+		sourcePath: diagnostic?.path || texRoot,
+		line: diagnostic?.line || undefined,
 	};
 }
 
@@ -249,7 +264,10 @@ export function AgentComposer(props: AgentComposerProps) {
 	const texPath = props.selectedPath?.toLowerCase().endsWith(".tex")
 		? props.selectedPath
 		: null;
-	const texRoot = useTexRoot(texPath);
+	// The project view compiles the tab's writing root, not necessarily the open file.
+	const writingRoot = useActiveWritingRoot();
+	const texRoot = useTexRoot(texPath ? (writingRoot ?? texPath) : null);
+	const { t: tSidebar } = useTranslation("sidebar");
 	const hasComposerText = Boolean(composerText.trim());
 	const selections = extractSelectionTokens(composerText);
 	const hasVisualDrafts = extractVisualIds(composerText).some((id) =>
@@ -645,7 +663,11 @@ export function AgentComposer(props: AgentComposerProps) {
 									onDiagnostic={
 										texRoot && texPath
 											? () => {
-													const diagnostic = currentTexError(texPath, texRoot);
+													const diagnostic = currentTexError(
+														texPath,
+														texRoot,
+														tSidebar("fileTree.compileFailed"),
+													);
 													if (!diagnostic) {
 														logger.warn(
 															"composer diagnostic: no error to attach",
