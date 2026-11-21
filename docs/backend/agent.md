@@ -520,3 +520,5 @@ ChatGPT 的 `resources/cua_node/bin/node.exe` 与 Dsh 的 `resources/runtime/pri
 ChatGPT/Codex 与官方 Dsh 的上述 Windows 布局已在本机核对；千问办公和 WorkBuddy 本机未安装，目录沿用现有适配规则，安装检测不等于 ACP 连接成功，仍须探测实际 CLI。
 
 仅 ChatGPT 的隔离验证：固定版本 `@agentclientprotocol/codex-acp@1.12.0`，运行 PATH 只保留 Windows System32，使用 ChatGPT 自带 Node v24.22.1 与 Codex 0.169.0-alpha.11.1，在独立空 Codex 配置目录完成 ACP `initialize`。运行时无系统 Node/npm 或 Dsh 依赖。此结果只验证带上述组件的 ChatGPT 版本，旧版纯聊天客户端未必携带这些组件；不能仅凭 GUI 已安装就报告 CLI 可用。
+
+Pi 项目信任从 Vault 检查项目级 ancestor skills，抵达配置的 home 时停止；测试让临时 Vault 位于合成 home 下，不依赖真实用户配置。

@@ -215,11 +215,14 @@ fn has_trust_requiring_project_resources(vault: &Path, home: &Path) -> bool {
     }
 
     let home = normalize_vault(home);
-    let user_agents_skills = home.join(".agents").join("skills");
     let mut current = vault.to_path_buf();
     loop {
         let agents_skills = current.join(".agents").join("skills");
-        if !paths_equal(&agents_skills, &user_agents_skills) && agents_skills.exists() {
+        // The user's home is the boundary, not a project ancestor.
+        if paths_equal(&current, &home) {
+            return false;
+        }
+        if agents_skills.exists() {
             return true;
         }
         let Some(parent) = current.parent() else {
@@ -471,7 +474,7 @@ mod tests {
         let root = crate::core::fs::canonicalize_best_effort(tmp.path());
         let home = root.join("home");
         let agent_dir = home.join(".pi").join("agent");
-        let vault = root.join("project").join("vault");
+        let vault = home.join("project").join("vault");
         fs::create_dir_all(&home).unwrap();
         fs::create_dir_all(&vault).unwrap();
         Fixture {
