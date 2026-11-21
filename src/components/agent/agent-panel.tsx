@@ -381,7 +381,7 @@ export const AgentPanel = memo(function AgentPanel({
 					}
 				>
 					<span className="min-w-0 truncate text-sm font-medium">
-						{conversationTitle || title}
+						{conversationTitle || t("zen.untitled")}
 					</span>
 				</PaneHeader>
 

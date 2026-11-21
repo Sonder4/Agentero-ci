@@ -408,6 +408,7 @@ export function SidebarHistoryTrailing({
 				variant="ghost"
 				size="icon-xs"
 				aria-label={t("tabs.new")}
+				data-ui-action="agent.session.new"
 				title={t("tabs.new")}
 				disabled={submitting}
 				onClick={onNewConversation}
@@ -422,6 +423,7 @@ export function SidebarHistoryTrailing({
 						size="sm"
 						className="h-7 gap-1 px-1.5 font-normal text-muted-foreground text-sm leading-none hover:text-foreground"
 						aria-label={t("history.aria")}
+						data-ui-action="agent.session.history"
 						title={t("history.label")}
 						disabled={submitting}
 					>
