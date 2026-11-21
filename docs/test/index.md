@@ -218,3 +218,5 @@ python3 -m venv .venv-docs
 pip install mkdocs-material==9.7.1
 mkdocs build --strict
 ```
+
+设置窗口启动用例把每次冷导入放进有独立超时的夹具，保留对 Host hydration 和设置广播的原有断言。

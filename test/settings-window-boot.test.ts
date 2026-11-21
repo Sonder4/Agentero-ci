@@ -113,24 +113,30 @@ async function loadWindow() {
 	vi.resetModules();
 	const reactStore = await import("@/lib/settings/react-store");
 	await import("../src/main");
-	await vi.waitFor(() => {
-		if (h.renders.length === 0)
-			throw new Error("settings window never rendered");
-	});
+	await vi.waitFor(
+		() => {
+			if (h.renders.length === 0)
+				throw new Error("settings window never rendered");
+		},
+		{ timeout: 10_000 },
+	);
 	return reactStore;
 }
 
-beforeEach(() => {
+let reactStore: Awaited<ReturnType<typeof loadWindow>>;
+
+// Fresh entry imports are intentionally repeated, but cold module loading
+// under a full-suite run must not consume the assertions' test budget.
+beforeEach(async () => {
 	h.host = hostFixture();
 	h.setCalls.length = 0;
 	h.listeners.length = 0;
 	h.renders.length = 0;
-});
+	reactStore = await loadWindow();
+}, 30_000);
 
 describe("settings window boot", () => {
 	it("hydrates the settings store from Host before a patch can persist", async () => {
-		const reactStore = await loadWindow();
-
 		// Boot done; the store the settings window shares must hold the Host
 		// profile, not the module-import-time defaults the boot started with.
 		const settings = reactStore.getSettings();
@@ -155,7 +161,6 @@ describe("settings window boot", () => {
 	});
 
 	it("applies settings:changed broadcasts to the same store", async () => {
-		const reactStore = await loadWindow();
 		const next = hostFixture();
 		next.locale = "en";
 		const listener = h.listeners.find((l) => l.name === "settings:changed");
