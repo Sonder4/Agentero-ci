@@ -231,6 +231,9 @@ pub fn run() {
         .manage(AgentRunController::new())
         .manage(crate::features::agent::team::TeamService::new())
         .manage(std::sync::Arc::new(
+            crate::features::writing::review::ReviewService::new(),
+        ))
+        .manage(std::sync::Arc::new(
             crate::features::agent::session::pool::AgentWarmPool::new(),
         ))
         .manage(std::sync::Arc::new(
@@ -639,6 +642,9 @@ pub fn run() {
                 window.state::<FsWatchController>().stop(window.label());
                 window
                     .state::<Arc<crate::features::agent::team::TeamService>>()
+                    .release_closed_window(window.label());
+                window
+                    .state::<Arc<crate::features::writing::review::ReviewService>>()
                     .release_closed_window(window.label());
                 // The window is gone, so it must not keep pinning any vault's
                 // Host resources (see `VaultHolders`). The global release

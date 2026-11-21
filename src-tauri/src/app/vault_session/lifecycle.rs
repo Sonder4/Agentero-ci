@@ -69,6 +69,9 @@ pub async fn vault_release(
     window
         .state::<std::sync::Arc<crate::features::agent::team::TeamService>>()
         .release_window(std::path::Path::new(&key), window.label());
+    window
+        .state::<std::sync::Arc<crate::features::writing::review::ReviewService>>()
+        .release_window(std::path::Path::new(&key), window.label());
     if last_holder {
         release_vault_resources(&app, std::path::Path::new(&key)).await;
     }

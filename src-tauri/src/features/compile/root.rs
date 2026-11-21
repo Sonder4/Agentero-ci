@@ -89,7 +89,7 @@ pub async fn resolve_latex_root(tex_path: String, vault_path: String) -> ApiResu
     .await
 }
 
-pub(super) fn resolve_root(tex: &Path, vault: Option<&Path>) -> LatexRoot {
+pub(crate) fn resolve_root(tex: &Path, vault: Option<&Path>) -> LatexRoot {
     let content = read_lossy(tex).unwrap_or_default();
     if let Some(root) = find_magic_root(tex, &content) {
         return LatexRoot {

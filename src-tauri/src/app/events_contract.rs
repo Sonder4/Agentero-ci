@@ -196,6 +196,10 @@ pub struct AgentToolEvt(pub crate::features::agent::models::AgentToolEvent);
 #[tauri_specta(event_name = "agent:team-changed")]
 pub struct AgentTeamChangedEvt(pub crate::features::agent::team::models::TeamSnapshot);
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "writing:review-changed")]
+pub struct WritingReviewChangedEvt(pub crate::features::writing::review::models::ReviewSnapshot);
+
 #[derive(specta::Type, tauri_specta::Event)]
 #[tauri_specta(event_name = "agent:plan")]
 pub struct AgentPlanEvt(pub crate::features::agent::models::AgentPlanEvent);
@@ -491,6 +495,7 @@ fn registered_event_names() -> BTreeSet<String> {
         AgentCommandsEvt::NAME,
         AgentToolEvt::NAME,
         AgentTeamChangedEvt::NAME,
+        WritingReviewChangedEvt::NAME,
         AgentPlanEvt::NAME,
         AgentUsageEvt::NAME,
         AgentSessionInfoEvt::NAME,

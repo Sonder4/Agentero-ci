@@ -1,6 +1,6 @@
 # Papilot 排版审阅融合设计
 
-> 状态：**未实现**。对应 [讨论 #24](https://github.com/Sonder4/Agentero-ci/issues/24)。目标是在同一个 Agentero 应用里完成 LaTeX 实时编译、Agent 修改和排版审阅。此前的独立应用交接方案已被取代。个人使用场景下，许可证不作为路线选择条件。
+> 状态：**M1 进行中**。已完成第 1 步 Host 审阅任务（`src-tauri/src/features/writing/review/`）：复制项目为 `base` / `work` 两份、按行比较单个 TeX 文件得出 hunks、按轮次记录接受与拒绝、核对哈希后把已接受项原子写回 Vault、取消与切库回收。命令为 `writing_review_start/get/decide/apply/cancel`，事件为 `writing:review-changed`。尚未实现：双构建与 PDF 读取（第 2 步）、在副本里运行的 Agent 回合（第 3 步）、审阅界面（第 4 步）。对应 [讨论 #24](https://github.com/Sonder4/Agentero-ci/issues/24)。目标是在同一个 Agentero 应用里完成 LaTeX 实时编译、Agent 修改和排版审阅。此前的独立应用交接方案已被取代。个人使用场景下，许可证不作为路线选择条件。
 
 ## 源码与归属
 

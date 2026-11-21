@@ -112,6 +112,8 @@ async-trait = "0.1.91"
 sha2 = "0.11.0"
 hex = "0.4.3"
 walkdir = "2.5.0"
+# Line hunks for the writing review (Papilot integration).
+similar = "2"
 base64 = "0.22"
 encoding_rs = "0.8"
 urlencoding = "2"

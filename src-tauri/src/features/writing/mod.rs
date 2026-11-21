@@ -1,6 +1,7 @@
 //! Writing-project sync. History snapshots stay in app data on the frontend.
 
 mod cloud;
+pub mod review;
 pub mod sync;
 
 use std::path::Path;

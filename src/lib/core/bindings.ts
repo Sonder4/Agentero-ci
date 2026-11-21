@@ -721,6 +721,13 @@ export const commands = {
 	agentTeamAction: (teamId: string, action: TeamAction) => __TAURI_INVOKE<ApiResult<TeamSnapshot>>("agent_team_action", { teamId, action }),
 	agentTeamClaimReports: (teamId: string) => __TAURI_INVOKE<ApiResult<TeamReportBatch | null>>("agent_team_claim_reports", { teamId }),
 	agentTeamFinishReports: (teamId: string, batchId: string, accepted: boolean) => __TAURI_INVOKE<ApiResult<null>>("agent_team_finish_reports", { teamId, batchId, accepted }),
+	/**  Copy the project that owns `texPath` and start reviewing that file. */
+	writingReviewStart: (vaultPath: string, texPath: string) => __TAURI_INVOKE<ApiResult<ReviewSnapshot>>("writing_review_start", { vaultPath, texPath }),
+	writingReviewGet: (taskId: string) => __TAURI_INVOKE<ApiResult<ReviewSnapshot>>("writing_review_get", { taskId }),
+	writingReviewDecide: (taskId: string, round: number, hunkId: string, decision: ReviewDecision) => __TAURI_INVOKE<ApiResult<ReviewSnapshot>>("writing_review_decide", { taskId, round, hunkId, decision }),
+	/**  Write the accepted hunks to the Vault file. The caller saves open editors first. */
+	writingReviewApply: (taskId: string, round: number, baseRevision: string) => __TAURI_INVOKE<ApiResult<ReviewSnapshot>>("writing_review_apply", { taskId, round, baseRevision }),
+	writingReviewCancel: (taskId: string) => __TAURI_INVOKE<ApiResult<null>>("writing_review_cancel", { taskId }),
 	/**  List ACP sessions for an agent via `session/list`. */
 	agentListSessions: (agentId: string | null, vaultPath: string | null, cursor: string | null) => typedError<ApiResult<AcpListSessionsResult_Serialize>, string>(__TAURI_INVOKE("agent_list_sessions", { agentId, vaultPath, cursor })),
 	/**  Load an ACP session's history via `session/load`. */
@@ -1067,6 +1074,7 @@ export const events = {
 	vaultOpenRequest: makeEvent<VaultOpenRequestEvent>("vault:open-request"),
 	windowClosed: makeEvent<WindowClosedEvent_Deserialize>("window:closed"),
 	wordChanged: makeEvent<WordChangedEvent>("word:changed"),
+	writingReviewChanged: makeEvent<WritingReviewChangedEvt>("writing:review-changed"),
 };
 
 /* Types */
@@ -5504,6 +5512,40 @@ export type ResolvedLink_Serialize = {
 	candidates?: string[],
 };
 
+/**  The author's decision on one hunk. Decisions belong to one round. */
+export type ReviewDecision = "pending" | "accepted" | "rejected";
+
+/**  One changed line range of the reviewed TeX file, base copy versus work copy. */
+export type ReviewHunk = {
+	/**  Valid only inside its round. */
+	id: string,
+	/**  1-based line in the base text where the change starts. */
+	beforeStart: number,
+	before: string,
+	/**  1-based first line in the work copy. */
+	afterStart: number,
+	after: string,
+	decision: ReviewDecision,
+};
+
+/**  State of one review task as the window sees it. */
+export type ReviewSnapshot = {
+	taskId: string,
+	/**  Increases on every change; a reader keeps the highest it has seen. */
+	seq: number,
+	/**  Increases whenever the work copy's text changes; hunk ids reset with it. */
+	round: number,
+	/**  The project's root file in the Vault. */
+	rootPath: string,
+	/**  The single TeX file this review can write back to. */
+	targetPath: string,
+	/**  The work copy the Agent edits (project directory). */
+	workDir: string,
+	/**  Hash of the target text the hunks were computed against. */
+	baseRevision: string,
+	hunks: ReviewHunk[],
+};
+
 export type RtexEventEvt = RtexEventPayload;
 
 /**
@@ -7018,6 +7060,8 @@ export type WritingGitLog = {
 	code: string,
 	commits: WritingGitCommit[],
 };
+
+export type WritingReviewChangedEvt = ReviewSnapshot;
 
 export type WritingSyncReport = {
 	committed: boolean,
