@@ -95,6 +95,20 @@ shadcn/ui primitives → agent/ 应用组合与 rendering/ 科研渲染
 
 CLI 可用 `agent.composer.add`、`agent.composer.add.reference`、`agent.composer.add.image`、`agent.composer.add.skill`、`agent.composer.add.diagnostic`、`agent.composer.modelPill`、`agent.composer.send`、`agent.composer.stop` 与 `agent.permission.allow` / `agent.permission.deny`。
 
+## 协作者
+
+主会话是 Lead，可以添加若干协作者（Worker），各自用独立的 ACP 会话处理任务。设计背景见 [Agent 协作设计](../development/agent-collaboration.md)，Host 实现见 [后端 Agent](../backend/agent.md#协作者team)。
+
+- **切换行**：标题下一行文字「主会话 · 文献调研 · 精读分析 · ＋」。点角色名切到该协作者的会话，点「主会话」回到 Lead。已归档的协作者不显示。
+- **添加浮层**：「＋」打开浮层，选择角色（文献调研、精读分析、写作、审稿人、排版审阅）、Agent、权限（只读 / 询问）和可选的第一项任务。还没有团队时，底部「只开启协作」只建一个空团队，Lead 从下一轮起获得团队工具，由 Lead 自己派活。
+- **Lead 消息流**：输入框上方用灰色单行显示最近的「已派发给 X · 状态」和「X 已回报」，点开查看任务原文或回报正文，回报里可跳到对应协作者。
+- **协作者会话**：显示每次派发的任务、状态和回答。运行中的回答实时流式显示，结束后以回报正文为准。输入框可派发新任务；运行中另有「插队」（排到队头，下一轮执行）和「中断」；排队中的任务可取消；「归档」取消该协作者的运行和排队任务。询问权限模式下，权限请求在协作者会话的输入框位置原位显示。
+- **自动回报**：Lead 空闲时，前端认领一批待投递回报，按角色分节拼成一条用户消息发给 Lead；发送成功后确认；失败或 Lead 已切走时退回队列，等团队状态再变化或 Lead 跑完下一轮后重试。Lead 运行中到达的回报会合并进下一批。
+- **会话关联**：团队 ID 按「Vault + Lead 会话」记在 `localStorage`（`agentero-team::{vault}::{session}`）。打开历史会话时恢复对应团队，新建会话时清空。Lead 发送时带上 `teamId`，Host 才注入团队工具。
+- **代码**：`components/agent/agent-team.tsx`（切换行、Lead 活动行、协作者会话）、`components/agent/hooks/use-agent-team.ts`（快照、事件、回报投递）。
+
+CLI 控件：`agent.team.session.lead`、`agent.team.session.<workerId>`、`agent.team.add`、`agent.team.role` / `agent.team.role.<role>`、`agent.team.agent` / `agent.team.agent.<agentId>`、`agent.team.permission` / `agent.team.permission.readOnly|ask`、`agent.team.task`、`agent.team.create`、`agent.team.enable`、`agent.team.receipt.<dispatchId>`、`agent.team.report.<reportId>`、`agent.team.report.open.<reportId>`、`agent.team.worker.input`、`agent.team.dispatch`、`agent.team.steer.<workerId>`、`agent.team.interrupt.<workerId>`、`agent.team.cancel.<dispatchId>`、`agent.team.archive.<workerId>`。
+
 ## 表单 Elicitation / AskUserQuestion（同一 UI）
 
 「Agent 向用户结构化提问」**共用** `AskUserQuestionForm`（AI Elements `Suggestion` 选项芯片）。

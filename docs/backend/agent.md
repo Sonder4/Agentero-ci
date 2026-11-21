@@ -391,6 +391,24 @@ cursor 不再推进（`next == prev`）时视为走完，避免死循环。
 - Windows 上 spawn 没有设 `CREATE_NO_WINDOW`。release 构建是 GUI 子系统，每次 `terminal/create` 都会闪一下控制台窗口。
 - 截断时要求剩余字节整体是合法 UTF-8。输出里含非 UTF-8 字节（如 Windows 本地代码页）时，一旦截断，会一直丢到最后一个非法字节之后，剩下的输出可能很少甚至为空。
 
+## 协作者（Team）
+
+实现在 `src-tauri/src/features/agent/team/`，前端见 [../frontend/agent.md](../frontend/agent.md#协作者)。
+
+- **TeamService**：按团队 ID 持有团队，团队属于一个窗口和一个 Vault；跨窗口、跨 Vault 的调用一律拒绝。`agent_team_open` 打开或恢复团队，`agent_team_action` 执行 `create` / `send` / `cancelQueued` / `interrupt` / `archive`，每次变化递增 `revision` 并发 `agent:team-changed`（只发给所属窗口）。
+- **队列与并发**：每个协作者一条 FIFO；`steer` 推到队头，下一轮执行。全应用同时最多 4 个协作者在跑（`MAX_RUNNING`），其余排队。`cancelQueued` 只移除排队项，`interrupt` 取消正在跑的一轮，`archive` 两者都做。
+- **运行**：每轮是一次 `run_once`，`session_id` 用派发 ID，事件发往团队所属窗口；有 provider 会话 ID 时续用同一个 ACP 会话。协作者不走 warm 池，`initialize` 不声明 terminal 能力，Host 终端也被禁用。工作目录是 `<config>/agent-teams/<sha256(vault)>/work/<team>/<worker>`；提示里给出 Vault 绝对路径，只作参考，不得写入，TeX 改动只给建议。
+- **权限**：`TeamReadOnly` 拒绝所有权限请求；`TeamAsk` 拒绝没有路径或涉及 `.tex` 的请求，其余交给用户确认。
+- **团队 MCP**：Host 在本机回环地址起一个 TCP 桥，为每个 Lead 回合和每次 Worker 派发写一份只有本人可读的授权文件（`<config>/team-grants/<token>.json`），以应用自身可执行文件加 `--agentero-team-mcp <授权文件>` 作为 stdio MCP（`agentero-team`）注入 ACP 会话。Lead 工具：`create_worker`（`agentId` 省略时用默认 Agent）、`send_to_worker`、`list_workers`（同时列出可用 Agent）、`get_worker_status`、`interrupt_worker`、`archive_worker`；Worker 工具：`send_to_lead`。Lead 回合结束、Worker 派发结束、团队释放时撤销授权并删除文件。只有带 `teamId` 的本地 ACP Lead 才注入；内置模板和远程 Agent 不能当 Lead。
+- **回报**：Worker 一轮结束后生成回报，优先用 `send_to_lead` 提交的文字，否则用该轮回答。回报进入待投递队列；`agent_team_claim_reports` 一次认领全部待投递回报，`agent_team_finish_reports(accepted)` 确认或退回。已归档的协作者不再产生回报。
+- **持久化与回收**：`<config>/agent-teams/<sha256(vault)>/<team>.json` 只保存协作者的角色、Agent、权限、归档状态和 provider 会话 ID；投递记录和回报只在内存里。窗口关闭或切换 Vault 时释放该窗口的团队，取消运行和排队任务；应用退出时全部取消并停掉 TCP 桥。
+
+| Command | 说明 |
+|---|---|
+| `agent_team_open` | 按 Vault + 团队 ID 打开或恢复团队，返回快照 |
+| `agent_team_action` | 新建协作者、派发、取消排队、中断、归档 |
+| `agent_team_claim_reports` / `agent_team_finish_reports` | 认领一批待投递回报；确认或退回 |
+
 ## 命令（摘要）
 
 | Command | 说明 |
