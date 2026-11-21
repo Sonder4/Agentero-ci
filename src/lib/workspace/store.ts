@@ -74,6 +74,8 @@ function withPersistedPane(tab: DocTab, pane: DocTab["pane"]): DocTab {
 function tabsFromPersisted(persisted: PersistedTabs): DocTab[] {
 	return persisted.tabs.map((pt) => {
 		const tab = createPlaceholderTab(pt.path, pt.mode, pt.id);
+		if (tab.kind === "library" || tab.kind === "trash")
+			return withPersistedPane({ ...tab, loaded: true }, pt.pane);
 		// Restore the owning writing project up front so every branch below —
 		// including hydration placeholders — keeps the one-panel project identity.
 		if (pt.writingRoot) tab.writingRoot = pt.writingRoot;

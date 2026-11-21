@@ -105,6 +105,7 @@
 			"tabTitle": "Translation – {{title}}"
 		},
 		"latexTranslation": {
+			"unavailable": "LaTeX source translation is not available yet.",
 			"missingPaperPath": "Paper path is missing; cannot start LaTeX translation."
 		},
 		"bookmarks": {

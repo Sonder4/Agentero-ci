@@ -232,9 +232,9 @@ export function createPlaceholderTab(
 						? "plaza"
 						: "file",
 		title: isLibrary
-			? "Library"
+			? i18n.t("sidebar:papersLibrary.title")
 			: isTrash
-				? "Recycle Bin"
+				? i18n.t("sidebar:recycleBin.title")
 				: isZen
 					? i18n.t("sidebar:zen.title")
 					: isPlaza
@@ -278,7 +278,6 @@ export function ensureFullLibraryTab(prev: DocTab[]): {
 	const tab: DocTab = {
 		...createPlaceholderTab(LIBRARY_VIRTUAL_PATH),
 		kind: "library",
-		title: "Library",
 		loaded: true,
 	};
 	return { tabs: [...prev, tab], activeId: tab.id, inserted: true };

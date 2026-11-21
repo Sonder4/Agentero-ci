@@ -364,6 +364,7 @@
 		"characters_other": "{{count}} characters"
 	},
 	"html": {
+		"apply": "Apply HTML",
 		"edit": "Edit HTML",
 		"preview": "HTML preview",
 		"closePreview": "Close preview",

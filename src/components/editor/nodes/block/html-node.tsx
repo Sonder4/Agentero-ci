@@ -149,7 +149,14 @@ export function HtmlBlockElement(
 							value={draft}
 							onChange={(event) => setDraft(event.target.value)}
 						/>
-						<Button variant="secondary" className="px-3" onClick={commit}>
+						<Button
+							variant="secondary"
+							className="px-3"
+							aria-label={t("html.apply")}
+							title={t("html.apply")}
+							data-ui-action="editor.html.apply"
+							onClick={commit}
+						>
 							<CornerDownLeftIcon className="size-3.5" />
 						</Button>
 					</PopoverContent>

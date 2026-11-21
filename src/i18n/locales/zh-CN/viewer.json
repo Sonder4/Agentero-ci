@@ -105,6 +105,7 @@
 			"tabTitle": "译文 – {{title}}"
 		},
 		"latexTranslation": {
+			"unavailable": "暂不支持 LaTeX 源码翻译。",
 			"missingPaperPath": "论文路径缺失，无法启动 LaTeX 翻译。"
 		},
 		"bookmarks": {

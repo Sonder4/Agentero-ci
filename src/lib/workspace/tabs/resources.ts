@@ -180,7 +180,7 @@ export async function loadTabResources(
 	if (isTrashVirtualPath(path)) {
 		return {
 			kind: "trash",
-			title: "Recycle Bin",
+			title: i18n.t("sidebar:recycleBin.title"),
 			mode: "markdown",
 			paperMeta: null,
 			pdfUrl: null,
@@ -195,7 +195,7 @@ export async function loadTabResources(
 	if (isLibraryVirtualPath(path)) {
 		return {
 			kind: "library",
-			title: "Library",
+			title: i18n.t("sidebar:papersLibrary.title"),
 			mode: "markdown",
 			paperMeta: null,
 			pdfUrl: null,

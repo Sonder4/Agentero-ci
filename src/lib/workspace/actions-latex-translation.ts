@@ -1,3 +1,4 @@
+import i18n from "@/i18n";
 import { notifyError } from "@/lib/core/notify";
 
 /**
@@ -10,5 +11,5 @@ export function openLatexTranslationTab(
 	_paperAbsPath: string,
 	_filename: string,
 ): void {
-	notifyError("LaTeX source translation is not yet implemented.");
+	notifyError(i18n.t("viewer:pdf.latexTranslation.unavailable"));
 }

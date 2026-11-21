@@ -361,6 +361,7 @@
 		"characters_other": "{{count}}个字符"
 	},
 	"html": {
+		"apply": "应用 HTML",
 		"edit": "编辑 HTML",
 		"preview": "HTML 预览",
 		"closePreview": "关闭预览",
