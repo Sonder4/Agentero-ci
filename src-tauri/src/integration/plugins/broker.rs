@@ -169,6 +169,26 @@ pub async fn dispatch(
                 let value = args["isRead"].as_bool().ok_or("plugin_invalid_arguments")?;
                 papers::set_is_read(root,&row.path,value).map(projection).map_err(|e| e.to_string())
             },
+            "paper.set_meta" => {
+                fields(args, &["ref", "publication", "title", "date", "doi", "arxivId", "authors"])?;
+                let row = paper(root, args)?;
+                let patch: papers::PaperMetaPatch = serde_json::from_value(args.clone())
+                    .map_err(|_| "plugin_invalid_arguments")?;
+                target(root, &row.path)?;
+                target(root, &format!("{}/metadata.json", row.path))?;
+                if patch.title.is_some() {
+                    let notes = format!("{}/NOTES.md", row.path);
+                    target(root, &notes)?;
+                    write_guard(&loaded, &app, &blocked, &notes)?;
+                }
+                let updated = papers::update_meta(root, &row.path, &patch).map_err(|e| e.to_string())?;
+                let mut result = projection(updated.clone());
+                result["publication"] = json!(updated.publication);
+                result["date"] = json!(updated.date);
+                result["doi"] = json!(updated.doi);
+                result["arxivId"] = json!(updated.arxiv_id);
+                Ok(result)
+            },
             "paper.tag.list" => { fields(args,&[])?; Ok(json!(papers::list_tags(root,false).map_err(|e| e.to_string())?.into_iter().map(|tag| json!({"name":tag.name,"count":tag.count})).collect::<Vec<_>>())) },
             "paper.tag.add" | "paper.tag.rm" | "paper.tag.set" => {
                 fields(args,&["ref","tags"])?; let row = paper(root,args)?;

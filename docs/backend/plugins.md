@@ -47,7 +47,7 @@ export async function deactivate(context) { /* 可选：尽力清理 */ }
 | 权限 | 操作 |
 |---|---|
 | `vault:read` | `vault.list`、`vault.search`、`paper.list`、`paper.get`、`paper.paths`、`paper.notes.get`、`paper.tag.list`、`file.list`、`file.read`、`layout.list`、`layout.get`、`page.read` |
-| `catalog:write` | `paper.set_read`、`paper.tag.add`、`paper.tag.rm`、`paper.tag.set` |
+| `catalog:write` | `paper.set_read`、`paper.set_meta`、`paper.tag.add`、`paper.tag.rm`、`paper.tag.set` |
 | `vault:notes:write` | `paper.notes.write` |
 | `vault:write` | `file.write`、`paper.move` |
 | 插件自身命名空间 | `storage.get`、`storage.set`、`storage.delete` |
@@ -109,3 +109,5 @@ pnpm tauri dev
 自动化验证覆盖 8 个 Host 插件测试、`cargo test -p agentero-plugin-host` 的 18 个通过（库内 4、`tests/process.rs` 14；该二进制与 doc 测试均为 0）、39 个前端相关测试，以及 IPC 类型导出检查。类型检查、前端生产构建和 Rust Clippy 通过。未保存编辑和多窗口写入拒绝尚未完成 GUI 手工复测，不能把上述验收视为跨平台发布验收。
 
 后续范围：Windows/Linux 实机验收、操作系统沙箱、常驻长任务、跨窗口编辑事务，以及在线市场、自动更新、签名发布。市场与发布不属于本地初版。
+
+插件 `paper.set_meta` 接受 `ref` 与 MCP 元数据工具相同的字段。标题变化可能更新 NOTES aliases，因此也遵守宿主的未保存编辑与路径校验。
