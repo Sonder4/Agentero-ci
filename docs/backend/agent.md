@@ -540,3 +540,9 @@ ChatGPT/Codex 与官方 Dsh 的上述 Windows 布局已在本机核对；千问�
 仅 ChatGPT 的隔离验证：固定版本 `@agentclientprotocol/codex-acp@1.12.0`，运行 PATH 只保留 Windows System32，使用 ChatGPT 自带 Node v24.22.1 与 Codex 0.169.0-alpha.11.1，在独立空 Codex 配置目录完成 ACP `initialize`。运行时无系统 Node/npm 或 Dsh 依赖。此结果只验证带上述组件的 ChatGPT 版本，旧版纯聊天客户端未必携带这些组件；不能仅凭 GUI 已安装就报告 CLI 可用。
 
 Pi 项目信任从 Vault 检查项目级 ancestor skills，抵达配置的 home 时停止；测试让临时 Vault 位于合成 home 下，不依赖真实用户配置。
+
+### 本地会话工作目录
+
+新建写作任务默认使用所选论文的目录，第一条消息发出前切换到别的论文，目录和任务归属仍是原论文。这一标记只在内存中，发出前重启应用就会丢失，之后的对话按写作模式下的当前论文处理。任何本地新对话都可在输入框底部通过文件夹按钮选择系统目录，或输入路径并按 Enter。相对路径以当前 Vault 为基准。CLI 可操作 `agent.workingDir.open`、`agent.workingDir.vault`、`agent.workingDir.paper`、`agent.workingDir.path` 和 `agent.workingDir.current`。草稿选择按对话面板和 Vault 隔离。
+
+本地 ACP 的启动、续聊及历史加载共用会话工作目录。找不到所选目录时，发送前提示错误并保留草稿。Vault 仍用于解析上下文和权限；自定义目录脱离 Vault 时，历史按 Vault、Agent 和 provider 会话 ID 记住目录。旧会话没有目录记录时沿用 Vault 根目录，有 ACP cwd 的会话使用 ACP 提供的目录。远程会话仍取远程 Host 的目录，写作审阅仍使用隔离副本。

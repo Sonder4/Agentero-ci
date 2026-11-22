@@ -7,7 +7,7 @@
 
 use crate::core::error::AppError;
 use crate::core::log_util::{trunc, OpTimer};
-use crate::features::agent::acp::client::agent_spawn_cwd;
+use crate::features::agent::acp::client::{agent_session_cwd, agent_spawn_cwd};
 use crate::features::agent::models::{
     AcpDeleteSessionResult, AcpListSessionsResult, AcpLoadSessionResult, AgentListResponse,
     AgentOnly, AgentRegistryState, AgentStatusEvent, AskUserResponseRequest, CatalogScanResponse,
@@ -157,6 +157,7 @@ fn prepare_review_turn(
         .state::<Arc<crate::features::writing::review::ReviewService>>()
         .work_dir(window.label(), task_id)?;
     request.vault_path = Some(work.to_string_lossy().into_owned());
+    request.working_dir = None;
     request.context = None;
     request.is_acp_command = false;
     request.prompt = review_prompt(&request.prompt);
@@ -237,6 +238,16 @@ pub async fn accept_run_once(
             }
         }
     };
+    if let Some(dir) = request
+        .working_dir
+        .as_deref()
+        .filter(|_| !builtin && remote_target_early.is_none())
+    {
+        if let Err(error) = agent_session_cwd(None, request.vault_path.as_deref(), Some(dir)) {
+            op.finish_err(&error);
+            return Err(error);
+        }
+    }
     let (session_id, message_id) = new_ids();
     let team_id = request.team_id.as_deref();
     if team_id.is_some() && (builtin || remote_target_early.is_some()) {
@@ -380,6 +391,7 @@ pub async fn accept_run_once(
             workflow: request.workflow,
             target: request.target.clone(),
             vault_path: request.vault_path,
+            working_dir: request.working_dir,
             preferred_model_id: request.model_id,
             preferred_collaboration_mode_id: request.collaboration_mode_id,
             preferred_reasoning_effort: request.reasoning_effort,
@@ -524,6 +536,7 @@ pub async fn load_session(
     agent_id: Option<String>,
     session_id: String,
     vault_path: Option<String>,
+    working_dir: Option<String>,
 ) -> Result<AcpLoadSessionResult, AppError> {
     let desc = registry.resolve_default(agent_id.as_deref())?;
     // Built-in agents have no ACP history to replay.
@@ -535,7 +548,11 @@ pub async fn load_session(
         });
     }
     let remote_target = remote_hosts.resolve_target(vault_path.as_deref()).await?;
-    let cwd = agent_spawn_cwd(remote_target.as_deref(), vault_path.as_deref())?;
+    let cwd = agent_session_cwd(
+        remote_target.as_deref(),
+        vault_path.as_deref(),
+        working_dir.as_deref(),
+    )?;
     load_acp_session(queries, &desc, session_id, cwd, remote_target.as_ref()).await
 }
 

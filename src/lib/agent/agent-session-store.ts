@@ -100,6 +100,7 @@ export type AgentSessionHandoffApplyInput = {
 	sessions: AgentSessionRecord[];
 	activeTabId: string;
 	draftLines?: ChatLine[];
+	draftWorkingDir?: { vault: string; path: string } | null;
 	permissionRequest?: PermissionRequest | null;
 } & Partial<AgentSessionHandoffSlice>;
 
@@ -128,6 +129,8 @@ export type AgentSessionStore = {
 	 * returns a runtime session id). Cleared when leaving draft.
 	 */
 	draftLines: ChatLine[];
+	draftWorkingDir: { vault: string; path: string } | null;
+	draftEpoch: number;
 	/** Unanswered ask-mode permission. Survives Agent panel unmount in this window. */
 	permissionRequest: PermissionRequest | null;
 	/**
@@ -205,6 +208,8 @@ export function createAgentSessionStore(): AgentSessionStoreApi {
 		activeTabId: "draft",
 		hydratingSessionId: null,
 		draftLines: EMPTY_CHAT_LINES,
+		draftWorkingDir: null,
+		draftEpoch: 0,
 		permissionRequest: null,
 		handoff: null,
 		turnRequest: null,
@@ -234,11 +239,13 @@ export function createAgentSessionStore(): AgentSessionStoreApi {
 			),
 
 		startDraft: () =>
-			set({
+			set((s) => ({
 				activeTabId: "draft",
 				hydratingSessionId: null,
 				draftLines: EMPTY_CHAT_LINES,
-			}),
+				draftWorkingDir: null,
+				draftEpoch: s.draftEpoch + 1,
+			})),
 
 		setLines: (update) =>
 			set((s) => {
@@ -489,6 +496,7 @@ export function applyAgentSessionHandoff(
 		activeTabId,
 		hydratingSessionId: null,
 		draftLines,
+		draftWorkingDir: payload.draftWorkingDir ?? null,
 		handoff: handoffSliceFrom(payload, sessions, activeTabId),
 		...(payload.permissionRequest !== undefined
 			? { permissionRequest: payload.permissionRequest }
@@ -526,6 +534,7 @@ export function clearAgentVaultState(): void {
 		activeTabId: "draft",
 		hydratingSessionId: null,
 		draftLines: EMPTY_CHAT_LINES,
+		draftWorkingDir: null,
 		permissionRequest: null,
 		handoff: null,
 		turnRequest: null,

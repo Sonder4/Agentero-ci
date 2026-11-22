@@ -60,6 +60,7 @@ function historyItemFor(pending: ZenHistoryItem): ChatSessionHistoryItem {
 		title: pending.title,
 		startedAt: pending.startedAt,
 		providerSessionId: pending.providerSessionId,
+		workingDir: pending.workingDir,
 		source: "external",
 		lines: [],
 		status: "completed",
@@ -498,6 +499,7 @@ export function ZenView({ active }: { active: boolean }) {
 				title,
 				startedAt: session.updatedAt ?? "",
 				providerSessionId: session.sessionId,
+				workingDir: session.cwd ?? undefined,
 			},
 		});
 		focusAgentComposer();

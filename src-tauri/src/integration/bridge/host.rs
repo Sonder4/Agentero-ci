@@ -1013,6 +1013,7 @@ async fn dispatch_agent_rpc(
                 optional_string(&params, "agentId"),
                 session_id,
                 vault_path,
+                None,
             )
             .await;
             api_service_data(result)

@@ -204,6 +204,11 @@ export type ChatSessionHistoryItem = {
 	 * Default/undefined = resume allowed when the agent supports it.
 	 */
 	resumeable?: boolean;
+	/**
+	 * Absolute folder the conversation runs in (ACP session cwd), kept for
+	 * every later turn. Unset means the Vault root.
+	 */
+	workingDir?: string;
 };
 
 export function lastUserLineIndex(

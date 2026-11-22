@@ -612,6 +612,8 @@ export async function runOnce(request: {
 	/** Multimodal crops for ACP Image content blocks */
 	images?: PromptImage[];
 	vaultPath?: string;
+	/** Folder the session runs in; omitted means the Vault root. */
+	workingDir?: string;
 	workflow?: string;
 	target?: string;
 	/** ACP model config value id (from agent:models). */
@@ -687,6 +689,7 @@ export async function runOnce(request: {
 				isAcpCommand: request.isAcpCommand ?? false,
 				images: request.images ?? [],
 				vaultPath: request.vaultPath,
+				workingDir: request.workingDir,
 				workflow: request.workflow,
 				target: request.target,
 				modelId: request.modelId,
@@ -752,6 +755,7 @@ export async function loadSession(request: {
 	agentId?: string;
 	sessionId: string;
 	vaultPath?: string;
+	workingDir?: string;
 }): Promise<AcpLoadSessionResult> {
 	return (await callApiResult(
 		() =>
@@ -759,6 +763,7 @@ export async function loadSession(request: {
 				request.agentId ?? null,
 				request.sessionId,
 				request.vaultPath ?? null,
+				request.workingDir ?? null,
 			),
 		AGENT_CALL_OPTS,
 	)) as AcpLoadSessionResult;

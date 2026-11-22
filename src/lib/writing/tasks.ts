@@ -5,7 +5,8 @@
  * user's name, pin and archive choices for it (per Vault, in localStorage).
  *
  * A conversation becomes a task when it starts from "New task", or when it
- * starts in the writing workspace while a project is open.
+ * starts in the writing workspace while a project is open. It then runs in
+ * the paper's folder unless the user picked another one.
  */
 
 import { createStore } from "zustand/vanilla";
@@ -35,8 +36,11 @@ type WritingTaskState = {
 	tasks: WritingTask[];
 	/** Project shown in the writing sidebar. */
 	currentProjectId: string | null;
+	/** Folder of the current project. */
+	currentProjectDir: string | null;
 	/** Project for the conversation started from "New task". */
 	pendingProjectId: string | null;
+	pendingProjectDir: string | null;
 	/** Projects hidden from the paper list; their files stay where they are. */
 	archivedProjectIds: string[];
 };
@@ -45,7 +49,9 @@ export const writingTaskStore = createStore<WritingTaskState>(() => ({
 	vault: null,
 	tasks: [],
 	currentProjectId: null,
+	currentProjectDir: null,
 	pendingProjectId: null,
+	pendingProjectDir: null,
 	archivedProjectIds: [],
 }));
 
@@ -68,7 +74,10 @@ export function bindWritingTasks(vault: string | null): void {
 	writingTaskStore.setState({
 		vault,
 		tasks: Array.isArray(saved) ? saved : [],
+		currentProjectId: null,
+		currentProjectDir: null,
 		pendingProjectId: null,
+		pendingProjectDir: null,
 		archivedProjectIds: Array.isArray(archived) ? archived : [],
 	});
 }
@@ -87,14 +96,45 @@ export function setWritingProjectArchived(
 	writeJsonStorage(ARCHIVE_KEY, { ...all, [vault]: next });
 }
 
-export function setCurrentWritingProject(projectId: string | null): void {
-	if (writingTaskStore.getState().currentProjectId !== projectId)
-		writingTaskStore.setState({ currentProjectId: projectId });
+export function setCurrentWritingProject(
+	vault: string,
+	projectId: string | null,
+	directory: string | null,
+): void {
+	bindWritingTasks(vault);
+	const state = writingTaskStore.getState();
+	if (
+		state.currentProjectId !== projectId ||
+		state.currentProjectDir !== directory
+	)
+		writingTaskStore.setState({
+			currentProjectId: projectId,
+			currentProjectDir: directory,
+		});
+}
+
+/**
+ * Folder for the next conversation if it becomes a task: the paper's own
+ * folder. Null when it will not be a task.
+ */
+export function writingTaskWorkingDir(vault: string): string | null {
+	const state = writingTaskStore.getState();
+	if (state.vault !== vault) return null;
+	return (
+		state.pendingProjectDir ??
+		(getWorkspaceMode() === "writing" ? state.currentProjectDir : null)
+	);
 }
 
 /** The next conversation that starts belongs to `projectId`. */
-export function markNextWritingTask(projectId: string): void {
-	writingTaskStore.setState({ pendingProjectId: projectId });
+export function markNextWritingTask(
+	projectId: string,
+	directory: string,
+): void {
+	writingTaskStore.setState({
+		pendingProjectId: projectId,
+		pendingProjectDir: directory,
+	});
 }
 
 function sessionKeys(session: AgentSessionRecord): string[] {
@@ -202,7 +242,10 @@ export function watchWritingTaskSessions(): void {
 			changed = true;
 		}
 		if (started && pendingProjectId)
-			writingTaskStore.setState({ pendingProjectId: null });
+			writingTaskStore.setState({
+				pendingProjectId: null,
+				pendingProjectDir: null,
+			});
 		if (state.sessions !== previous.sessions) {
 			next = next.map((task) => {
 				const row = state.sessions.find((candidate) =>

@@ -39,6 +39,7 @@ import {
 } from "@/lib/agent";
 import {
 	type AgentTurnRequest,
+	agentSessionStore,
 	isActiveTabRunning,
 	useAgentSessionStore,
 	useAgentSessionStoreApi,
@@ -94,6 +95,8 @@ import {
 	takeVisualDrafts,
 	visualDraftsForSession,
 } from "@/lib/agent/visual-context-store";
+import { newConversationWorkingDir } from "@/lib/agent/working-dir";
+import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import type { PaperMetadata } from "@/lib/paper";
 import {
@@ -104,6 +107,7 @@ import {
 import { bindAskThreadsForTurn } from "@/lib/pdf/ask";
 import { nextLineId } from "@/lib/pdf-visual/ids";
 import { loadSettings } from "@/lib/settings";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import {
 	noteReviewTurnStarted,
 	reviewNotesPrompt,
@@ -470,6 +474,7 @@ export function useAgentSend({
 		skillIds: string[];
 		context: ReturnType<typeof sidebarContextRequest>;
 		resumeTranscript?: string;
+		workingDir: string | undefined;
 	}) => {
 		// An open writing review takes the turn into its work copy; the Host
 		// refuses context and collaborators there.
@@ -485,6 +490,7 @@ export function useAgentSend({
 			isAcpCommand: turn.isAcpCommand,
 			images: turn.images,
 			vaultPath: vaultPath ?? undefined,
+			workingDir: reviewTaskId ? undefined : turn.workingDir,
 			workflow: turn.workflow ?? "free",
 			target: turn.workflowTarget,
 			modelId: turn.modelId,
@@ -558,6 +564,7 @@ export function useAgentSend({
 		activeHistory: ChatSessionHistoryItem | undefined;
 		historyTitle: string | undefined;
 		binding: ReturnType<typeof visualTraceBinding>;
+		workingDir: string | undefined;
 		sessionStartLines: ChatLine[];
 		submittedComposerState: AgentComposerState;
 	}) => {
@@ -597,6 +604,7 @@ export function useAgentSend({
 			// Carry over pin session provider id until completed event.
 			providerSessionId: turn.activeHistory?.providerSessionId ?? null,
 			resumeable: true,
+			...(turn.workingDir ? { workingDir: turn.workingDir } : {}),
 			...(turn.binding.boundVisualTraceId
 				? { visualTraceId: turn.binding.boundVisualTraceId }
 				: {}),
@@ -720,6 +728,16 @@ export function useAgentSend({
 		const submissionGeneration = ++submissionGenRef.current;
 		const sessionContextGeneration = sessionContextGenRef.current;
 		const requestVaultPath = vaultPath;
+		const draftWorkingDir = sessionStore.getState().draftWorkingDir;
+		const forceNewSession = options?.forceNewSession === true;
+		const newWorkingDir = forceNewSession
+			? null
+			: newConversationWorkingDir(
+					requestVaultPath,
+					draftWorkingDir,
+					sessionStore === agentSessionStore,
+				);
+		let optimisticBase: ChatLine[] | undefined;
 		setSubmittingFlag(true);
 		try {
 			if (!isTauri()) {
@@ -727,7 +745,6 @@ export function useAgentSend({
 				return false;
 			}
 
-			const forceNewSession = options?.forceNewSession === true;
 			const agent = await resolveTurnAgentAndModel(options, forceNewSession);
 			if (!agent) return false;
 			// Options are availability-filtered in buildOptions; unavailable agents
@@ -806,11 +823,19 @@ export function useAgentSend({
 				...(attachedImages.length ? { images: attachedImages } : {}),
 			};
 			const sessionStartLines = [...target.priorLines, userLine];
+			optimisticBase = target.priorLines;
 			setLines(sessionStartLines);
 			// Terminal/stream events are correlated by the fresh Agentero runtime
 			// id, not the provider id used to resume ACP. Keep this empty until the
 			// host accepts the request, then bind it to accepted.sessionId below.
 			pendingSubmissionSessionIdRef.current = null;
+			// A conversation keeps its folder; a new one takes the chosen folder.
+			const workingDir =
+				requestVaultPath && !isRemoteVaultHandle(requestVaultPath)
+					? target.activeHistory
+						? target.activeHistory.workingDir
+						: (newWorkingDir ?? undefined)
+					: undefined;
 			const accepted = await startTurn({
 				agentId: agent.agentId,
 				resumeSessionId: target.resumeAllowed
@@ -838,7 +863,9 @@ export function useAgentSend({
 							),
 						}),
 				resumeTranscript,
+				workingDir,
 			});
+			optimisticBase = undefined;
 			if (
 				sessionContextGeneration !== sessionContextGenRef.current ||
 				requestVaultPath !== vaultPathRef.current
@@ -887,7 +914,14 @@ export function useAgentSend({
 				binding,
 				sessionStartLines,
 				submittedComposerState,
+				workingDir,
 			});
+			if (
+				!target.activeHistory &&
+				!forceNewSession &&
+				sessionStore.getState().draftWorkingDir === draftWorkingDir
+			)
+				sessionStore.setState({ draftWorkingDir: null });
 			return replayDeferredEvents(
 				accepted.sessionId,
 				pendingSessionEvents,
@@ -898,7 +932,14 @@ export function useAgentSend({
 				sessionContextGeneration === sessionContextGenRef.current &&
 				requestVaultPath === vaultPathRef.current
 			) {
-				setLines((p) => [...p, errorChatLine(errorText(e))]);
+				if (optimisticBase) setLines(optimisticBase);
+				notifyError(
+					e instanceof Error &&
+						"code" in e &&
+						e.code === "agent_working_dir_invalid"
+						? t("composer.workingDir.invalid")
+						: errorText(e),
+				);
 			}
 			return false;
 		} finally {

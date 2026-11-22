@@ -15,6 +15,7 @@ import {
 } from "@/lib/agent/api";
 import { isBackgroundWorkflowHistoryTitle } from "@/lib/agent/chat-state";
 import { isDismissedAcpSession } from "@/lib/agent/history-title-cache";
+import { mergeWorkingDirectoryHistory } from "@/lib/agent/working-dir";
 import { isTauri } from "@/lib/core/tauri";
 import { lifecycle } from "@/lib/lifecycle";
 
@@ -77,7 +78,11 @@ export function useZenHarnessHistory(
 							vaultPath: vaultPath ?? undefined,
 						});
 						if (!result.supported) return { agent, sessions: [] };
-						const sessions = result.sessions
+						const sessions = mergeWorkingDirectoryHistory(
+							vaultPath,
+							agent.id,
+							result.sessions,
+						)
 							.filter(
 								(session) =>
 									!isBackgroundWorkflowHistoryTitle(session.title ?? "") &&

@@ -212,6 +212,15 @@
 		},
 		"effort": {
 			"label": "推理强度"
+		},
+		"workingDir": {
+			"heading": "这次对话的工作文件夹",
+			"title": "工作文件夹：{{path}}",
+			"vault": "Vault 根目录",
+			"paper": "论文 · {{name}}",
+			"browse": "选择文件夹…",
+			"path": "输入文件夹路径后回车",
+			"invalid": "找不到所选工作文件夹。请检查路径后重试。"
 		}
 	},
 	"empty": {

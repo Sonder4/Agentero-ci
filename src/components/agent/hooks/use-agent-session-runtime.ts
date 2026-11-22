@@ -70,6 +70,7 @@ import {
 	type StreamSlice,
 	ThinkTagParser,
 } from "@/lib/agent/stream-parse";
+import { rememberWorkingDirectory } from "@/lib/agent/working-dir";
 import { notifyError, notifyWarning } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import {
@@ -100,6 +101,7 @@ export type UseAgentSessionRuntimeOptions = {
 		| "sessionHistoryRef"
 		| "submittingRef"
 		| "thinkParsersRef"
+		| "vaultPathRef"
 	>;
 	t: AgentPanelT;
 	setSessionHistory: (
@@ -449,6 +451,7 @@ export function useAgentSessionRuntime({
 		sessionHistoryRef,
 		submittingRef,
 		thinkParsersRef,
+		vaultPathRef,
 	},
 	t,
 	setSessionHistory,
@@ -746,6 +749,17 @@ export function useAgentSessionRuntime({
 			if (!isChatOwnedSession(ev.sessionId)) return;
 			clearPhase(ev.sessionId);
 			if (ev.providerSessionId) {
+				const row = sessionStore
+					.getState()
+					.sessions.find((item) => item.id === ev.sessionId);
+				if (row?.workingDir) {
+					rememberWorkingDirectory(vaultPathRef.current, row.agentId, {
+						sessionId: ev.providerSessionId,
+						cwd: row.workingDir,
+						title: row.title || null,
+						updatedAt: new Date().toISOString(),
+					});
+				}
 				// Durable source session for next turn (Host: resume or load).
 				if (activeTabRef.current === ev.sessionId) {
 					activeConversationRef.current = ev.providerSessionId;
@@ -888,6 +902,8 @@ export function useAgentSessionRuntime({
 			thinkParsersRef,
 			updateSessionLinesOrdered,
 			setSessionHistory,
+			sessionStore,
+			vaultPathRef,
 		],
 	);
 

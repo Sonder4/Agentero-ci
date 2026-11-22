@@ -143,18 +143,23 @@ export function useWritingProjects(vaultPath: string): {
 } {
 	const tree = useVaultStore((s) => s.tree);
 	const revision = useStore(writingTreeStore, (s) => s.revision);
-	const [projects, setProjects] = useState<ExplicitWritingProject[]>([]);
+	const [projectList, setProjectList] = useState<{
+		vault: string;
+		projects: ExplicitWritingProject[];
+	} | null>(null);
+	const projects = projectList?.vault === vaultPath ? projectList.projects : [];
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the tree and revision signal project folders changing on disk.
 	useEffect(() => {
 		let cancelled = false;
 		void listExplicitWritingProjects(vaultPath).then(
 			(list) => {
 				if (!cancelled)
-					setProjects(
-						[...list].sort((a, b) =>
+					setProjectList({
+						vault: vaultPath,
+						projects: [...list].sort((a, b) =>
 							a.manifest.name.localeCompare(b.manifest.name),
 						),
-					);
+					});
 			},
 			(error: unknown) =>
 				logger.warn("writing projects unavailable", {
@@ -181,14 +186,19 @@ export function useWritingProjects(vaultPath: string): {
 		listed[0] ||
 		null;
 	const currentId = current?.manifest.projectId ?? null;
+	const currentDir = current?.directory ?? null;
 	useEffect(() => {
-		setCurrentWritingProject(currentId);
-	}, [currentId]);
+		setCurrentWritingProject(vaultPath, currentId, currentDir);
+	}, [vaultPath, currentId, currentDir]);
 	return { projects, current };
 }
 
-function openProject(project: ExplicitWritingProject): void {
-	setCurrentWritingProject(project.manifest.projectId);
+function openProject(vaultPath: string, project: ExplicitWritingProject): void {
+	setCurrentWritingProject(
+		vaultPath,
+		project.manifest.projectId,
+		project.directory,
+	);
 	openWritingFile(project.directory, project.root, true);
 }
 
@@ -302,7 +312,7 @@ export function WritingProjectHeader({
 			archived={isArchived}
 			onOpen={() => {
 				setOpen(false);
-				openProject(project);
+				openProject(vaultPath, project);
 			}}
 			onDelete={() => {
 				setOpen(false);
@@ -316,7 +326,7 @@ export function WritingProjectHeader({
 			if (!(await trashWritingProject(vaultPath, project.root))) return;
 			setWritingProjectArchived(project.manifest.projectId, false);
 			const next = active.find((item) => item !== project);
-			if (project === current && next) openProject(next);
+			if (project === current && next) openProject(vaultPath, next);
 		} catch (error) {
 			notifyError(errorText(error));
 		}
@@ -840,7 +850,7 @@ export function WritingTaskList({
 					data-ui-action="writing.task.new"
 					className={ROW}
 					onClick={() => {
-						markNextWritingTask(projectId);
+						markNextWritingTask(projectId, project.directory);
 						showAgentRail();
 						requestAgentPanel({ kind: "new" });
 					}}

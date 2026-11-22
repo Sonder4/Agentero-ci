@@ -43,6 +43,7 @@ export type ZenHistoryItem = {
 	title: string;
 	startedAt: string;
 	providerSessionId: string;
+	workingDir?: string;
 };
 
 export type ZenSlot = {
@@ -58,6 +59,9 @@ export type ZenSlotSeed = {
 	sessions?: AgentSessionRecord[];
 	activeTabId?: string;
 	draftLines?: ChatLine[];
+	draftWorkingDir?: ReturnType<
+		AgentSessionStoreApi["getState"]
+	>["draftWorkingDir"];
 	agentId?: string | null;
 	agentName?: string | null;
 	agentTemplate?: string | null;
@@ -101,6 +105,7 @@ function seedSlotStore(store: AgentSessionStoreApi, seed: ZenSlotSeed): void {
 		activeTabId: seed.activeTabId || "draft",
 		hydratingSessionId: null,
 		draftLines: seed.draftLines?.length ? seed.draftLines : EMPTY_CHAT_LINES,
+		draftWorkingDir: seed.draftWorkingDir ?? null,
 	});
 }
 
@@ -250,6 +255,7 @@ export function seedZenFromRail(vaultPath: string | null): void {
 		sessions,
 		activeTabId,
 		draftLines: activeTabId === "draft" ? rail.draftLines : undefined,
+		draftWorkingDir: activeTabId === "draft" ? rail.draftWorkingDir : null,
 		agentId,
 		agentName: active?.agentName ?? null,
 	});

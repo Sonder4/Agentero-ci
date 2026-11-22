@@ -2,7 +2,7 @@
 
 use crate::core::error::AppError;
 use crate::features::agent::acp::client::{
-    acp_err, acp_terminals, agent_spawn_cwd, cancelled_payload, client_initialize_request,
+    acp_err, acp_terminals, agent_session_cwd, cancelled_payload, client_initialize_request,
     timed_acp_initialize, timed_acp_load_session, timed_acp_request, to_acp_agent,
     wait_for_cancellation,
 };
@@ -59,6 +59,8 @@ pub struct RunOnceParams {
     pub workflow: Option<String>,
     pub target: Option<String>,
     pub vault_path: Option<String>,
+    /// Session cwd instead of the Vault root (local Vaults only).
+    pub working_dir: Option<String>,
     pub preferred_model_id: Option<String>,
     pub preferred_collaboration_mode_id: Option<String>,
     pub preferred_reasoning_effort: Option<String>,
@@ -277,7 +279,11 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         }
     }
     let prompt_images = params.images.clone();
-    let cwd = match agent_spawn_cwd(params.remote.as_deref(), params.vault_path.as_deref()) {
+    let cwd = match agent_session_cwd(
+        params.remote.as_deref(),
+        params.vault_path.as_deref(),
+        params.working_dir.as_deref(),
+    ) {
         Ok(cwd) => cwd,
         Err(error) => {
             if !params.suppress_transcript {
@@ -286,6 +292,12 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             return Err(error);
         }
     };
+    log::debug!(
+        target: "agentero::agent",
+        "agent={} run cwd={}",
+        params.desc.id,
+        cwd.display()
+    );
     let mut mcp_servers = prepared.mcp_servers;
     mcp_servers.extend(params.delegate_mcp.clone());
     Ok(RunTurnPrep {

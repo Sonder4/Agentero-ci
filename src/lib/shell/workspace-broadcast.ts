@@ -65,6 +65,7 @@ export type AgentSessionHandoffSnapshot = {
 	sessions: AgentSessionRecord[];
 	activeTabId: string;
 	draftLines: ChatLine[];
+	draftWorkingDir?: { vault: string; path: string } | null;
 	composerText: string;
 	mentions: string[];
 	composerSkillIds: string[];
@@ -243,6 +244,7 @@ export async function captureAgentSessionHandoffSnapshot(
 		sessions: state.sessions,
 		activeTabId,
 		draftLines: state.draftLines,
+		draftWorkingDir: state.draftWorkingDir,
 		composerText,
 		mentions,
 		composerSkillIds,

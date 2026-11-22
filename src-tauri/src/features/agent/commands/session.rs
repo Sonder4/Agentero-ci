@@ -118,6 +118,7 @@ pub async fn agent_load_session(
     agent_id: Option<String>,
     session_id: String,
     vault_path: Option<String>,
+    working_dir: Option<String>,
 ) -> Result<ApiResult<crate::features::agent::models::AcpLoadSessionResult>, String> {
     match service::load_session(
         registry.inner(),
@@ -126,6 +127,7 @@ pub async fn agent_load_session(
         agent_id,
         session_id,
         vault_path,
+        working_dir,
     )
     .await
     {

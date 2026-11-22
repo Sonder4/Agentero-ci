@@ -226,6 +226,11 @@ pub struct RunOnceRequest {
     /// Vault root used as ACP session cwd. Falls back to process cwd when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vault_path: Option<String>,
+    /// Local folder the session runs in instead of the Vault root (a writing
+    /// project, or a folder the user picked). Ignored for remote Vaults; a
+    /// missing folder fails the turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_dir: Option<String>,
     #[serde(default)]
     pub workflow: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

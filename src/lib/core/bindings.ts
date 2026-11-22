@@ -736,7 +736,7 @@ export const commands = {
 	/**  List ACP sessions for an agent via `session/list`. */
 	agentListSessions: (agentId: string | null, vaultPath: string | null, cursor: string | null) => typedError<ApiResult<AcpListSessionsResult_Serialize>, string>(__TAURI_INVOKE("agent_list_sessions", { agentId, vaultPath, cursor })),
 	/**  Load an ACP session's history via `session/load`. */
-	agentLoadSession: (agentId: string | null, sessionId: string, vaultPath: string | null) => typedError<ApiResult<AcpLoadSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_load_session", { agentId, sessionId, vaultPath })),
+	agentLoadSession: (agentId: string | null, sessionId: string, vaultPath: string | null, workingDir: string | null) => typedError<ApiResult<AcpLoadSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_load_session", { agentId, sessionId, vaultPath, workingDir })),
 	/**
 	 *  Remove one session from history.
 	 * 
@@ -5654,6 +5654,12 @@ export type RunOnceRequest_Deserialize = {
 	images?: PromptImage[],
 	/**  Vault root used as ACP session cwd. Falls back to process cwd when omitted. */
 	vaultPath?: string | null,
+	/**
+	 *  Local folder the session runs in instead of the Vault root (a writing
+	 *  project, or a folder the user picked). Ignored for remote Vaults; a
+	 *  missing folder fails the turn.
+	 */
+	workingDir?: string | null,
 	workflow?: string | null,
 	target?: string | null,
 	/**  Preferred model id from ACP session config (category: model). Applied after session/new. */
@@ -5728,6 +5734,12 @@ export type RunOnceRequest_Serialize = {
 	images: PromptImage[],
 	/**  Vault root used as ACP session cwd. Falls back to process cwd when omitted. */
 	vaultPath?: string | null,
+	/**
+	 *  Local folder the session runs in instead of the Vault root (a writing
+	 *  project, or a folder the user picked). Ignored for remote Vaults; a
+	 *  missing folder fails the turn.
+	 */
+	workingDir?: string | null,
 	workflow: string | null,
 	target?: string | null,
 	/**  Preferred model id from ACP session config (category: model). Applied after session/new. */

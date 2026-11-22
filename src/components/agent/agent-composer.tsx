@@ -36,6 +36,7 @@ import {
 	ComposerSlashMenu,
 } from "@/components/agent/composer/composer-quick-menus";
 import { ComposerToolbar } from "@/components/agent/composer/composer-toolbar";
+import { ComposerWorkingDir } from "@/components/agent/composer/composer-working-dir";
 import { FeedReferenceCard } from "@/components/agent/composer/feed-reference-card";
 import {
 	PromptInput,
@@ -698,6 +699,7 @@ export function AgentComposer(props: AgentComposerProps) {
 									}
 								/>
 								{props.config}
+								<ComposerWorkingDir />
 								{!compact ? (
 									<ComposerToolbar activeUsage={props.activeUsage} />
 								) : null}

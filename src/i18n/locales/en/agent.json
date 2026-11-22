@@ -213,6 +213,15 @@
 		},
 		"effort": {
 			"label": "Reasoning effort"
+		},
+		"workingDir": {
+			"heading": "Run this conversation in",
+			"title": "Working folder: {{path}}",
+			"vault": "Vault root",
+			"paper": "Paper · {{name}}",
+			"browse": "Choose folder…",
+			"path": "Folder path, then Enter",
+			"invalid": "The working folder could not be found. Check the path and try again."
 		}
 	},
 	"empty": {

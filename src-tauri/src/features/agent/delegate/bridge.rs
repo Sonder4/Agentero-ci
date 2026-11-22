@@ -520,6 +520,7 @@ async fn base_params(
         workflow: None,
         target: None,
         vault_path: Some(format!("remote:{}", target.session_id)),
+        working_dir: None,
         preferred_model_id: None,
         preferred_collaboration_mode_id: None,
         preferred_reasoning_effort: None,

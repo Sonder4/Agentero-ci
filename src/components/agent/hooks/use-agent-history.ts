@@ -61,6 +61,7 @@ import {
 	displayHistoryTitle,
 	stripPromptEnvelopeForDisplay,
 } from "@/lib/agent/prompt-display";
+import { mergeWorkingDirectoryHistory } from "@/lib/agent/working-dir";
 import { isTauri } from "@/lib/core/tauri";
 import { mapLimit } from "@/lib/core/utils";
 import { nextLineId } from "@/lib/pdf-visual/ids";
@@ -181,6 +182,7 @@ export async function hydrateSessionTitles(
 				agentId: selectedAgentId,
 				sessionId: providerSessionId,
 				vaultPath: vaultPath ?? undefined,
+				workingDir: item.workingDir,
 			});
 			if (generation !== historyGenRef.current) return;
 
@@ -404,6 +406,9 @@ export function mergeImportedSessions(
 				titleLocked: Boolean(overridden) || current.titleLocked,
 				startedAt: current.startedAt || startedAt,
 				providerSessionId: session.sessionId,
+				...(current.workingDir || session.cwd
+					? { workingDir: current.workingDir || session.cwd }
+					: {}),
 			};
 			if (!acpTitle && !title && current.lines.length === 0) {
 				hydrationCandidates.push(record);
@@ -422,6 +427,7 @@ export function mergeImportedSessions(
 			lines: [],
 			status: "completed" as const,
 			providerSessionId: session.sessionId,
+			...(session.cwd ? { workingDir: session.cwd } : {}),
 		};
 		if (!acpTitle && !overridden) {
 			hydrationCandidates.push(record);
@@ -571,9 +577,11 @@ export function useAgentHistory({
 			if (generation !== historyGenRef.current) return;
 			setSupportsResume(result.supported);
 			if (!result.supported) return;
-			const chatSessions = result.sessions.filter(
-				(s) => !isBackgroundWorkflowHistoryTitle(s.title ?? ""),
-			);
+			const chatSessions = mergeWorkingDirectoryHistory(
+				vaultPath,
+				selectedAgentId,
+				result.sessions,
+			).filter((s) => !isBackgroundWorkflowHistoryTitle(s.title ?? ""));
 			const { sessions: mergedSessions, hydrationCandidates } =
 				mergeImportedSessions(
 					sessionStore.getState().sessions,
@@ -698,6 +706,7 @@ export function useAgentHistory({
 					agentId: requestAgentId,
 					sessionId: providerSessionId,
 					vaultPath: requestVaultPath ?? undefined,
+					workingDir: item.workingDir,
 				});
 				if (
 					hydrationGeneration !== historyHydrationGenRef.current ||

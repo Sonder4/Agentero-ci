@@ -547,7 +547,7 @@ export function useAgentPanel({
 		setComposerMenuDismissed(false);
 		setMentionActiveIndex(0);
 		setSkillActiveIndex(0);
-		setActiveTabId("draft");
+		startDraft();
 		setHydratingSessionId(null);
 		activeTabRef.current = "draft";
 		activeConversationRef.current = null;
@@ -557,7 +557,7 @@ export function useAgentPanel({
 		clearMessageQueue,
 		setLines,
 		setSessionHistory,
-		setActiveTabId,
+		startDraft,
 		setHydratingSessionId,
 		resetSessionContext,
 		setUsage,

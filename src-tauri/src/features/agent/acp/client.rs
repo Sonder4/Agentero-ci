@@ -209,6 +209,24 @@ pub(crate) fn agent_spawn_cwd(
     Ok(windows_shell_path(&raw))
 }
 
+pub(crate) fn agent_session_cwd(
+    remote: Option<&dyn crate::features::agent::remote_host::RemoteAgentLaunch>,
+    vault_path: Option<&str>,
+    working_dir: Option<&str>,
+) -> Result<PathBuf, AppError> {
+    if let Some(dir) = working_dir.map(str::trim).filter(|_| remote.is_none()) {
+        let path = Path::new(dir);
+        if !path.is_absolute() || !path.is_dir() {
+            return Err(AppError::domain(
+                "agent_working_dir_invalid",
+                format!("working folder not found: {dir}"),
+            ));
+        }
+        return Ok(windows_shell_path(path));
+    }
+    agent_spawn_cwd(remote, vault_path)
+}
+
 /// Bundled-tier spawn plan, as a plain fn so tests can stub the tier.
 type BundledSpawnFn = fn(
     &str,
