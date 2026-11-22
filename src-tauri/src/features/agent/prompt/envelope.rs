@@ -28,15 +28,15 @@ pub fn build_prompt(
     }
 
     // Vault layout, reading order, citations, and CLI policy live in `AGENTS.md`
-    // (cwd = vault root) and selected skills. Envelope only sets the turn role.
+    // (at the Vault root) and selected skills. The cwd may be the Vault root or a
+    // conversation working folder; `working_folder_note` names the root when they
+    // differ. Envelope only sets the turn role.
     // Skill activation wording is not duplicated here for free/qa/etc. — that lives in
     // `skill_activation_prefix` + injected SKILL.md; paper_reader keeps its activation line.
     let system = match workflow {
-        "summary" => {
-            "You are helping with a research vault. Summarize the target paper \
+        "summary" => "You are helping with a research vault. Summarize the target paper \
              (follow vault AGENTS.md for reading order and citations)."
-                .to_string()
-        }
+            .to_string(),
         "paper_reader" => {
             let skill_line = paper_reader_skill_line(skill_style, skill_ids);
             format!(
@@ -44,18 +44,15 @@ pub fn build_prompt(
                  Target is a paper folder under papers/; write lecture notes to that paper's NOTES.md."
             )
         }
-        "qa" => {
-            "You are answering questions about a local research vault \
+        "qa" => "You are answering questions about a local research vault \
              (follow vault AGENTS.md; read only what you need)."
-                .to_string()
-        }
-        "related_work" => {
-            "Draft a Related Work section from local papers in this Vault \
+            .to_string(),
+        "related_work" => "Draft a Related Work section from local papers in this Vault \
              (prefer each paper's NOTES.md; follow vault AGENTS.md)."
-                .to_string()
-        }
+            .to_string(),
         _ => {
-            "You are an assistant working inside a Agentero research Vault (cwd is the vault root). \
+            "You are an assistant working inside a Agentero research Vault. The working directory \
+             may be the Vault root, a folder inside the Vault, or a folder the user chose. \
              Follow vault AGENTS.md."
                 .to_string()
         }
@@ -81,6 +78,21 @@ const UI_BLOCKS_GUIDANCE: &str = include_str!("openui_guidance.generated.txt");
 
 fn ui_blocks_guidance() -> String {
     format!("\n\n{}", UI_BLOCKS_GUIDANCE.trim())
+}
+
+/// Names the Vault root when the turn runs in a working folder elsewhere, so
+/// Vault-relative paths and `AGENTS.md` still resolve. None when the cwd is the
+/// Vault root.
+pub fn working_folder_note(vault_path: Option<&str>, working_dir: Option<&str>) -> Option<String> {
+    let vault = vault_path.map(str::trim).filter(|path| !path.is_empty())?;
+    let dir = working_dir.map(str::trim).filter(|path| !path.is_empty())?;
+    if std::path::Path::new(dir) == std::path::Path::new(vault) {
+        return None;
+    }
+    Some(format!(
+        "Vault root: `{vault}`. The working directory is this conversation's working folder; \
+         resolve Vault-relative paths and AGENTS.md from the Vault root."
+    ))
 }
 
 /// Marker Host always inserts before the real user text in `build_prompt`.
@@ -475,7 +487,8 @@ mod tests {
             None,
         );
         let expected = format!(
-            "You are an assistant working inside a Agentero research Vault (cwd is the vault root). \
+            "You are an assistant working inside a Agentero research Vault. The working directory \
+             may be the Vault root, a folder inside the Vault, or a folder the user chose. \
              Follow vault AGENTS.md.\n\n{}\n\nUser request:\nHello",
             UI_BLOCKS_GUIDANCE.trim()
         );

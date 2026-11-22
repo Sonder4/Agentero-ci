@@ -20,7 +20,7 @@ use crate::features::agent::models::{
     AgentDescriptor, AgentFailedEvent, AgentResultPayload, AgentStatusEvent, AgentStreamEvent,
     AgentStreamKind, AgentTemplate, PromptImage,
 };
-use crate::features::agent::prompt::envelope::build_prompt;
+use crate::features::agent::prompt::envelope::{build_prompt, working_folder_note};
 use crate::features::agent::prompt::skills::{
     load_skill_instructions, skill_activation_prefix, skill_mention_style,
 };
@@ -276,6 +276,14 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             .filter(|text| !text.trim().is_empty())
         {
             full_prompt = insert_resume_transcript(&full_prompt, transcript);
+        }
+    }
+    // A local turn in a working folder still needs the Vault root for its paths.
+    if !params.is_acp_command && params.remote.is_none() {
+        if let Some(note) =
+            working_folder_note(params.vault_path.as_deref(), params.working_dir.as_deref())
+        {
+            full_prompt = insert_context_block(&full_prompt, &note);
         }
     }
     let prompt_images = params.images.clone();
