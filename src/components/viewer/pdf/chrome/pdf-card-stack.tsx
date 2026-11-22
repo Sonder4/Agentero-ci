@@ -39,6 +39,7 @@ type PdfCardStackProps = {
 		/** Writing PDF actions; the bar is icon-only when present. */
 		onShowSource?: () => void;
 		onRewrite?: () => void;
+		onMagic?: () => void;
 		/** Hide highlight / translate (no marks/ to persist into); keep Ask. */
 		showHighlight?: boolean;
 		showTranslate?: boolean;
@@ -165,8 +166,11 @@ export const PdfCardStack = memo(function PdfCardStack({
 					onNote={selectionMenu.onNote}
 					onShowSource={selectionMenu.onShowSource}
 					onRewrite={selectionMenu.onRewrite}
+					onMagic={selectionMenu.onMagic}
 					iconOnly={Boolean(
-						selectionMenu.onShowSource || selectionMenu.onRewrite,
+						selectionMenu.onShowSource ||
+							selectionMenu.onRewrite ||
+							selectionMenu.onMagic,
 					)}
 					showHighlight={selectionMenu.showHighlight}
 					showTranslate={selectionMenu.showTranslate}

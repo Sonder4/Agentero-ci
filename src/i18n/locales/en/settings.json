@@ -581,6 +581,39 @@
 			"hint": "Refresh runs command -v then ACP initialize over SSH. If Claude shows “ACP adapter missing”, use Install ACP (opens Terminal → Enter → SSH install on the server). API keys stay on the remote machine (BYOA). If probe times out, enable Agent proxy (must be reachable from the server).",
 			"installAdapterAria": "Install ACP adapter for {{name}} on remote host via Terminal",
 			"installAdapterTitle": "Open Terminal, then SSH to {{host}} and run: {{command}} (press Enter to confirm)"
+		},
+		"magicPen": {
+			"section": "Quick notes",
+			"hint": "The magic pen's wheel in writing projects. Picking a note sends it to the Agent with the selection.",
+			"add": "Add quick note",
+			"reset": "Restore presets",
+			"remove": "Remove",
+			"name": "Name",
+			"instruction": "Instruction",
+			"icon": "Quick note icon",
+			"limit": "The wheel holds up to {{count}} notes.",
+			"icons": {
+				"sparkles": "Sparkles",
+				"shorten": "Shorten",
+				"runt": "Runt",
+				"link": "Link",
+				"verify": "Verify",
+				"pen": "Pen",
+				"spellcheck": "Spelling",
+				"paragraph": "Line break",
+				"expand": "Expand",
+				"sigma": "Math",
+				"book": "Book",
+				"lightbulb": "Idea",
+				"comments": "Comments",
+				"question": "Question",
+				"flag": "Flag",
+				"chart": "Chart",
+				"globe": "Globe",
+				"code": "Code",
+				"checklist": "Checklist",
+				"tool": "Tools"
+			}
 		}
 	},
 	"translate": {

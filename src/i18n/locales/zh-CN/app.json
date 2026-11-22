@@ -76,7 +76,8 @@
 		"wandOpen": "魔棒（按标识符入库）",
 		"immersiveReading": "全屏阅读",
 		"pluginsLoadDevelopment": "加载开发插件…",
-		"pluginsUnloadDevelopment": "卸载开发插件"
+		"pluginsUnloadDevelopment": "卸载开发插件",
+		"magicSource": "对 LaTeX 选区使用魔法笔"
 	},
 	"titlebar": {
 		"windowMinimize": "最小化",

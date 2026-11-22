@@ -737,6 +737,38 @@
 			"new": "新建论文",
 			"deleteConfirmTitle": "删除这篇论文？",
 			"deleteConfirmBody": "「{{name}}」整个文件夹会移到回收站，可在阅读模式的回收站里恢复。"
+		},
+		"magic": {
+			"title": "魔法笔",
+			"tool": "魔法笔",
+			"toolHint": "划选文字后选一条常用批注。按数字键 1–8 可把一条固定在笔上，按 0 或 Esc 解除。",
+			"locked": "魔法笔：{{name}}",
+			"unlock": "解锁（Esc）",
+			"free": "改为自己写批注",
+			"open": "魔法笔",
+			"agentWindow": "请先把 Agent 放回主窗口，再使用魔法笔。",
+			"preset": {
+				"polish": {
+					"label": "润色",
+					"instruction": "只润色这一句：改语法、用词和语气，不改意思和长度。"
+				},
+				"shorten": {
+					"label": "精简",
+					"instruction": "说得更简洁：去掉重复和多余的话，意思不变。"
+				},
+				"runt": {
+					"label": "孤行",
+					"instruction": "这段最后一行只剩一两个词，微调措辞把它收回去。"
+				},
+				"connect": {
+					"label": "衔接",
+					"instruction": "和上一句接不上。补一句过渡，或者呼应前面提过的内容。"
+				},
+				"verify": {
+					"label": "核实",
+					"instruction": "对照引用的文献或原始来源核实这里。只在确实有误时修改，并说明核对了什么。"
+				}
+			}
 		}
 	}
 }

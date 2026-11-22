@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Search, TextSelect, X } from "lucide-react";
 import type { RefObject } from "react";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,6 +23,8 @@ type PdfFindBarProps = {
 	activeResultIndex: number;
 	onFindNext: () => void;
 	onFindPrev: () => void;
+	/** Make the active match the text selection, with its toolbar. */
+	onSelectMatch?: () => void;
 	onClose: () => void;
 };
 
@@ -36,6 +38,7 @@ export const PdfFindBar = memo(function PdfFindBar({
 	activeResultIndex,
 	onFindNext,
 	onFindPrev,
+	onSelectMatch,
 	onClose,
 }: PdfFindBarProps) {
 	const { t } = useTranslation("viewer");
@@ -108,6 +111,24 @@ export const PdfFindBar = memo(function PdfFindBar({
 					</TooltipTrigger>
 					<TooltipContent side="bottom">{t("pdf.findNext")}</TooltipContent>
 				</Tooltip>
+				{onSelectMatch ? (
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<Button
+								type="button"
+								size="icon-xs"
+								variant="ghost"
+								aria-label={t("pdf.findSelect")}
+								data-ui-action="pdf.find.select"
+								disabled={total === 0}
+								onClick={onSelectMatch}
+							>
+								<TextSelect className="size-3.5" />
+							</Button>
+						</TooltipTrigger>
+						<TooltipContent side="bottom">{t("pdf.findSelect")}</TooltipContent>
+					</Tooltip>
+				) : null}
 				<Tooltip>
 					<TooltipTrigger asChild>
 						<Button

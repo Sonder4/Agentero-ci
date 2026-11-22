@@ -581,6 +581,39 @@
 			"hint": "刷新会经 SSH 执行 command -v 与 ACP initialize。若 Claude 显示「ACP adapter missing」，点「Install ACP」（打开终端 → Enter → 经 SSH 在服务器安装）。密钥留在远端（BYOA）。若探测超时，可开启 Agent 代理（代理需从服务器可达）。",
 			"installAdapterAria": "在终端中经 SSH 为 {{name}} 安装远端 ACP 适配器",
 			"installAdapterTitle": "打开终端，SSH 到 {{host}} 并执行：{{command}}（按 Enter 确认）"
+		},
+		"magicPen": {
+			"section": "常用批注",
+			"hint": "写作项目中魔法笔的圆盘。选一条批注后，会连同选区一起发给 Agent。",
+			"add": "添加常用批注",
+			"reset": "恢复预设",
+			"remove": "删除",
+			"name": "名称",
+			"instruction": "指令",
+			"icon": "常用批注图标",
+			"limit": "圆盘最多放 {{count}} 条。",
+			"icons": {
+				"sparkles": "闪光",
+				"shorten": "精简",
+				"runt": "孤行",
+				"link": "链接",
+				"verify": "核实",
+				"pen": "笔",
+				"spellcheck": "拼写",
+				"paragraph": "换行",
+				"expand": "扩写",
+				"sigma": "公式",
+				"book": "书",
+				"lightbulb": "想法",
+				"comments": "评论",
+				"question": "问题",
+				"flag": "旗标",
+				"chart": "图表",
+				"globe": "地球",
+				"code": "代码",
+				"checklist": "清单",
+				"tool": "工具"
+			}
 		}
 	},
 	"translate": {

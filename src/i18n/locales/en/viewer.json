@@ -134,7 +134,9 @@
 			"retry": "Retry saving",
 			"discard": "Discard unsaved edits"
 		},
-		"exitImmersive": "Exit immersive reading"
+		"exitImmersive": "Exit immersive reading",
+		"findSelect": "Select this match",
+		"findSelectFailed": "Could not select this match."
 	},
 	"pdfAsk": {
 		"dialogLabel": "Ask about selection",
@@ -333,7 +335,8 @@
 		"sourceUnavailable": "The source is unavailable, changed, or matches more than one location. The original quote is preserved.",
 		"dictionaryContext": "In context · AI",
 		"dictionaryAiEngineeringSource": "AI Engineering",
-		"switchToTranslation": "Translate selection"
+		"switchToTranslation": "Translate selection",
+		"magic": "Magic pen"
 	},
 	"html": {
 		"empty": "No paper available.",

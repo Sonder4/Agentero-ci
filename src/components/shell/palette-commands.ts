@@ -30,6 +30,7 @@ import {
 } from "@/lib/shell/settings-window";
 import { layout, toggleSidebar, uiStore } from "@/lib/shell/ui-store";
 import { toggleChat } from "@/lib/shell/ui-window-actions";
+import { getActiveTexEditor } from "@/lib/tex/editor-navigation";
 import {
 	createNewVault,
 	openSelectedInTerminal,
@@ -270,6 +271,23 @@ export const paletteCommands: AppCommand[] = [
 		when: () => activeMarkdownEditorId() !== null,
 		run: () => {
 			toggleActiveMarkdownSource();
+		},
+	},
+	{
+		id: "writing.magic.source",
+		titleKey: "commands.magicSource",
+		categoryKey: "commands.catEditor",
+		keywords: ["magic pen", "quick note", "latex", "魔法笔", "批注"],
+		when: () => {
+			const editor = getActiveTexEditor();
+			return (
+				editor?.owner === "writing" && !editor.view.state.selection.main.empty
+			);
+		},
+		run: () => {
+			void import("@/lib/writing/magic-source").then((module) =>
+				module.openMagicWheelForActiveSource(),
+			);
 		},
 	},
 	{

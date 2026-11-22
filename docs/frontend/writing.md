@@ -38,11 +38,23 @@ PDF 上方一行的左边是编译按钮和黄色叹号入口。编译中按钮�
 
 - 定位源码（`pdf.selection.source`，`S`）：按选区锚点做 SyncTeX 反向定位，展开源码栏并跳到对应的 LaTeX 行。之后按分隔条上的 ←（`writing.sync.source`）也会用这个位置。
 - 让 Agent 改写（`pdf.selection.rewrite`，`R`）：把选区加入对话，并在输入框预填「改写选中的这段：」，会替换输入框里原有的草稿。
+- 魔法笔（`pdf.selection.magic`）：在选区处打开魔法笔圆盘，见下文「魔法笔」。
 - 复制。
 - 加入对话（`selection.addToChat`）。
 - 下拉箭头：快速对话等。编译问题列表里可以把这一条交给 Agent，并带上所在文件和行。Agent 回复里指向 `thesis/` 源文件的链接会在所属项目面板里原位打开对应源码。同步不会替你创建 GitHub 仓库，也不会在应用里保存密码。
 
 在源码栏划选 LaTeX，松手即用选区起点查找当前编译 PDF 中的对应行并短暂高亮。预览保持在同一个项目面板，焦点留在源码栏。分隔条上的 →（`writing.sync.pdf`）可显式定位光标所在行。定位使用编译 PDF 对应的 SyncTeX，修改后可重新编译以更新行号映射。
+
+## 魔法笔
+
+魔法笔沿用 Papilot 的魔法笔（MIT，Copyright 2026 Cui Chen）的设计、预设和措辞，代码按 Agentero 的组件重写。它是一圈常用批注，选一条就把选区和这条指令作为一轮对话发给 Agent。
+
+- 入口：编译 PDF 划词浮条上的魔法笔图标（`pdf.selection.magic`）；项目面板工具行的魔法笔开关（`writing.magic.tool`，只在 PDF 视图显示）；源码栏选中 LaTeX 后选区旁的小魔法棒按钮（`source.selection.magic`），或命令面板「对 LaTeX 选区使用魔法笔」（`writing.magic.source`，需要写作源码编辑器里有选区）。没法拖选时（CLI 验收），用查找栏的「选中这处匹配」（`pdf.find.select`，见 [pdf.md](pdf.md)）在 PDF 上造出选区，之后浮条、魔法笔按钮和锁定都与拖选走同一条路径。
+- 圆盘：按指针方向点亮一格，点击发送。数字键 1–8 按顺时针从顶部开始直接选，方向键加 Enter 也可以，Esc 或点圆盘外关闭。每格是 `writing.magic.slot.<id>`，打开时能被 `agentero ui actions` 列出。中心（`writing.magic.free`，「改为自己写批注」）与「让 Agent 改写」相同：选区放进输入框，预填改写提示，由你自己写指令。点亮一格时，中心显示名称，下方显示完整指令。点亮的格子会稍微外移，系统开启减少动态效果时只变色。
+- 锁定：开关打开后，PDF 上每次划完词都直接打开圆盘，不再出划词浮条。此时按数字键 1–8 把一条固定在笔上，之后每次划词直接发送这一条。工具行显示锁定标签「魔法笔：名称」，按 0、Esc 或标签上的关闭按钮（`writing.magic.unlock`）解除。工具开着时，PDF 的 Vim 键（数字页码前缀和 Esc）让出这些键，所以划词或「选中这处匹配」之后焦点停在页面上，也能直接按。输入框、源码编辑器里打字时数字键不生效。
+- 发送：指令进入主窗口 Agent 右栏的待发队列。会话空闲时立即发送，正在运行时排在后面，与手动排队的消息相同。正文是指令，选区作为引用附上。PDF 选区用首行和末行矩形中心做 SyncTeX 反向查找，得到 LaTeX 文件和行号；查不到时退回论文路径和 PDF 页码并写 WARN 日志。源码选区直接带文件和行号（终点落在行首时不算那一行）。写作审阅进行中时，这一轮和其它审阅回合一样进入审阅副本。Agent 弹出到独立窗口时无法发送，提示把 Agent 放回主窗口。每次发送写 INFO 日志 `magic pen: note queued`（含批注 id、源文件和行号）。
+- 设置：设置 → Agent →「常用批注」可以改名称、指令和图标（固定的 20 个 lucide 图标），添加（最多 8 条）、删除，或恢复预设；右侧是圆盘预览，高亮正在编辑的那一条。名称或指令为空的行不保存。控件 id 为 `settings.quickNotes.add`、`settings.quickNotes.reset`、`settings.quickNotes.name.<id>`、`settings.quickNotes.instruction.<id>`、`settings.quickNotes.iconPicker.<id>`、`settings.quickNotes.icon.<id>.<icon>`、`settings.quickNotes.remove.<id>`。
+- 存储：只在本机 localStorage 的 `agentero.magicPen.v1` 里保存与五个预设（润色 / 精简 / 孤行 / 衔接 / 核实）不同的字段。没改过的预设跟随界面语言，全部恢复预设时删除这个键。设置窗口和主窗口通过 `storage` 事件同步。
 
 ## Agent 审阅
 

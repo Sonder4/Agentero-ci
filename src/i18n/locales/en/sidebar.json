@@ -738,6 +738,38 @@
 			"new": "New paper",
 			"deleteConfirmTitle": "Delete this paper?",
 			"deleteConfirmBody": "The whole “{{name}}” folder moves to the Recycle Bin. You can restore it from the Recycle Bin in Read mode."
+		},
+		"magic": {
+			"title": "Magic pen",
+			"tool": "Magic pen",
+			"toolHint": "Select text, then pick a quick note. Number keys 1–8 keep one on the pen; 0 or Esc releases it.",
+			"locked": "Magic pen: {{name}}",
+			"unlock": "Unlock (Esc)",
+			"free": "Write a note instead",
+			"open": "Magic pen",
+			"agentWindow": "Bring the Agent back to the main window to use the magic pen.",
+			"preset": {
+				"polish": {
+					"label": "Polish",
+					"instruction": "Polish only this sentence: fix grammar, wording and tone without changing its meaning or length."
+				},
+				"shorten": {
+					"label": "Shorten",
+					"instruction": "Say this more concisely: cut repetition and filler, and keep the meaning."
+				},
+				"runt": {
+					"label": "Runt",
+					"instruction": "The last line of this paragraph holds only a word or two. Reword slightly to pull it back."
+				},
+				"connect": {
+					"label": "Connect",
+					"instruction": "This does not follow from the previous sentence. Add a transition, or refer back to what came before."
+				},
+				"verify": {
+					"label": "Verify",
+					"instruction": "Check this against the cited work or the original source. Change it only if it is wrong, and say what you checked."
+				}
+			}
 		}
 	}
 }

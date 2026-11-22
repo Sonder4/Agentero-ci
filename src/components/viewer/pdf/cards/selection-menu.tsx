@@ -1,4 +1,10 @@
-import { Bookmark, Code2, MessageSquare, PenLine } from "lucide-react";
+import {
+	Bookmark,
+	Code2,
+	MessageSquare,
+	PenLine,
+	WandSparkles,
+} from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChatGPTIcon } from "@/components/agent/open-in-chat";
@@ -55,6 +61,8 @@ type SelectionMenuProps = {
 	onShowSource?: () => void;
 	/** Writing PDF: add the selection to chat with a rewrite request. */
 	onRewrite?: () => void;
+	/** Writing PDF: open the magic pen's wheel on the selection. */
+	onMagic?: () => void;
 	/** Icon-only actions; names and shortcuts show in tooltips. */
 	iconOnly?: boolean;
 	showHighlight?: boolean;
@@ -76,6 +84,7 @@ export function SelectionMenu({
 	onNote,
 	onShowSource,
 	onRewrite,
+	onMagic,
 	iconOnly,
 	showHighlight = true,
 	showTranslate = true,
@@ -155,7 +164,7 @@ export function SelectionMenu({
 		});
 	}
 	const writingActions =
-		onShowSource || onRewrite ? (
+		onShowSource || onRewrite || onMagic ? (
 			<>
 				{onShowSource ? (
 					<SelectionToolbarIconButton
@@ -175,6 +184,15 @@ export function SelectionMenu({
 						onClick={onRewrite}
 					>
 						<PenLine className="size-3.5" />
+					</SelectionToolbarIconButton>
+				) : null}
+				{onMagic ? (
+					<SelectionToolbarIconButton
+						label={t("selection.magic")}
+						action="pdf.selection.magic"
+						onClick={onMagic}
+					>
+						<WandSparkles className="size-3.5" />
 					</SelectionToolbarIconButton>
 				) : null}
 				{onCopy || (showTranslate && onTranslate) ? (

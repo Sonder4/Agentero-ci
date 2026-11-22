@@ -11,6 +11,7 @@ import {
 import { AgentCustomForm } from "@/components/settings/panes/agent/agent-custom-form";
 import { AgentDefaultBlock } from "@/components/settings/panes/agent/agent-default-block";
 import { AgentEmbeddingBlock } from "@/components/settings/panes/agent/agent-embedding-block";
+import { AgentMagicPenBlock } from "@/components/settings/panes/agent/agent-magic-pen-block";
 import { AgentNodeNotice } from "@/components/settings/panes/agent/agent-node-notice";
 import { AgentPersonalPromptBlock } from "@/components/settings/panes/agent/agent-personal-prompt-block";
 import { AgentUserAgentBlock } from "@/components/settings/panes/agent/agent-user-agent-block";
@@ -238,6 +239,8 @@ export function AgentPane({
 			<DesktopAppsSection />
 
 			<AgentPersonalPromptBlock settings={settings} patch={patch} />
+
+			<AgentMagicPenBlock />
 
 			<SettingsSectionLabel className="mt-4">
 				{t("agent.pdfAsk.section")}

@@ -76,7 +76,8 @@
 		"wandOpen": "Magic Wand (Import by ID)",
 		"immersiveReading": "Immersive reading",
 		"pluginsLoadDevelopment": "Load development plugin…",
-		"pluginsUnloadDevelopment": "Unload development plugins"
+		"pluginsUnloadDevelopment": "Unload development plugins",
+		"magicSource": "Magic pen on the LaTeX selection"
 	},
 	"titlebar": {
 		"windowMinimize": "Minimize",

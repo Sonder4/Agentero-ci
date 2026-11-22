@@ -71,6 +71,7 @@ import { usePdfChromeVisibility } from "@/components/viewer/pdf/hooks/use-pdf-ch
 import { usePdfCitations } from "@/components/viewer/pdf/hooks/use-pdf-citations";
 import { usePdfCrossrefPreview } from "@/components/viewer/pdf/hooks/use-pdf-crossref-preview";
 import { usePdfFind } from "@/components/viewer/pdf/hooks/use-pdf-find";
+import { usePdfFindSelection } from "@/components/viewer/pdf/hooks/use-pdf-find-selection";
 import { usePdfHighlights } from "@/components/viewer/pdf/hooks/use-pdf-highlights";
 import { usePdfImmersivePosition } from "@/components/viewer/pdf/hooks/use-pdf-immersive-position";
 import { usePdfJumpBack } from "@/components/viewer/pdf/hooks/use-pdf-jump-back";
@@ -148,6 +149,7 @@ import { PdfScroller } from "@/components/viewer/pdf/viewport/pdf-scroller";
 import { PdfVimKeyHandler } from "@/components/viewer/pdf/viewport/pdf-vim-key-handler";
 import { RailPeek } from "@/components/viewer/pdf/viewport/rail-peek";
 import { WheelZoomHandler } from "@/components/viewer/pdf/viewport/wheel-zoom-handler";
+import { useMagicPenSelection } from "@/components/writing/use-magic-pen-selection";
 import {
 	useLibraryStore,
 	useSettings,
@@ -1432,6 +1434,19 @@ function PdfViewerInner({
 	const handleCloseFind = useCallback(() => {
 		closeFindRef.current();
 	}, []);
+	const handleSelectFindMatch = usePdfFindSelection({
+		docId,
+		searchDocumentId,
+		searchState,
+		scroll,
+		docCapRef,
+		hostRef,
+		selectionCap,
+		setSelectionMenu,
+		closeFind,
+		paperRelPath,
+		paperAbsPath,
+	});
 
 	usePdfTranslationSelection({
 		enabled: layoutTranslateActive && !translationOnly && !plainViewer,
@@ -2463,6 +2478,21 @@ function PdfViewerInner({
 		handleMenuAddToChat();
 		setPendingAgentComposerPrompt(t("selection.rewritePrompt"));
 	}, [handleMenuAddToChat, t]);
+	const magicPageSize = useCallback(
+		(page: number) => {
+			const size = docCapRef.current?.getDocument(docId)?.pages[page - 1]?.size;
+			return size && size.width > 0 && size.height > 0 ? size : null;
+		},
+		[docId],
+	);
+	const handleMagic = useMagicPenSelection({
+		enabled: writingSelection,
+		selectionMenu,
+		paperPath: paperRelPath ?? paperAbsPath ?? "PDF",
+		pdfPath,
+		pageSize: magicPageSize,
+		closeSelectionMenu,
+	});
 	const contributionPaperId = paperMeta?.id?.trim() || undefined;
 	const canMarkSelection =
 		!isRemotePaper && !plainViewer && Boolean(selectionMenu?.pages.length);
@@ -2481,6 +2511,7 @@ function PdfViewerInner({
 					: undefined,
 			onShowSource: writingSelection ? handleShowSource : undefined,
 			onRewrite: writingSelection ? handleRewrite : undefined,
+			onMagic: handleMagic,
 			showHighlight: canMarkSelection,
 			showTranslate:
 				!selectionMenu?.fromTranslation && !isRemotePaper && !plainViewer,
@@ -2507,6 +2538,7 @@ function PdfViewerInner({
 			writingSelection,
 			handleShowSource,
 			handleRewrite,
+			handleMagic,
 			isRemotePaper,
 			vaultPath,
 			paperRelPath,
@@ -2743,6 +2775,7 @@ function PdfViewerInner({
 					activeResultIndex={findActiveIndex}
 					onFindNext={handleFindNext}
 					onFindPrev={handleFindPrev}
+					onSelectMatch={handleSelectFindMatch}
 					onClose={handleCloseFind}
 				/>
 			)}

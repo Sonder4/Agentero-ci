@@ -114,14 +114,27 @@ export function registerTexEditor(
 	};
 }
 
-export function getTexEditorCursor(path?: string): TexEditorCursor | null {
-	const focused = path
-		? undefined
-		: [...editors.values()]
-				.flatMap((registered) => [...registered])
-				.find((entry) => /\.tex$/i.test(entry.path) && entry.view.hasFocus);
+/** The focused .tex editor, else the one focused last. */
+function activeTexEditor(): EditorRegistration | null {
+	const focused = [...editors.values()]
+		.flatMap((registered) => [...registered])
+		.find((entry) => /\.tex$/i.test(entry.path) && entry.view.hasFocus);
 	if (focused) remember(focused);
-	const editor = path ? editorForPath(path) : (focused ?? lastActiveEditor);
+	return focused ?? lastActiveEditor;
+}
+
+export function getActiveTexEditor(): Pick<
+	EditorRegistration,
+	"path" | "view" | "owner"
+> | null {
+	const editor = activeTexEditor();
+	return editor
+		? { path: editor.path, view: editor.view, owner: editor.owner }
+		: null;
+}
+
+export function getTexEditorCursor(path?: string): TexEditorCursor | null {
+	const editor = path ? editorForPath(path) : activeTexEditor();
 	if (!editor) return null;
 	const pos = editor.view.state.selection.main.head;
 	const line = editor.view.state.doc.lineAt(pos);

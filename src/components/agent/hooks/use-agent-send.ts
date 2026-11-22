@@ -79,6 +79,7 @@ import {
 	plazaMentionPathForArxivId,
 } from "@/lib/agent/plaza-mention";
 import { preparePlazaScratch } from "@/lib/agent/plaza-scratch";
+import { railPromptStore, takeRailPrompts } from "@/lib/agent/rail-prompts";
 import {
 	consumeSelections,
 	currentSelections,
@@ -317,6 +318,29 @@ export function useAgentSend({
 		setMessageQueue(next);
 		drainInFlightRef.current = false;
 	}, []);
+
+	// Prompts from outside the rail (the writing magic pen) join the waitlist,
+	// so they send now when idle and wait their turn otherwise.
+	useEffect(() => {
+		if (sessionStore !== agentSessionStore) return;
+		const take = () => {
+			const prompts = takeRailPrompts();
+			if (prompts.length === 0) return;
+			setMessageQueue((prev) => [
+				...prev,
+				...prompts.map((prompt) => ({
+					id: nextLineId("queue"),
+					text: prompt.text,
+					contextPaths: [],
+					skillIds: [],
+					selections: prompt.selections,
+					visualDrafts: [],
+				})),
+			]);
+		};
+		take();
+		return railPromptStore.subscribe(take);
+	}, [sessionStore]);
 
 	// ---- Turn phases (closures over the options above) ---------------------
 

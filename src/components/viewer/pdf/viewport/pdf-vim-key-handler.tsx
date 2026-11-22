@@ -53,16 +53,18 @@ export function PdfVimKeyHandler({
 			else scope.scrollToPreviousPage("instant");
 		};
 		const onKeyDown = (event: KeyboardEvent) => {
-			// Selection actions win even when this capture listener was mounted first.
-			const selectionAction =
+			// Selection actions, and controls that take keys over the PDF (the
+			// writing magic pen's number keys), win even when this capture
+			// listener was mounted first.
+			const claimedKey =
 				!event.shiftKey &&
 				Array.from(
-					document.querySelectorAll<HTMLButtonElement>(
-						"[data-selection-menu] button[aria-keyshortcuts]:not(:disabled)",
+					document.querySelectorAll<HTMLElement>(
+						"[data-selection-menu] button[aria-keyshortcuts]:not(:disabled), [data-pdf-keys][aria-keyshortcuts]",
 					),
-				).some((button) =>
+				).some((control) =>
 					matchesAriaShortcut(
-						button.getAttribute("aria-keyshortcuts"),
+						control.getAttribute("aria-keyshortcuts"),
 						event.key,
 					),
 				);
@@ -72,7 +74,7 @@ export function PdfVimKeyHandler({
 			if (
 				!pdfVimKeys ||
 				!vimMode ||
-				selectionAction ||
+				claimedKey ||
 				event.defaultPrevented ||
 				event.altKey ||
 				event.ctrlKey ||

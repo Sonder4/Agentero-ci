@@ -134,7 +134,9 @@
 			"retry": "重试保存",
 			"discard": "放弃未保存修改"
 		},
-		"exitImmersive": "退出全屏阅读"
+		"exitImmersive": "退出全屏阅读",
+		"findSelect": "选中这处匹配",
+		"findSelectFailed": "无法选中这处匹配。"
 	},
 	"pdfAsk": {
 		"dialogLabel": "划词提问",
@@ -331,7 +333,8 @@
 		"sourceUnavailable": "来源暂不可用，或原文已改动、存在多处匹配。引用原文仍保留在批注中。",
 		"dictionaryContext": "本文语境 · AI",
 		"dictionaryAiEngineeringSource": "AI Engineering",
-		"switchToTranslation": "翻译选区"
+		"switchToTranslation": "翻译选区",
+		"magic": "魔法笔"
 	},
 	"html": {
 		"empty": "暂无论文。",

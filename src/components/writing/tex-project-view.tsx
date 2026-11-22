@@ -16,6 +16,8 @@ import {
 	ResizableHandle,
 	ResizablePanel,
 } from "@/components/ui/resizable";
+import { MagicPenTool } from "@/components/writing/magic-pen-tool";
+import { MagicPenWheel } from "@/components/writing/magic-pen-wheel";
 import {
 	createWritingSelectionGroup,
 	WritingSelectionGroupContext,
@@ -155,6 +157,7 @@ export function TexProjectView({
 						</ViewButton>
 					</fieldset>
 				) : null}
+				{view === "pdf" ? <MagicPenTool active={active} /> : null}
 			</div>
 			{view === "changes" ? (
 				<WritingReviewBar />
@@ -230,6 +233,7 @@ export function TexProjectView({
 						/>
 					) : null}
 				</div>
+				{active ? <MagicPenWheel /> : null}
 			</div>
 		</WritingSelectionGroupContext.Provider>
 	);

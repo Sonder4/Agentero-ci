@@ -97,6 +97,7 @@ import { isCanonicalView, legacyPaneKindFromId } from "@/lib/workspace/tabs";
 import { bindTexOutline } from "@/lib/workspace/tex-outline-bridge";
 import { registerTextEditorFlusher } from "@/lib/workspace/text-editor-flush";
 import { isTexPath, textLanguageIdForPath } from "@/lib/workspace/viewer";
+import { magicSourceButton } from "@/lib/writing/magic-source";
 import { writingStore } from "@/lib/writing/store";
 
 /** Toolbar paths are vault-relative; the editor prop is absolute. */
@@ -207,6 +208,8 @@ export function TextEditor({
 	// reconfigure effects below (mounting must stay once-per-tab).
 	const pathRef = useRef(path);
 	pathRef.current = path;
+	const ownerRef = useRef(texLiveOwner);
+	ownerRef.current = texLiveOwner;
 	const themeRef = useRef(resolvedTheme);
 	themeRef.current = resolvedTheme;
 	const fontSizeRef = useRef(fontSize);
@@ -395,6 +398,11 @@ export function TextEditor({
 				EditorView.theme({ "&": { fontSize: `${fontSizeRef.current}px` } }),
 			),
 			commentCompartment.current.of(texCommentHighlight([])),
+			magicSourceButton(() =>
+				ownerRef.current === "writing" && isTexPath(pathRef.current)
+					? pathRef.current
+					: null,
+			),
 			EditorView.domEventHandlers({
 				focus(_event, view) {
 					markTexEditorActive(pathRef.current, view);
