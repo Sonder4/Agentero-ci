@@ -109,7 +109,7 @@ export const MessageContent = ({
 				{...props}
 			>
 				{from === "user" ? (
-					<Bubble align="end" variant="muted" className="max-w-full">
+					<Bubble align="end" variant="tinted" className="max-w-full">
 						<BubbleContent className="px-4 py-3">{children}</BubbleContent>
 					</Bubble>
 				) : (

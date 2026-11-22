@@ -582,7 +582,7 @@ export const AgentPanel = memo(function AgentPanel({
 								aria-label={t("composer.resizeHandle")}
 								data-ui-action="agent.composer.resize"
 								title={t("composer.resizeHandle")}
-								className="group relative h-2 shrink-0 cursor-row-resize touch-none bg-muted/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+								className="group relative block h-2 w-full shrink-0 cursor-row-resize touch-none border-foreground/10 border-t focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
 								onPointerDown={onComposerResizePointerDown}
 								onKeyDown={onComposerResizeKeyDown}
 							>

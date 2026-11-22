@@ -451,7 +451,7 @@ export function AgentComposer(props: AgentComposerProps) {
 					<PromptInput
 						className="w-full"
 						inputGroupClassName={cn(
-							"!flex min-h-0 !flex-col overflow-hidden rounded-xl border border-border bg-background shadow-none transition-[background-color,box-shadow,border-color] duration-150",
+							"!flex min-h-0 !flex-col overflow-hidden rounded-xl border border-foreground/20 bg-background shadow-none transition-[background-color,box-shadow,border-color] duration-150",
 							"max-h-[var(--agent-composer-cap,16rem)]",
 							// Keep the same surface while any child is disabled or a run is
 							// in progress — never dim / recolor the composer for "processing".
