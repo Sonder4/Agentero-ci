@@ -268,6 +268,7 @@ function AppearancePaneInner({
 						onValueChange={(v) => patch({ locale: v as LocalePreference })}
 					>
 						<SelectTrigger
+							data-ui-action="settings.appearance.language"
 							aria-label={t("appearance.languageLabel")}
 							size="sm"
 							className="min-w-[120px]"
@@ -275,11 +276,22 @@ function AppearancePaneInner({
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value="system">
+							<SelectItem
+								data-ui-action="settings.appearance.language.system"
+								value="system"
+							>
 								{t("appearance.language.system")}
 							</SelectItem>
-							<SelectItem value="en">{t("appearance.language.en")}</SelectItem>
-							<SelectItem value="zh-CN">
+							<SelectItem
+								data-ui-action="settings.appearance.language.en"
+								value="en"
+							>
+								{t("appearance.language.en")}
+							</SelectItem>
+							<SelectItem
+								data-ui-action="settings.appearance.language.zh-CN"
+								value="zh-CN"
+							>
 								{t("appearance.language.zhCN")}
 							</SelectItem>
 						</SelectContent>

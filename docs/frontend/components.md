@@ -73,6 +73,8 @@ Agent / Reasoning 消息里的 Markdown：`Streamdown` + `PlainTable` / `PlainCo
 - 只在悬停时渲染的入口（如面包屑的子项候选）、拖拽、画布上的手势，要在命令面板、快捷键或 CLI 子命令中提供等价操作。
 - 操作完成后，界面状态要能被下一次 `ui actions` 观察到（出现新控件、标签、选中态）；失败走 `notifyError` 并写日志。
 
+设置 → 外观的语言下拉入口为 `settings.appearance.language`；先 `ui click settings.appearance.language`，再 `ui click settings.appearance.language.<code>` 选择 `system` / `en` / `zh-CN`。入口保留本地化的 `aria-label`，选项使用同一语言代码对应的稳定 ID，切换语言后脚本无需换名称。
+
 ## 业务组件目录
 
 | 目录 | 职责 |
