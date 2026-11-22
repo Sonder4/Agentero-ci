@@ -238,7 +238,7 @@ export type AppSettings = {
 	paperNoteMode: PaperNoteMode;
 	/**
 	 * Open a paper's NOTES.md in the reading split whenever a paper is opened.
-	 * Default **on**; off opens only the PDF/HTML body — NOTES is still one
+	 * Default **off**; off opens only the PDF/HTML body — NOTES is still one
 	 * `⌘\` / "Open notes" away.
 	 */
 	autoOpenPaperNotes: boolean;

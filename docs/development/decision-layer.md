@@ -28,7 +28,7 @@ jEV（TypeSafe System One）本质上不是一个“PDF 高亮工具”，而是
 
 - 文件树点击：根据路径/类型决定打开 Library、Paper 还是 Note。
 - 关闭标签页：根据焦点和标签状态决定行为。
-- 打开 paper 时是否自动开 NOTES：由 `autoOpenPaperNotes` 配置决定。
+- 打开 paper 时是否自动开 NOTES：由 `autoOpenPaperNotes` 配置决定，默认关，可在通用设置中开启。
 
 因此，我们需要一个**统一的决策层**，让业务按需选择：
 

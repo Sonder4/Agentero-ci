@@ -166,7 +166,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	pdfSpreadMode: "none",
 	pdfTranslateTab: "hover",
 	paperNoteMode: "standard",
-	autoOpenPaperNotes: true,
+	autoOpenPaperNotes: false,
 	autoIngest: true,
 	replaceCurrentTabOnOpenPaper: false,
 	libraryColumns: DEFAULT_LIBRARY_COLUMNS.map((c) => ({ ...c })),
