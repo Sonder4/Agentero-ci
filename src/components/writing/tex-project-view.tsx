@@ -24,12 +24,10 @@ import { normalizePath } from "@/lib/core/path";
 import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { cn } from "@/lib/core/utils";
 import { reviewStore, setProjectView } from "@/lib/writing/review";
-import {
-	WritingReviewBar,
-	WritingReviewChanges,
-} from "./writing-change-review";
+import { WritingReviewChanges } from "./writing-change-review";
 import { ProjectPdf } from "./writing-desk";
 import { WritingPdfBar } from "./writing-pdf-bar";
+import { WritingReviewBar } from "./writing-review-bar";
 import { WritingSyncButtons } from "./writing-sync-buttons";
 
 const SOURCE_OPEN_KEY = "agentero.writingSourceOpen.v1";

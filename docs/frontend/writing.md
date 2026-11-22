@@ -32,7 +32,11 @@ PDF 上方一行的左边是编译按钮和黄色叹号入口。编译中按钮�
 
 预览栏的「审阅」（`writing.review.start`）先保存打开的编辑器，再让 Host 把项目复制成修改前（base）和工作副本（work），并编译修改前副本，Agent 输入框获得焦点，提示变为「接下来要修改什么？」。审阅进行中，输入框上方显示「正在修改审阅副本 · 第 n 轮」（`agent.review.show`，点击切到改动）。这时发出的每条消息都在工作副本里运行，不带论文或选区上下文，也不带协作者。回合结束后自动编译工作副本；有改动时面板切到「改动」。
 
-「改动」视图每处改动一张卡片。卡片头是「改动 n」、所在章节和 `文件:行`（`writing.review.select.<hunkId>`），右边是接受、拒绝（`writing.review.accept` / `reject`，再点一次取消）、评论（`writing.review.comment`）和 LaTeX（`writing.review.source`）。卡片里是修改前和修改后两条排好版的 PDF 片段：按 SyncTeX 找到这几行在页面上的位置，用共享的 headless PDFium 引擎裁出整宽的一条，并标出页码（`src/lib/writing/review-strips.ts`）；新文件没有修改前片段，导言区和注释没有页面位置时给出说明。LaTeX 展开后按词标出删去和新增的文字。评论写在卡片下方的输入框（`writing.review.note`），汇总在 Agent 输入框上方的「审阅意见」里（`agent.review.note.<hunkId>` 跳到该改动，`agent.review.removeNote.<hunkId>` 删除），随下一条消息一起发给 Agent，发出后清空。
+「改动」视图像代码 diff 一样排在一张连续的纸面上（参考 Papilot 的排版 diff），不再每处一张卡片。未改动的部分取自工作副本 PDF：每处改动上下各保留 3 行上下文（`CONTEXT_LINES`）；两处改动之间不超过 6 行时整段显示，更长的部分折叠成「n 行未改动」，点击（`writing.review.expand.<segmentKey>`）原位展开；换页处显示页码分隔。每处改动是一行细标题加两条排好版的文字：修改前（base 副本，左侧红线、浅红底）和修改后（work 副本，左侧绿线、浅绿底）。改动的词直接标在页面上：删去的词红底加删除线，新增的词绿底。
+
+定位：按 SyncTeX 正向查找这几行所在的页面位置，扩展到整行，用共享的 headless PDFium 引擎只裁出正文栏宽度（`src/lib/writing/review-pdf.ts`）。词级标记取 PDFium 的字形框和文本，按词做差异（`diff` 的 `diffArrays`）。分段和上下文由 `src/lib/writing/review-layout.ts` 计算。新文件没有修改前一条；导言区、注释或文档没有包含的文件在页面上没有位置，这类改动排在最后，只显示 LaTeX。
+
+标题是 ‹ / ›（`writing.review.previous.<hunkId>` / `next.<hunkId>`）、「改动 n」（`writing.review.select.<hunkId>`）、所在章节和 `文件:行`，以及已接受 / 已拒绝的状态。接受、拒绝（`writing.review.accept.<hunkId>` / `reject.<hunkId>`，再点一次取消）、评论（`writing.review.comment.<hunkId>`）和 LaTeX（`writing.review.source.<hunkId>`）只在悬停、聚焦或选中时出现，阅读时保持干净。处理过的改动只留下保留的一侧，点「改动 n」可重新对照两侧。LaTeX 展开后是带行号、`-` / `+` 和词级高亮的源码 diff。评论写在改动下方的输入框（`writing.review.note.<hunkId>`），汇总在 Agent 输入框上方的「审阅意见」里（`agent.review.note.<hunkId>` 跳到该改动，`agent.review.removeNote.<hunkId>` 删除），随下一条消息一起发给 Agent，发出后清空。
 
 改动视图的工具栏是轮次和已接受数量、上一处 / 下一处（`writing.review.previousHunk` / `nextHunk`）、全部接受 / 全部拒绝（`writing.review.acceptAll` / `rejectAll`）、应用（`writing.review.apply`，确认 `writing.review.apply.confirm` / `apply.dismiss`）和结束审阅（`writing.review.cancel`）。工作副本编译失败时，列表顶部出现提示和「让 Agent 修复」（`writing.review.retry`），把错误位置和信息填进输入框。
 

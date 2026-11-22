@@ -35,7 +35,7 @@ import { texBuildOptions } from "@/lib/tex/config";
 import { getVaultPath, vaultStore } from "@/lib/vault/store";
 import { engineChoiceForRoot } from "@/lib/workspace/tex-compile";
 import { flushAllTextEditors } from "@/lib/workspace/text-editor-flush";
-import { clearReviewStrips } from "@/lib/writing/review-strips";
+import { clearReviewPdfs } from "@/lib/writing/review-pdf";
 
 export type ReviewSide = "base" | "work";
 export type ReviewBuild = "idle" | "running" | "succeeded" | "failed";
@@ -77,7 +77,7 @@ const CALL = { fallback: "writing review failed" };
 let unlisten: Promise<() => void> | null = null;
 
 function reset(): void {
-	clearReviewStrips();
+	clearReviewPdfs();
 	reviewStore.setState(initialState);
 }
 
@@ -152,7 +152,7 @@ export async function startWritingReview(sourcePath: string): Promise<void> {
 		await flushAllTextEditors();
 		const previous = reviewStore.getState().task;
 		if (previous) await cancelQuietly(previous.taskId);
-		clearReviewStrips();
+		clearReviewPdfs();
 		const task = await callApi(
 			() => commands.writingReviewStart(vault, sourcePath),
 			CALL,

@@ -1,206 +1,113 @@
 /**
- * The review's Changes view, after Papilot: one card per change with its
- * place in the paper, the typeset band before and after, the LaTeX with word
- * changes marked, and a note that goes to the Agent with the next message.
- * `WritingReviewBar` is the panel toolbar while Changes is shown.
+ * The review's Changes view, laid out like a code diff on the typeset paper
+ * (after Papilot): unchanged context from the edited copy's PDF, and at each
+ * change a slim header, the before band tinted red and the after band tinted
+ * green with the changed words marked on the page. Long unchanged stretches
+ * fold into a gap. A change's actions show on hover or focus so reading
+ * stays clean. Notes go to the Agent with the next message.
  */
 
 import { diffWordsWithSpace } from "diff";
 import {
 	Check,
-	ChevronDown,
-	ChevronUp,
+	ChevronLeft,
+	ChevronRight,
 	Code2,
 	Hammer,
 	Loader2,
 	MessageSquare,
 	X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
-import {
-	Popover,
-	PopoverContent,
-	PopoverTrigger,
-} from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import type { ReviewHunk, ReviewSnapshot } from "@/lib/core/bindings";
-import { joinPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import {
-	applyWritingReview,
-	cancelWritingReview,
-	decideAllReviewHunks,
 	decideReviewHunk,
 	draftReviewFix,
-	type ReviewSide,
 	reviewCopyDir,
-	reviewHunkPlace,
 	reviewPdfPath,
 	reviewStore,
 	selectReviewHunk,
 	setReviewComment,
 } from "@/lib/writing/review";
-import { type ReviewStrip, reviewStrip } from "@/lib/writing/review-strips";
+import {
+	buildReviewLayout,
+	type PdfRef,
+	type ReviewChange,
+	type ReviewSegment,
+} from "@/lib/writing/review-layout";
+import {
+	type Band,
+	type Mark,
+	type RenderedBand,
+	renderBand,
+	wordMarks,
+} from "@/lib/writing/review-pdf";
 
-function lineCount(text: string): number {
-	return text ? text.replace(/\n$/, "").split("\n").length : 0;
-}
-
-/** Panel toolbar while the Changes view is shown. */
-export function WritingReviewBar() {
-	const { t } = useTranslation("sidebar");
-	const task = useStore(reviewStore, (state) => state.task);
-	const pending = useStore(reviewStore, (state) => state.pendingTurn !== null);
-	const selected = useStore(reviewStore, (state) => state.selectedHunkId);
-	const [confirm, setConfirm] = useState(false);
-	if (!task) return null;
-	const total = task.hunks.length;
-	const accepted = task.hunks.filter(
-		(hunk) => hunk.decision === "accepted",
-	).length;
-	const index = task.hunks.findIndex((hunk) => hunk.id === selected);
-	const step = (delta: number) => {
-		if (!total) return;
-		const next =
-			index < 0
-				? delta > 0
-					? 0
-					: total - 1
-				: Math.min(total - 1, Math.max(0, index + delta));
-		const hunk = task.hunks[next];
-		if (hunk) selectReviewHunk(hunk.id);
-	};
-	return (
-		<div className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-hidden pr-2 pl-1">
-			<span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-				{t("writing.review.meter", { round: task.round, accepted, total })}
-			</span>
-			{pending ? (
-				<Loader2
-					className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
-					aria-label={t("writing.review.waiting")}
-				/>
-			) : null}
-			<span className="min-w-0 flex-1" />
-			<Button
-				type="button"
-				variant="ghost"
-				size="icon-sm"
-				aria-label={t("writing.review.previousHunk")}
-				title={t("writing.review.previousHunk")}
-				data-ui-action="writing.review.previousHunk"
-				disabled={!total}
-				onClick={() => step(-1)}
-			>
-				<ChevronUp aria-hidden />
-			</Button>
-			<Button
-				type="button"
-				variant="ghost"
-				size="icon-sm"
-				aria-label={t("writing.review.nextHunk")}
-				title={t("writing.review.nextHunk")}
-				data-ui-action="writing.review.nextHunk"
-				disabled={!total}
-				onClick={() => step(1)}
-			>
-				<ChevronDown aria-hidden />
-			</Button>
-			<Button
-				type="button"
-				variant="ghost"
-				size="sm"
-				data-ui-action="writing.review.acceptAll"
-				disabled={pending || !total || accepted === total}
-				onClick={() => void decideAllReviewHunks("accepted")}
-			>
-				<Check className="text-emerald-600" aria-hidden />
-				{t("writing.review.acceptAll")}
-			</Button>
-			<Button
-				type="button"
-				variant="ghost"
-				size="sm"
-				data-ui-action="writing.review.rejectAll"
-				disabled={pending || !total}
-				onClick={() => void decideAllReviewHunks("rejected")}
-			>
-				<X className="text-destructive" aria-hidden />
-				{t("writing.review.rejectAll")}
-			</Button>
-			<Popover open={confirm} onOpenChange={setConfirm}>
-				<PopoverTrigger asChild>
-					<Button
-						type="button"
-						size="sm"
-						data-ui-action="writing.review.apply"
-						disabled={pending || accepted === 0}
-					>
-						{t("writing.review.apply", { count: accepted })}
-					</Button>
-				</PopoverTrigger>
-				<PopoverContent align="end" className="w-64 text-sm">
-					<p>{t("writing.review.applyConfirm", { count: accepted })}</p>
-					<div className="mt-3 flex justify-end gap-2">
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							data-ui-action="writing.review.apply.dismiss"
-							onClick={() => setConfirm(false)}
-						>
-							{t("writing.review.dismiss")}
-						</Button>
-						<Button
-							type="button"
-							size="sm"
-							data-ui-action="writing.review.apply.confirm"
-							onClick={() => {
-								setConfirm(false);
-								void applyWritingReview();
-							}}
-						>
-							{t("writing.review.applyAction")}
-						</Button>
-					</div>
-				</PopoverContent>
-			</Popover>
-			<Button
-				type="button"
-				variant="ghost"
-				size="icon-sm"
-				aria-label={t("writing.review.cancel")}
-				title={t("writing.review.cancel")}
-				data-ui-action="writing.review.cancel"
-				onClick={() => void cancelWritingReview()}
-			>
-				<X aria-hidden />
-			</Button>
-		</div>
-	);
-}
+type Tone = "plain" | "before" | "after";
 
 /** Main area of the Changes view. */
 export function WritingReviewChanges() {
 	const { t } = useTranslation("sidebar");
 	const task = useStore(reviewStore, (state) => state.task);
 	const pending = useStore(reviewStore, (state) => state.pendingTurn !== null);
-	const workBuild = useStore(reviewStore, (state) => state.builds.work);
-	const selected = useStore(reviewStore, (state) => state.selectedHunkId);
+	const builds = useStore(reviewStore, (state) => state.builds);
+	const revisions = useStore(reviewStore, (state) => state.revisions);
+	const [segments, setSegments] = useState<ReviewSegment[] | null>(null);
+	const basePath =
+		task && revisions.base > 0 ? reviewPdfPath(task, "base") : null;
+	const workPath =
+		task && revisions.work > 0 ? reviewPdfPath(task, "work") : null;
+	const base = useMemo(
+		() => pdfRef(basePath, revisions.base),
+		[basePath, revisions.base],
+	);
+	const work = useMemo(
+		() => pdfRef(workPath, revisions.work),
+		[workPath, revisions.work],
+	);
+
+	useEffect(() => {
+		if (!task || !base || !work) {
+			setSegments(null);
+			return;
+		}
+		let cancelled = false;
+		setSegments(null);
+		void buildReviewLayout({
+			task,
+			base,
+			work,
+			baseDir: reviewCopyDir(task, "base"),
+			workDir: reviewCopyDir(task, "work"),
+		})
+			.then((next) => {
+				if (!cancelled) setSegments(next);
+			})
+			.catch(() => {
+				if (!cancelled) setSegments([]);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [task, base, work]);
+
 	if (!task) return null;
+	const building = builds.base === "running" || builds.work === "running";
 	return (
 		<div className="h-full min-h-0 overflow-y-auto bg-muted/40">
-			<div className="mx-auto flex max-w-[52rem] flex-col gap-3 px-4 py-4">
-				{workBuild === "failed" ? (
+			<div className="mx-auto max-w-[56rem] bg-white py-3 text-neutral-900 shadow-xs">
+				{builds.work === "failed" ? (
 					<div
 						role="alert"
-						className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-background px-3 py-2 text-sm"
+						className="mx-3 mb-2 flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-sm"
 					>
-						<span className="min-w-0 flex-1 text-destructive">
+						<span className="min-w-0 flex-1 text-red-700">
 							{t("writing.review.buildFailed")}
 						</span>
 						<Button
@@ -217,28 +124,24 @@ export function WritingReviewChanges() {
 					</div>
 				) : null}
 				{task.hunks.length === 0 ? (
-					<div className="flex flex-col items-center gap-2 py-16 text-center text-muted-foreground text-sm">
-						{pending ? (
-							<Loader2
-								className="size-5 animate-spin motion-reduce:animate-none"
-								aria-hidden
-							/>
-						) : null}
-						<p>
-							{pending
-								? t("writing.review.waiting")
-								: t("writing.review.empty")}
-						</p>
-					</div>
+					<Status
+						busy={pending}
+						text={
+							pending ? t("writing.review.waiting") : t("writing.review.empty")
+						}
+					/>
+				) : !segments || !base || !work ? (
+					building || !segments ? (
+						<Status busy text={t("writing.compiling")} />
+					) : null
 				) : (
-					task.hunks.map((hunk, index) => (
-						<ReviewCard
-							key={hunk.id}
+					segments.map((segment) => (
+						<SegmentView
+							key={segment.key}
+							segment={segment}
 							task={task}
-							hunk={hunk}
-							number={index + 1}
-							selected={hunk.id === selected}
-							pending={pending}
+							base={base}
+							work={work}
 						/>
 					))
 				)}
@@ -247,285 +150,516 @@ export function WritingReviewChanges() {
 	);
 }
 
-function ReviewCard({
+function pdfRef(path: string | null, revision: number): PdfRef | null {
+	return path ? { pdfPath: path, revision: String(revision) } : null;
+}
+
+function Status({ busy, text }: { busy: boolean; text: string }) {
+	return (
+		<div className="flex flex-col items-center gap-2 py-16 text-center text-neutral-500 text-sm">
+			{busy ? (
+				<Loader2
+					className="size-5 animate-spin motion-reduce:animate-none"
+					aria-hidden
+				/>
+			) : null}
+			<p>{text}</p>
+		</div>
+	);
+}
+
+function SegmentView({
+	segment,
 	task,
-	hunk,
-	number,
-	selected,
-	pending,
+	base,
+	work,
 }: {
+	segment: ReviewSegment;
 	task: ReviewSnapshot;
-	hunk: ReviewHunk;
-	number: number;
-	selected: boolean;
-	pending: boolean;
+	base: PdfRef;
+	work: PdfRef;
 }) {
 	const { t } = useTranslation("sidebar");
+	const [open, setOpen] = useState(false);
+	switch (segment.kind) {
+		case "context":
+			return <BandImage pdf={work} band={segment.band} tone="plain" />;
+		case "gap":
+			if (open && segment.band)
+				return <BandImage pdf={work} band={segment.band} tone="plain" />;
+			return (
+				<div className="my-1 flex items-center gap-2 px-4 text-[11px] text-neutral-400">
+					<span className="h-px flex-1 bg-neutral-200" />
+					{segment.band ? (
+						<button
+							type="button"
+							data-ui-action={`writing.review.expand.${segment.key}`}
+							onClick={() => setOpen(true)}
+							className="rounded px-1.5 hover:bg-neutral-100 hover:text-neutral-700"
+						>
+							{t("writing.review.hiddenLines", { count: segment.lines })}
+						</button>
+					) : (
+						<span>{t("writing.review.page", { page: segment.page })}</span>
+					)}
+					<span className="h-px flex-1 bg-neutral-200" />
+				</div>
+			);
+		case "change":
+			return (
+				<ChangeView
+					change={segment.change}
+					task={task}
+					base={base}
+					work={work}
+				/>
+			);
+		case "source":
+			return (
+				<ChangeView
+					change={segment.change}
+					task={task}
+					base={base}
+					work={work}
+					sourceOnly
+				/>
+			);
+	}
+}
+
+function ChangeView({
+	change,
+	task,
+	base,
+	work,
+	sourceOnly = false,
+}: {
+	change: ReviewChange;
+	task: ReviewSnapshot;
+	base: PdfRef;
+	work: PdfRef;
+	sourceOnly?: boolean;
+}) {
+	const { t } = useTranslation("sidebar");
+	const { hunk, number } = change;
+	const selected = useStore(
+		reviewStore,
+		(state) => state.selectedHunkId === hunk.id,
+	);
+	const pending = useStore(reviewStore, (state) => state.pendingTurn !== null);
 	const comment = useStore(
 		reviewStore,
 		(state) => state.comments[hunk.id] ?? "",
 	);
-	const [source, setSource] = useState(false);
+	const [source, setSource] = useState(sourceOnly);
 	const [noting, setNoting] = useState(false);
-	const card = useRef<HTMLElement>(null);
+	const [compare, setCompare] = useState(false);
+	const [marks, setMarks] = useState<{ before: Mark[]; after: Mark[] }>({
+		before: [],
+		after: [],
+	});
+	const root = useRef<HTMLElement>(null);
+
 	useEffect(() => {
 		if (selected)
-			card.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+			root.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 	}, [selected]);
+
+	useEffect(() => {
+		let cancelled = false;
+		void wordMarks({
+			before: change.before ? { ...base, band: change.before } : null,
+			after: change.after ? { ...work, band: change.after } : null,
+		})
+			.then((next) => {
+				if (!cancelled) setMarks(next);
+			})
+			.catch(() => undefined);
+		return () => {
+			cancelled = true;
+		};
+	}, [change, base, work]);
+
+	const index = task.hunks.findIndex((item) => item.id === hunk.id);
+	const step = (delta: number) => {
+		const next = task.hunks[index + delta];
+		if (next) selectReviewHunk(next.id);
+	};
 	const decide = (decision: "accepted" | "rejected") =>
 		void decideReviewHunk(
 			hunk.id,
 			hunk.decision === decision ? "pending" : decision,
 		);
+	// A decided change shows the side it keeps; the header brings both back.
+	const showBefore =
+		Boolean(change.before) &&
+		(compare || hunk.decision !== "accepted" || !change.after);
+	const showAfter =
+		Boolean(change.after) &&
+		(compare || hunk.decision !== "rejected" || !change.before);
+	const lines =
+		hunk.after && hunk.afterStart
+			? `${hunk.afterStart}-${hunk.afterStart + Math.max(0, hunk.after.replace(/\n$/, "").split("\n").length - 1)}`
+			: String(Math.max(1, hunk.afterStart));
+
 	return (
-		<article
-			ref={card}
+		<section
+			ref={root}
 			aria-label={t("writing.review.change", { n: number })}
 			className={cn(
-				"overflow-hidden rounded-lg border bg-background shadow-xs",
-				selected ? "border-ring" : "border-border",
-				hunk.decision === "rejected" && "opacity-60",
+				"group/change my-1 border-y",
+				selected ? "border-sky-300" : "border-transparent",
 			)}
 		>
-			<header className="flex h-9 items-center gap-1 border-b border-border pr-1 pl-1">
+			<header className="flex h-7 items-center gap-1 bg-sky-50 px-2 text-xs">
+				<IconButton
+					label={t("writing.review.previousHunk")}
+					action={`writing.review.previous.${hunk.id}`}
+					disabled={index <= 0}
+					onClick={() => step(-1)}
+					quiet
+				>
+					<ChevronLeft aria-hidden />
+				</IconButton>
 				<button
 					type="button"
 					data-ui-action={`writing.review.select.${hunk.id}`}
 					aria-pressed={selected}
-					onClick={() => selectReviewHunk(selected ? null : hunk.id)}
-					className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+					aria-expanded={compare}
+					onClick={() => {
+						selectReviewHunk(hunk.id);
+						setCompare((value) => !value);
+					}}
+					className="shrink-0 rounded px-1 font-medium text-neutral-800 outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
 				>
-					<span className="shrink-0 font-medium">
-						{t("writing.review.change", { n: number })}
-					</span>
-					<span className="min-w-0 truncate text-muted-foreground">
-						{reviewHunkPlace(hunk)}
-					</span>
-					{hunk.created ? (
-						<span className="shrink-0 rounded bg-muted px-1.5 text-[11px] text-muted-foreground">
-							{t("writing.review.created")}
-						</span>
-					) : null}
+					{t("writing.review.change", { n: number })}
 				</button>
-				<DecisionButton
-					action="writing.review.accept"
-					label={t("writing.review.accept")}
-					active={hunk.decision === "accepted"}
-					disabled={pending}
-					onClick={() => decide("accepted")}
-					className="text-emerald-600 hover:bg-emerald-500/10 aria-pressed:bg-emerald-500/15"
+				<IconButton
+					label={t("writing.review.nextHunk")}
+					action={`writing.review.next.${hunk.id}`}
+					disabled={index >= task.hunks.length - 1}
+					onClick={() => step(1)}
+					quiet
 				>
-					<Check aria-hidden />
-				</DecisionButton>
-				<DecisionButton
-					action="writing.review.reject"
-					label={t("writing.review.reject")}
-					active={hunk.decision === "rejected"}
-					disabled={pending}
-					onClick={() => decide("rejected")}
-					className="text-destructive hover:bg-destructive/10 aria-pressed:bg-destructive/15"
+					<ChevronRight aria-hidden />
+				</IconButton>
+				<span className="ml-1 min-w-0 flex-1 truncate font-mono text-[11px] text-neutral-500">
+					{hunk.section ? `§ ${hunk.section} · ` : ""}
+					{hunk.path}:{lines}
+					{hunk.created ? ` · ${t("writing.review.created")}` : ""}
+				</span>
+				{hunk.decision !== "pending" ? (
+					<span
+						className={cn(
+							"shrink-0 text-[11px]",
+							hunk.decision === "accepted"
+								? "text-emerald-700"
+								: "text-red-600",
+						)}
+					>
+						{t(
+							hunk.decision === "accepted"
+								? "writing.review.accepted"
+								: "writing.review.rejected",
+						)}
+					</span>
+				) : null}
+				<div
+					className={cn(
+						"flex shrink-0 items-center transition-opacity",
+						selected
+							? "opacity-100"
+							: "opacity-0 group-focus-within/change:opacity-100 group-hover/change:opacity-100",
+					)}
 				>
-					<X aria-hidden />
-				</DecisionButton>
-				<DecisionButton
-					action="writing.review.comment"
-					label={t("writing.review.comment")}
-					active={noting || Boolean(comment)}
-					onClick={() => setNoting((open) => !open)}
-					className="text-primary hover:bg-primary/10 aria-pressed:bg-primary/15"
-				>
-					<MessageSquare aria-hidden />
-				</DecisionButton>
-				<DecisionButton
-					action="writing.review.source"
-					label={t("writing.review.source")}
-					active={source}
-					onClick={() => setSource((open) => !open)}
-					className="text-muted-foreground hover:bg-muted aria-pressed:bg-muted"
-				>
-					<Code2 aria-hidden />
-				</DecisionButton>
+					<IconButton
+						label={t("writing.review.accept")}
+						action={`writing.review.accept.${hunk.id}`}
+						pressed={hunk.decision === "accepted"}
+						disabled={pending}
+						onClick={() => decide("accepted")}
+						className="text-emerald-600 hover:bg-emerald-100 aria-pressed:bg-emerald-100"
+					>
+						<Check aria-hidden />
+					</IconButton>
+					<IconButton
+						label={t("writing.review.reject")}
+						action={`writing.review.reject.${hunk.id}`}
+						pressed={hunk.decision === "rejected"}
+						disabled={pending}
+						onClick={() => decide("rejected")}
+						className="text-red-600 hover:bg-red-100 aria-pressed:bg-red-100"
+					>
+						<X aria-hidden />
+					</IconButton>
+					<IconButton
+						label={t("writing.review.comment")}
+						action={`writing.review.comment.${hunk.id}`}
+						pressed={noting || Boolean(comment)}
+						onClick={() => setNoting((value) => !value)}
+						className="text-sky-600 hover:bg-sky-100 aria-pressed:bg-sky-100"
+					>
+						<MessageSquare aria-hidden />
+					</IconButton>
+					<IconButton
+						label={t("writing.review.source")}
+						action={`writing.review.source.${hunk.id}`}
+						pressed={source}
+						onClick={() => setSource((value) => !value)}
+						className="text-neutral-600 hover:bg-neutral-200 aria-pressed:bg-neutral-200"
+					>
+						<Code2 aria-hidden />
+					</IconButton>
+				</div>
 			</header>
-			<div className="flex flex-col gap-2 p-3">
-				<StripRow
+			{!sourceOnly && showBefore && change.before ? (
+				<BandImage
+					pdf={base}
+					band={change.before}
+					tone="before"
+					marks={marks.before}
 					label={t("writing.review.before")}
-					task={task}
-					hunk={hunk}
-					side="base"
 				/>
-				<StripRow
+			) : null}
+			{!sourceOnly && showAfter && change.after ? (
+				<BandImage
+					pdf={work}
+					band={change.after}
+					tone="after"
+					marks={marks.after}
 					label={t("writing.review.after")}
-					task={task}
-					hunk={hunk}
-					side="work"
 				/>
-			</div>
+			) : null}
 			{source ? <SourceDiff hunk={hunk} /> : null}
 			{noting || comment ? (
-				<div className="border-t border-border px-3 py-2">
+				<div className="flex items-start gap-2 border-t border-sky-100 bg-sky-50/50 px-3 py-1.5">
+					<MessageSquare
+						className="mt-1.5 size-3.5 shrink-0 text-sky-600"
+						aria-hidden
+					/>
 					<Textarea
 						value={comment}
-						rows={2}
+						rows={1}
 						autoFocus={noting && !comment}
 						aria-label={t("writing.review.comment")}
 						placeholder={t("writing.review.commentHint")}
-						data-ui-action="writing.review.note"
-						className="min-h-0 resize-none text-sm"
+						data-ui-action={`writing.review.note.${hunk.id}`}
+						className="min-h-0 resize-none border-0 bg-transparent px-0 py-1 text-sm text-neutral-900 shadow-none focus-visible:ring-0"
 						onChange={(event) => setReviewComment(hunk.id, event.target.value)}
 					/>
 				</div>
 			) : null}
-		</article>
+		</section>
 	);
 }
 
-function DecisionButton({
-	action,
+function IconButton({
 	label,
-	active,
+	action,
+	pressed,
 	disabled,
 	onClick,
+	quiet,
 	className,
 	children,
 }: {
-	action: string;
 	label: string;
-	active: boolean;
+	action: string;
+	pressed?: boolean;
 	disabled?: boolean;
 	onClick: () => void;
-	className: string;
+	quiet?: boolean;
+	className?: string;
 	children: ReactNode;
 }) {
 	return (
 		<Button
 			type="button"
 			variant="ghost"
-			size="icon-sm"
 			aria-label={label}
 			title={label}
-			aria-pressed={active}
+			aria-pressed={pressed}
 			data-ui-action={action}
 			disabled={disabled}
 			onClick={onClick}
-			className={cn("shrink-0", className)}
+			className={cn(
+				"size-6 shrink-0 rounded p-0 [&_svg]:size-3.5",
+				quiet && "text-neutral-500 hover:bg-sky-100",
+				className,
+			)}
 		>
 			{children}
 		</Button>
 	);
 }
 
-function StripRow({
+const TONES: Record<Tone, string> = {
+	plain: "",
+	before: "border-l-[3px] border-red-500 bg-red-50",
+	after: "border-l-[3px] border-emerald-500 bg-emerald-50",
+};
+
+/** One band of a copy's page; marks are changed words on it. */
+function BandImage({
+	pdf,
+	band,
+	tone,
+	marks,
 	label,
-	task,
-	hunk,
-	side,
 }: {
-	label: string;
-	task: ReviewSnapshot;
-	hunk: ReviewHunk;
-	side: ReviewSide;
+	pdf: PdfRef;
+	band: Band;
+	tone: Tone;
+	marks?: Mark[];
+	label?: string;
 }) {
-	const { t } = useTranslation("sidebar");
-	const build = useStore(reviewStore, (state) => state.builds[side]);
-	const revision = useStore(reviewStore, (state) => state.revisions[side]);
-	const absent = side === "base" && hunk.created;
-	const text = side === "base" ? hunk.before : hunk.after;
-	const start = Math.max(
-		1,
-		side === "base" ? hunk.beforeStart : hunk.afterStart,
+	const [image, setImage] = useState<RenderedBand | null | "loading">(
+		"loading",
 	);
-	const last = start + Math.max(0, lineCount(text) - 1);
-	const pdfPath = revision > 0 ? reviewPdfPath(task, side) : null;
-	const sourcePath = joinPath(reviewCopyDir(task, side), hunk.path);
-	const [strip, setStrip] = useState<ReviewStrip | null | "loading">("loading");
 	useEffect(() => {
-		if (absent || !pdfPath) return;
 		let cancelled = false;
-		setStrip("loading");
-		void reviewStrip({
-			pdfPath,
-			revision: String(revision),
-			sourcePath,
-			first: start,
-			last,
-		}).then((result) => {
-			if (!cancelled) setStrip(result);
+		setImage("loading");
+		void renderBand(pdf.pdfPath, pdf.revision, band).then((next) => {
+			if (!cancelled) setImage(next);
 		});
 		return () => {
 			cancelled = true;
 		};
-	}, [absent, pdfPath, revision, sourcePath, start, last]);
-	let body: ReactNode;
-	if (absent) body = <StripNote text={t("writing.review.noBefore")} />;
-	else if (!pdfPath && build === "failed")
-		body = <StripNote text={t("writing.review.buildFailed")} />;
-	else if (!pdfPath || build === "running" || strip === "loading")
-		body = <Skeleton className="h-16 w-full" />;
-	else if (!strip) body = <StripNote text={t("writing.review.noPlace")} />;
-	else
-		body = (
-			<img
-				src={strip.url}
-				alt={t("writing.review.stripAlt", { label, page: strip.page })}
-				style={{ aspectRatio: strip.aspect }}
-				className="w-full rounded-sm border border-border bg-white"
-			/>
-		);
+	}, [pdf, band]);
+	if (image === "loading")
+		return <Skeleton className="mx-4 my-1 h-6 bg-neutral-100" />;
+	if (!image) return null;
 	return (
-		<div className="flex flex-col gap-1">
-			<div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+		<div className={cn("relative px-4", TONES[tone])}>
+			<div className="relative" style={{ aspectRatio: image.aspect }}>
+				<img
+					src={image.url}
+					alt={label ?? ""}
+					aria-hidden={label ? undefined : true}
+					draggable={false}
+					className={cn(
+						"absolute inset-0 size-full select-none",
+						tone !== "plain" && "mix-blend-multiply",
+					)}
+				/>
+				{marks?.map((mark) => (
+					<span
+						key={`${mark.left}:${mark.top}`}
+						aria-hidden
+						className={cn(
+							"pointer-events-none absolute rounded-[2px] mix-blend-multiply",
+							tone === "before"
+								? "bg-red-300/60 bg-[linear-gradient(transparent_46%,rgb(220_38_38/0.75)_46%,rgb(220_38_38/0.75)_56%,transparent_56%)]"
+								: "bg-emerald-300/60",
+						)}
+						style={{
+							left: `${mark.left * 100}%`,
+							top: `${mark.top * 100}%`,
+							width: `${mark.width * 100}%`,
+							height: `${mark.height * 100}%`,
+						}}
+					/>
+				))}
+			</div>
+			{label ? (
 				<span
 					className={cn(
-						"font-medium",
-						side === "base" ? "text-destructive" : "text-emerald-600",
+						"absolute top-0.5 right-1.5 text-[10px]",
+						tone === "before" ? "text-red-600" : "text-emerald-700",
 					)}
 				>
 					{label}
 				</span>
-				{strip && strip !== "loading" && !absent ? (
-					<span>{t("writing.review.page", { page: strip.page })}</span>
-				) : null}
-			</div>
-			{body}
+			) : null}
 		</div>
 	);
 }
 
-function StripNote({ text }: { text: string }) {
+/** The hunk's LaTeX as a code diff: removed and added lines, changed words marked. */
+function SourceDiff({ hunk }: { hunk: ReviewHunk }) {
+	const parts = diffWordsWithSpace(hunk.before, hunk.after);
+	const side = (keep: "removed" | "added") =>
+		parts
+			.filter((part) => (keep === "removed" ? !part.added : !part.removed))
+			.map((part) => ({
+				value: part.value,
+				changed:
+					keep === "removed" ? Boolean(part.removed) : Boolean(part.added),
+			}));
 	return (
-		<p className="rounded-sm border border-dashed border-border px-3 py-3 text-center text-muted-foreground text-xs">
-			{text}
-		</p>
+		<div className="border-t border-neutral-200 font-mono text-xs leading-5">
+			{hunk.before ? (
+				<CodeSide
+					tone="before"
+					start={hunk.beforeStart}
+					parts={side("removed")}
+				/>
+			) : null}
+			{hunk.after ? (
+				<CodeSide tone="after" start={hunk.afterStart} parts={side("added")} />
+			) : null}
+		</div>
 	);
 }
 
-/** The hunk's LaTeX, with removed words struck and added words marked. */
-function SourceDiff({ hunk }: { hunk: ReviewHunk }) {
-	const parts = diffWordsWithSpace(hunk.before, hunk.after);
+function CodeSide({
+	tone,
+	start,
+	parts,
+}: {
+	tone: "before" | "after";
+	start: number;
+	parts: { value: string; changed: boolean }[];
+}) {
+	// Split the parts into source lines, keeping word marks inside each line.
+	const lines: { value: string; changed: boolean }[][] = [[]];
+	for (const part of parts) {
+		const pieces = part.value.split("\n");
+		pieces.forEach((piece, index) => {
+			if (index > 0) lines.push([]);
+			if (piece) lines.at(-1)?.push({ value: piece, changed: part.changed });
+		});
+	}
+	if (lines.length > 1 && lines.at(-1)?.length === 0) lines.pop();
+	const sign = tone === "before" ? "-" : "+";
 	let offset = 0;
 	return (
-		<div className="border-t border-border px-3 py-2">
-			<p className="mb-1 text-[11px] text-muted-foreground">
-				{hunk.path}:{Math.max(1, hunk.afterStart)}
-			</p>
-			<pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">
-				{parts.map((part) => {
-					offset += part.value.length;
-					return (
+		<div className={tone === "before" ? "bg-red-50" : "bg-emerald-50"}>
+			{lines.map((line, row) => {
+				offset += 1;
+				return (
+					<div key={`${tone}:${offset}`} className="flex">
+						<span className="w-10 shrink-0 select-none pr-2 text-right text-neutral-400">
+							{Math.max(1, start) + row}
+						</span>
 						<span
-							key={`${offset}:${part.added ? "a" : part.removed ? "r" : "s"}`}
 							className={cn(
-								part.removed &&
-									"bg-destructive/10 text-destructive line-through decoration-destructive/50",
-								part.added &&
-									"bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+								"w-4 shrink-0 select-none",
+								tone === "before" ? "text-red-600" : "text-emerald-700",
 							)}
 						>
-							{part.value}
+							{sign}
 						</span>
-					);
-				})}
-			</pre>
+						<span className="min-w-0 flex-1 whitespace-pre-wrap break-words pr-3">
+							{line.map((piece, index) => (
+								<span
+									// Pieces of one line have no identity beyond their order.
+									// biome-ignore lint/suspicious/noArrayIndexKey: stable within one render
+									key={index}
+									className={cn(
+										piece.changed &&
+											(tone === "before"
+												? "bg-red-200 line-through decoration-red-500/60"
+												: "bg-emerald-200"),
+									)}
+								>
+									{piece.value}
+								</span>
+							))}
+						</span>
+					</div>
+				);
+			})}
 		</div>
 	);
 }
