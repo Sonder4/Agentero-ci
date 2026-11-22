@@ -149,6 +149,7 @@ import { toggleActiveMarkdownSource } from "@/lib/workspace/markdown-source-togg
 import { workspaceModeStore } from "@/lib/workspace/mode";
 import { setWorkspaceMode } from "@/lib/workspace/mode-switch";
 import { getActiveTab, workspaceStore } from "@/lib/workspace/store";
+import { isPdfPath } from "@/lib/workspace/viewer";
 
 // macOS keeps native traffic lights (Overlay title bar) and a native menu bar.
 // Other desktop platforms also use native decorations, but have no native menu
@@ -218,8 +219,13 @@ function AppTitleBar({ embedded = false }: { embedded?: boolean }) {
 	const layoutMode = useUiStore((s) => s.layoutMode);
 	const workspaceMode = useStore(workspaceModeStore, (s) => s.mode);
 	const hasVault = useVaultStore((s) => s.vaultPath !== null);
-	const showWritingFullscreen = useWorkspaceStore(({ tabs, activeTabId }) =>
-		tabs.some((tab) => tab.id === activeTabId && Boolean(tab.writingRoot)),
+	// Papers and writing projects share the same fullscreen entry.
+	const showFullscreen = useWorkspaceStore(({ tabs, activeTabId }) =>
+		tabs.some(
+			(tab) =>
+				tab.id === activeTabId &&
+				(Boolean(tab.writingRoot) || isPdfPath(tab.path)),
+		),
 	);
 	// PERF: stable identity — an inline arrow would break TitleBar's memo.
 	const applyLayoutMode = useCallback(
@@ -237,7 +243,7 @@ function AppTitleBar({ embedded = false }: { embedded?: boolean }) {
 			embedded={embedded}
 			workspaceMode={hasVault ? workspaceMode : undefined}
 			onChangeWorkspaceMode={setWorkspaceMode}
-			showWritingFullscreen={showWritingFullscreen}
+			showFullscreen={showFullscreen}
 			showWindowCaption={hasWindowCaption && !captionInRail}
 			onToggleSidebar={toggleSidebar}
 			onToggleAgent={toggleChat}

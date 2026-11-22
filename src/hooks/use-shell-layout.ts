@@ -423,7 +423,12 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			// Flag first so the rail setters do not persist the temporary collapse.
 			uiStore.setState({ immersiveReading: true });
 			setLeftCollapsed(true);
-			setRightCollapsed(true);
+			// Fullscreen keeps the AI rail: an open rail stays as it is, a
+			// closed one opens on Agent. Exit restores the saved state.
+			if (!state.rightSidebarOpen) {
+				setRightSidebarTab("agent");
+				setRightCollapsed(false);
+			}
 			if (!immersiveSnapshot.maximized)
 				dockHandle()?.maximizeActivePanel(
 					getActiveTab()?.writingRoot

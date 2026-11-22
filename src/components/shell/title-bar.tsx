@@ -42,7 +42,7 @@ type TitleBarProps = {
 	embedded: boolean;
 	workspaceMode?: WorkspaceMode;
 	onChangeWorkspaceMode: (mode: WorkspaceMode) => void;
-	showWritingFullscreen: boolean;
+	showFullscreen: boolean;
 	/** Frameless Windows shell: draw minimize / maximize / close at the end. */
 	showWindowCaption: boolean;
 	onToggleSidebar: () => void;
@@ -65,7 +65,7 @@ export const TitleBar = memo(function TitleBar({
 	embedded,
 	workspaceMode,
 	onChangeWorkspaceMode,
-	showWritingFullscreen,
+	showFullscreen,
 	showWindowCaption,
 	onToggleSidebar,
 	onToggleAgent,
@@ -153,7 +153,7 @@ export const TitleBar = memo(function TitleBar({
 						onValueChange={onApplyLayoutMode}
 						onToggleImmersive={onToggleImmersive}
 					/>
-					{showWritingFullscreen ? (
+					{showFullscreen ? (
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Button
@@ -161,7 +161,7 @@ export const TitleBar = memo(function TitleBar({
 									variant="ghost"
 									size="icon-sm"
 									aria-label={t("commands.immersiveReading")}
-									data-ui-action="writing.fullscreen"
+									data-ui-action="workspace.fullscreen.toggle"
 									onClick={onToggleImmersive}
 								>
 									<Maximize2 className="size-3.5" aria-hidden />
