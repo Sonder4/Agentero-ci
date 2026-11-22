@@ -6,6 +6,7 @@ import { ChatGPTIcon } from "@/components/agent/open-in-chat";
 import { LayoutMenu } from "@/components/shell/layout-menu";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
 import { UpdateIndicator } from "@/components/shell/update-indicator";
+import { WindowCaptionButtons } from "@/components/shell/window-caption-buttons";
 import { WindowHeader } from "@/components/shell/window-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,6 +43,8 @@ type TitleBarProps = {
 	workspaceMode?: WorkspaceMode;
 	onChangeWorkspaceMode: (mode: WorkspaceMode) => void;
 	showWritingFullscreen: boolean;
+	/** Frameless Windows shell: draw minimize / maximize / close at the end. */
+	showWindowCaption: boolean;
 	onToggleSidebar: () => void;
 	onToggleAgent: () => void;
 	onApplyLayoutMode: (mode: Exclude<LayoutMode, "custom">) => void;
@@ -63,6 +66,7 @@ export const TitleBar = memo(function TitleBar({
 	workspaceMode,
 	onChangeWorkspaceMode,
 	showWritingFullscreen,
+	showWindowCaption,
 	onToggleSidebar,
 	onToggleAgent,
 	onApplyLayoutMode,
@@ -137,7 +141,12 @@ export const TitleBar = memo(function TitleBar({
 				</div>
 				{/* Drag region fills the middle — document tabs are in dockview. */}
 				<div className="min-w-0 flex-1 self-stretch" data-tauri-drag-region />
-				<div className="flex shrink-0 items-center gap-0.5 pr-2">
+				<div
+					className={cn(
+						"flex shrink-0 items-center gap-0.5",
+						showWindowCaption ? "pr-1" : "pr-2",
+					)}
+				>
 					<UpdateIndicator />
 					<LayoutMenu
 						value={layoutMode}
@@ -265,7 +274,7 @@ export const TitleBar = memo(function TitleBar({
 				  Windows / Linux have no native menu bar, so the gear doubles as a
 				  compact app menu: settings entries plus the palette actions that
 				  otherwise only exist as keyboard shortcuts (discoverability).
-				  Caption buttons are drawn by the OS.
+				  Caption buttons follow below on the frameless Windows shell.
 				*/}
 					{showSettingsGear ? (
 						<DropdownMenu>
@@ -321,6 +330,7 @@ export const TitleBar = memo(function TitleBar({
 						</DropdownMenu>
 					) : null}
 				</div>
+				{showWindowCaption ? <WindowCaptionButtons /> : null}
 			</TooltipProvider>
 		</Header>
 	);

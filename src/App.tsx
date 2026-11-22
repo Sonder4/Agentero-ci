@@ -21,6 +21,11 @@ import { TitleBar } from "@/components/shell/title-bar";
 import { VaultSidebar } from "@/components/shell/vault-sidebar";
 import { VaultWelcome } from "@/components/shell/vault-welcome";
 import { WikiNavProvider } from "@/components/shell/wiki-nav-provider";
+import {
+	hasWindowCaption,
+	useTopEdgeWindowDrag,
+	WindowCaptionInRailContext,
+} from "@/components/shell/window-caption-buttons";
 import { Button } from "@/components/ui/button";
 import {
 	ResizableGroup,
@@ -185,8 +190,29 @@ function toggleImmersiveReading(): void {
 	layout()?.toggleImmersiveReading();
 }
 
+/**
+ * Frameless Windows shell: caption buttons sit at the far right of the top
+ * row. With the writing header merged into the Dock row, an open Agent rail
+ * owns that corner; otherwise the title bar does.
+ */
+function useCaptionInRail(): boolean {
+	const hasVault = useVaultStore((s) => s.vaultPath !== null);
+	const mergeWritingHeader = useWorkspaceStore(({ tabs, activeTabId }) =>
+		tabs.some((tab) => tab.id === activeTabId && Boolean(tab.writingRoot)),
+	);
+	const agentRailOnTop = useUiStore(
+		(s) =>
+			!s.immersiveReading &&
+			s.rightSidebarOpen &&
+			s.rightSidebarTab === "agent" &&
+			!s.featurePoppedOut.agent,
+	);
+	return hasWindowCaption && hasVault && mergeWritingHeader && agentRailOnTop;
+}
+
 /** Title bar wrapper: subscribes to tabs/ui itself so the shell stays still. */
 function AppTitleBar({ embedded = false }: { embedded?: boolean }) {
+	const captionInRail = useCaptionInRail();
 	const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
 	const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen);
 	const layoutMode = useUiStore((s) => s.layoutMode);
@@ -212,6 +238,7 @@ function AppTitleBar({ embedded = false }: { embedded?: boolean }) {
 			workspaceMode={hasVault ? workspaceMode : undefined}
 			onChangeWorkspaceMode={setWorkspaceMode}
 			showWritingFullscreen={showWritingFullscreen}
+			showWindowCaption={hasWindowCaption && !captionInRail}
 			onToggleSidebar={toggleSidebar}
 			onToggleAgent={toggleChat}
 			onApplyLayoutMode={applyLayoutMode}
@@ -277,6 +304,8 @@ export default function App() {
 	const mergeWritingHeader = useWorkspaceStore(({ tabs, activeTabId }) =>
 		tabs.some((tab) => tab.id === activeTabId && Boolean(tab.writingRoot)),
 	);
+	const captionInRail = useCaptionInRail();
+	useTopEdgeWindowDrag(hasWindowCaption);
 	const {
 		sidebarPanelRef,
 		rightSidebarPanelRef,
@@ -759,7 +788,9 @@ export default function App() {
 									}
 								}}
 							>
-								<RightSidebar />
+								<WindowCaptionInRailContext.Provider value={captionInRail}>
+									<RightSidebar />
+								</WindowCaptionInRailContext.Provider>
 							</ResizablePanel>
 						</ResizableGroup>
 					</ErrorBoundary>

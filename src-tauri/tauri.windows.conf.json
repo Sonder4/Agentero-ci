@@ -1,0 +1,19 @@
+{
+  "app": {
+    "windows": [
+      {
+        "title": "Agentero",
+        "dragDropEnabled": false,
+        "width": 1280,
+        "height": 800,
+        "minWidth": 700,
+        "minHeight": 520,
+        "resizable": true,
+        "decorations": false,
+        "shadow": true,
+        "fullscreen": false,
+        "visible": true
+      }
+    ]
+  }
+}

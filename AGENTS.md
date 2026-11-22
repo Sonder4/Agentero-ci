@@ -37,7 +37,7 @@ Agentero 是一个基于 Tauri 2 + React 19 的本地优先科研工作台，产
 - Agent 监听按窗口订阅，面板卸载不退订，只有 `pagehide` 退订。功能窗交接是：先监听再发 ready，源窗口发一份快照，收到对应 ack 后才 `agentRebindEventWindow`。没有 ack 就不改绑。不要恢复四次延迟广播。
 - 主窗口只在 `vault:opened` 持有 Vault。`activateVault` 不调用 `vaultHold`。弹出窗在打开成功后持有，离开时释放。
 
-平台补丁保持不变：新窗口命令必须 async；macOS 第二窗口在主线程 `setCollectionBehavior`；Windows 唤起顺序是 unminimize → show → set_focus；原生窗口装饰；`CREATE_NO_WINDOW`；`dragDropEnabled`；`PdfEngineHost` / `EditorDndProvider` 放在 StrictMode 外。沉浸全屏不并进这套布局。Windows 多窗口这次没有复验，不要写成已经验证。
+平台补丁保持不变：新窗口命令必须 async；macOS 第二窗口在主线程 `setCollectionBehavior`；Windows 唤起顺序是 unminimize → show → set_focus；Windows 主窗口（`main`、`agentero-*`）无边框，其余窗口用原生装饰；`CREATE_NO_WINDOW`；`dragDropEnabled`；`PdfEngineHost` / `EditorDndProvider` 放在 StrictMode 外。沉浸全屏不并进这套布局。Windows 多窗口这次没有复验，不要写成已经验证。
 
 ## UI 可脚本化（CLI 驱动）
 
@@ -79,7 +79,7 @@ Agentero 是一个基于 Tauri 2 + React 19 的本地优先科研工作台，产
 
 - **路径**：禁止手拼 `${vault}/${rel}`，统一走 `joinVaultPath` 并归一分隔符；混用 `/` `\` 在 `\\?\` 前缀下报 ERROR_INVALID_NAME（#181），拖入文件路径也要归一后再去重。
 - **新窗口**：同步 `#[tauri::command]` 里 build WebviewWindow 会在 WebView2 嵌套消息循环死锁（白屏、关不掉），必须用 async command。
-- **窗口装饰**：统一用原生 decorations；React 自绘标题栏按钮在 Settings 等子窗口拿不到 IPC 权限。
+- **窗口装饰**：主窗口（`main`、`agentero-*`）无边框（`tauri.windows.conf.json` 与 `window_new`），最小化 / 最大化 / 关闭由 `WindowCaptionButtons` 画在顶行最右；设置、文档、功能窗保持原生 decorations，不要在这些子窗口自绘标题栏按钮。
 - **子进程/安装**：Windows 只走 npm/PowerShell 安装路径，Unix 脚本用 `cfg(not(windows))` gate；注意 `CREATE_NO_WINDOW` 与 `.exe` 命令名。
 - **cfg 门控**：Cargo target cfg（如 `cfg(all(unix, ...))`）必须与代码侧 gate 对齐，否则 Windows release 编译失败。
 - **UI 缩放**：Windows 125% 等非整数 DPR 会放大 px/rem 混用误差，对齐类样式用 rem。

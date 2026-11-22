@@ -79,6 +79,10 @@
 		"pluginsUnloadDevelopment": "Unload development plugins"
 	},
 	"titlebar": {
+		"windowMinimize": "Minimize",
+		"windowMaximize": "Maximize",
+		"windowRestore": "Restore down",
+		"windowClose": "Close window",
 		"showLeftSidebar": "Show left sidebar",
 		"hideLeftSidebar": "Hide left sidebar",
 		"showSidebarHint": "Show sidebar ({{shortcut}})",

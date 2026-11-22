@@ -25,6 +25,10 @@ import type { AgentPanelProps } from "@/components/agent/types";
 import { useAgentPanel } from "@/components/agent/use-agent-panel";
 import { PaneHeader } from "@/components/shell/pane-header";
 import {
+	useWindowCaptionInRail,
+	WindowCaptionButtons,
+} from "@/components/shell/window-caption-buttons";
+import {
 	isActiveTabRunning,
 	useAgentSessionStore,
 } from "@/lib/agent/agent-session-store";
@@ -73,6 +77,7 @@ export const AgentPanel = memo(function AgentPanel({
 	wide = false,
 }: AgentPanelProps) {
 	const { t } = useTranslation("agent");
+	const captionInRail = useWindowCaptionInRail();
 	const title = panelTitle ?? t("tabs.new");
 	const leadSessionId = useAgentSessionStore((s) => s.activeTabId);
 	const leadProviderId = useAgentSessionStore(
@@ -406,26 +411,37 @@ export const AgentPanel = memo(function AgentPanel({
 		>
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 				<PaneHeader
+					className={captionInRail ? "pr-0" : undefined}
 					trailing={
-						<SidebarHistoryTrailing
-							historyOpen={historyOpen}
-							onHistoryOpenChange={setHistoryOpen}
-							activeTabId={activeTabId}
-							submitting={submitting}
-							headerActions={headerActions}
-							onNewConversation={() => {
-								team.selectLeadSession([]);
-								newConversation();
-							}}
-							onOpenSession={(item) => {
-								team.selectLeadSession([item.providerSessionId, item.id]);
-								openHistorySession(item);
-							}}
-							onDeleteSession={removeHistorySession}
-						/>
+						<>
+							<SidebarHistoryTrailing
+								historyOpen={historyOpen}
+								onHistoryOpenChange={setHistoryOpen}
+								activeTabId={activeTabId}
+								submitting={submitting}
+								headerActions={headerActions}
+								onNewConversation={() => {
+									team.selectLeadSession([]);
+									newConversation();
+								}}
+								onOpenSession={(item) => {
+									team.selectLeadSession([item.providerSessionId, item.id]);
+									openHistorySession(item);
+								}}
+								onDeleteSession={removeHistorySession}
+							/>
+							{captionInRail ? <WindowCaptionButtons className="ml-1" /> : null}
+						</>
 					}
 				>
-					<span className="min-w-0 truncate text-sm font-medium">
+					<span
+						className={cn(
+							"min-w-0 truncate text-sm font-medium",
+							// Frameless shell: the whole title area drags the window.
+							captionInRail && "block flex-1 self-stretch content-center",
+						)}
+						data-tauri-drag-region={captionInRail ? "" : undefined}
+					>
 						{conversationTitle || t("zen.untitled")}
 					</span>
 				</PaneHeader>

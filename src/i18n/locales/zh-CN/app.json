@@ -79,6 +79,10 @@
 		"pluginsUnloadDevelopment": "卸载开发插件"
 	},
 	"titlebar": {
+		"windowMinimize": "最小化",
+		"windowMaximize": "最大化",
+		"windowRestore": "向下还原",
+		"windowClose": "关闭窗口",
 		"showLeftSidebar": "显示左侧边栏",
 		"hideLeftSidebar": "隐藏左侧边栏",
 		"showSidebarHint": "显示侧边栏 ({{shortcut}})",
