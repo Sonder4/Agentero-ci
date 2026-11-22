@@ -103,7 +103,8 @@ export function TexProjectView({
 			data-writing-chrome
 			aria-hidden={immersive && !chromeShown ? true : undefined}
 			className={cn(
-				"flex h-9 shrink-0 items-stretch",
+				"flex shrink-0 items-stretch",
+				inlineToolbar ? "h-full [&>div]:flex-none" : "h-9",
 				!inlineToolbar && "border-b border-border bg-muted/70",
 				immersive &&
 					"absolute inset-x-0 top-0 z-40 bg-background/90 shadow-sm backdrop-blur transition-opacity duration-200",

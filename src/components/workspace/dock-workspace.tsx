@@ -242,6 +242,7 @@ function WritingHeaderActions({
 	activePanel,
 	isGroupActive,
 }: IDockviewHeaderActionsProps) {
+	const { t } = useTranslation("sidebar");
 	const { tabsById, writingWindowControls, setWritingToolbarHost } =
 		useWorkspace();
 	const panelId = activePanel?.id;
@@ -258,9 +259,14 @@ function WritingHeaderActions({
 			data-writing-navigation
 			data-titlebar={writingWindowControls ? "" : undefined}
 		>
-			<div className="h-full max-w-[min(42vw,32rem)] overflow-x-auto [scrollbar-width:none]">
-				<div ref={setHost} className="flex h-full min-w-max items-stretch" />
-			</div>
+			<section
+				aria-label={t("writing.toolbar")}
+				// biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users can scroll this overflow region.
+				tabIndex={0}
+				className="h-full min-w-0 max-w-[min(42vw,32rem)] overflow-x-auto overflow-y-hidden outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring [scrollbar-width:thin]"
+			>
+				<div ref={setHost} className="flex h-full w-max items-stretch" />
+			</section>
 			{writingWindowControls}
 		</div>
 	);
