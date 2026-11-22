@@ -150,16 +150,39 @@ impl WarmIdleHooks {
 }
 
 /// Permission decision for a live turn (policy → deny / allow / ask the user).
+/// `root` is the turn's cwd, which bounds a review turn.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn decide_permission(
     app: &AgentEventEmitter,
     session_id: &str,
     host: Option<&str>,
     policy: &PermissionPolicy,
+    root: Option<&str>,
     gate: &PermissionGate,
     user_wait: Option<&crate::features::agent::session::DelegateUserWait>,
     request: &RequestPermissionRequest,
 ) -> RequestPermissionResponse {
     match policy {
+        PermissionPolicy::Review => {
+            let inside = root.is_some_and(|root| {
+                request
+                    .tool_call
+                    .fields
+                    .locations
+                    .as_ref()
+                    .is_some_and(|locations| {
+                        !locations.is_empty()
+                            && locations.iter().all(|location| {
+                                crate::core::fs::vault_relative(
+                                    std::path::Path::new(root),
+                                    &location.path.to_string_lossy(),
+                                )
+                                .is_some()
+                            })
+                    })
+            });
+            permission_response(request, inside)
+        }
         PermissionPolicy::Restricted | PermissionPolicy::TeamReadOnly => {
             permission_response(request, false)
         }
@@ -256,6 +279,7 @@ macro_rules! agentero_turn_builder {
                                     &turn.ctx.session_id,
                                     turn.ctx.permission_host.as_deref(),
                                     &turn.permission_policy,
+                                    turn.ctx.vault_path.as_deref(),
                                     &turn.permission_gate,
                                     turn.ctx.user_wait.as_deref(),
                                     &request,

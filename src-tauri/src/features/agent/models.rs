@@ -203,6 +203,11 @@ pub struct PromptImage {
 pub struct RunOnceRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team_id: Option<String>,
+    /// Writing review task this turn edits. The Host runs the turn in the
+    /// task's work copy, without context or collaborators, and allows only
+    /// actions inside that copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_task_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<String>,
     /// ACP provider session id for multi-turn continue.

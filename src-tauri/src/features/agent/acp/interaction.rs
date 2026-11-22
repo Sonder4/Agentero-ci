@@ -114,11 +114,16 @@ pub enum PermissionPolicy {
     TeamReadOnly,
     /// Ask before non-TeX actions when the adapter supplies a file path.
     TeamAsk,
+    /// A writing review turn: allow actions whose every location lies in the
+    /// review's work copy (the turn's cwd); decline everything else.
+    Review,
 }
 
 impl PermissionPolicy {
-    pub(crate) fn is_team_worker(self) -> bool {
-        matches!(self, Self::TeamReadOnly | Self::TeamAsk)
+    /// Collaborators and review turns run without the Host terminal and
+    /// never reuse a warm connection.
+    pub(crate) fn runs_isolated(self) -> bool {
+        matches!(self, Self::TeamReadOnly | Self::TeamAsk | Self::Review)
     }
 }
 

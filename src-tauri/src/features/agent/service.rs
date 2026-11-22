@@ -136,6 +136,46 @@ pub fn respond_ask_user(
     PermissionResponded { resolved }
 }
 
+/// Point a review turn at the task's work copy: it becomes the cwd, the
+/// context and collaborators are dropped, and the prompt says how the copy is
+/// reviewed.
+fn prepare_review_turn(
+    window: &tauri::WebviewWindow,
+    desc: &crate::features::agent::models::AgentDescriptor,
+    request: &mut RunOnceRequest,
+) -> Result<(), AppError> {
+    if crate::features::agent::models::is_builtin_template(&desc.template)
+        || request.team_id.is_some()
+    {
+        return Err(AppError::message(
+            "a writing review needs a local ACP agent without collaborators",
+        ));
+    }
+    let task_id = request.review_task_id.as_deref().unwrap_or_default();
+    let work = window
+        .app_handle()
+        .state::<Arc<crate::features::writing::review::ReviewService>>()
+        .work_dir(window.label(), task_id)?;
+    request.vault_path = Some(work.to_string_lossy().into_owned());
+    request.context = None;
+    request.is_acp_command = false;
+    request.prompt = review_prompt(&request.prompt);
+    Ok(())
+}
+
+fn review_prompt(prompt: &str) -> String {
+    format!(
+        "[Agentero writing review]\n\
+         You are revising a LaTeX writing project. Your current directory is a \
+         working copy of that project; edit files only inside it. The author \
+         reviews your changes as line hunks and applies the accepted ones to the \
+         real project, so keep each change focused and leave unrelated text as \
+         it is. Do not delete files. Do not run LaTeX yourself: Agentero builds \
+         the copy after your turn and reports any problem in a later message.\n\n\
+         Request:\n{prompt}"
+    )
+}
+
 /// Service for `agent_run_once`: validate, register the run, then spawn the
 /// streaming turn in the background and return the accepted ids.
 #[allow(clippy::too_many_arguments)]
@@ -147,7 +187,7 @@ pub async fn accept_run_once(
     elicitation_gate: &ElicitationGate,
     ask_user_gate: &AskUserGate,
     remote_hosts: &dyn RemoteAgentHosts,
-    request: RunOnceRequest,
+    mut request: RunOnceRequest,
 ) -> Result<RunOnceAccepted, AppError> {
     let op = OpTimer::start_with(
         "agent_run_once",
@@ -171,6 +211,13 @@ pub async fn accept_run_once(
             return Err(e);
         }
     };
+    let review = request.review_task_id.is_some();
+    if review {
+        if let Err(error) = prepare_review_turn(window, &desc, &mut request) {
+            op.finish_err(&error);
+            return Err(error);
+        }
+    }
 
     // Built-in agents are Host-internal (no external ACP process, no remote
     // host). Skip remote resolution entirely so a local-only agent never fails
@@ -289,6 +336,7 @@ pub async fn accept_run_once(
     // spawn → initialize → session/new cold chain when a healthy slot matches.
     let warm_pool = Arc::clone(window.app_handle().state::<Arc<AgentWarmPool>>().inner());
     let permission_policy = match request.permission_mode.as_deref() {
+        _ if review => PermissionPolicy::Review,
         Some("auto") => PermissionPolicy::Auto,
         Some("ask") => PermissionPolicy::Ask,
         // Back-compat: older clients only send `auto_approve`.
@@ -300,7 +348,7 @@ pub async fn accept_run_once(
     let session_agent_id = log_agent_id.clone();
     let remote_for_spawn = remote_target_early;
     let attach_delegate =
-        remote_for_spawn.is_none() && request.workflow.as_deref() != Some("translate");
+        !review && remote_for_spawn.is_none() && request.workflow.as_deref() != Some("translate");
     let mut delegate_mcp: Vec<_> = if attach_delegate {
         window
             .app_handle()

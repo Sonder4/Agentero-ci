@@ -298,7 +298,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         context_usage: prepared.usage_path,
         context_vault: prepared.vault,
         skip_warm_pool: prepared.skip_warm_pool
-            || params.permission_policy.is_team_worker()
+            || params.permission_policy.runs_isolated()
             || params
                 .delegate_mcp
                 .iter()
@@ -341,7 +341,8 @@ pub(crate) struct RunOnceContext {
     progress: Option<Arc<Mutex<String>>>,
     pub(crate) user_wait: Option<Arc<DelegateUserWait>>,
     workflow: String,
-    vault_path: Option<String>,
+    /// Session cwd root; a review turn's permission root.
+    pub(crate) vault_path: Option<String>,
     target: Option<String>,
 }
 
@@ -380,12 +381,12 @@ impl RunOnceContext {
             live_stream: Arc::new(AtomicBool::new(params.resume_session_id.is_none())),
             prompt_sent: Arc::new(AtomicBool::new(false)),
             stop_reason: Arc::new(Mutex::new(None)),
-            terminals: if params.permission_policy.is_team_worker() {
+            terminals: if params.permission_policy.runs_isolated() {
                 Arc::new(tokio::sync::Mutex::new(AcpTerminalManager::disabled()))
             } else {
                 acp_terminals(Some(cwd))
             },
-            terminal_allowed: !params.permission_policy.is_team_worker(),
+            terminal_allowed: !params.permission_policy.runs_isolated(),
             context_fingerprint: None,
             context_usage: None,
             context_vault: None,

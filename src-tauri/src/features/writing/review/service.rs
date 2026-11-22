@@ -1,7 +1,7 @@
 use super::models::{ReviewDecision, ReviewHunk, ReviewSnapshot};
 use crate::core::error::AppError;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -11,22 +11,37 @@ use uuid::Uuid;
 /// A review copies the whole project twice; refuse projects this large.
 const MAX_FILES: usize = 5_000;
 const MAX_BYTES: u64 = 512 * 1024 * 1024;
+/// Text files larger than this are not diffed.
+const MAX_TEXT_BYTES: u64 = 4 * 1024 * 1024;
+/// Source files a review compares. Build output (aux, log, bbl, pdf) is not text here.
+const TEXT_EXTENSIONS: &[&str] = &[
+    "tex", "ltx", "sty", "cls", "clo", "def", "cfg", "dtx", "ins", "bib", "bst", "bbx", "cbx",
+    "md", "txt",
+];
 
-/// In-memory review tasks (M1 keeps no durable state). Each task owns a folder
-/// under the app data directory with a `base` and a `work` copy of the project.
+/// Project-relative path (forward slashes) to file text.
+type TextFiles = BTreeMap<String, String>;
+
+/// In-memory review tasks (M1 keeps no durable state). Each task owns
+/// `<vault>/.agentero/review/<id>` with a `base` and a `work` copy of the
+/// project. `.agentero` is outside the file tree, watcher and sync, while the
+/// Vault's file scope still lets the window build and read both copies.
 pub struct ReviewService {
     tasks: Mutex<HashMap<String, Task>>,
 }
 
 struct Task {
     window: String,
+    /// Canonical Vault, for release matching and path checks.
     vault: PathBuf,
+    /// The Vault as the window spells it; snapshot paths use this spelling.
+    shown_vault: PathBuf,
+    project: PathBuf,
     root: PathBuf,
-    target: PathBuf,
-    /// Target path relative to the project directory.
-    target_rel: PathBuf,
+    source: PathBuf,
+    /// Root file relative to the project.
+    root_rel: PathBuf,
     dir: PathBuf,
-    base_text: String,
     base_hash: String,
     work_hash: String,
     round: u32,
@@ -36,6 +51,8 @@ struct Task {
 
 struct Hunk {
     id: String,
+    path: String,
+    created: bool,
     old: Range<usize>,
     new: Range<usize>,
     before: String,
@@ -51,8 +68,6 @@ impl Default for ReviewService {
 
 impl ReviewService {
     pub fn new() -> Self {
-        // Tasks do not survive a restart, so their folders are leftovers.
-        let _ = std::fs::remove_dir_all(review_root());
         Self {
             tasks: Mutex::new(HashMap::new()),
         }
@@ -62,54 +77,60 @@ impl ReviewService {
         self.tasks.lock().unwrap_or_else(|error| error.into_inner())
     }
 
-    /// Copy the project that owns `tex` and open a review of that one file.
+    /// Copy the project that owns `tex` and open a review of its text files.
     pub fn start(&self, window: &str, vault: &str, tex: &str) -> Result<ReviewSnapshot, AppError> {
+        let shown_vault = PathBuf::from(vault.trim_end_matches(['/', '\\']));
         let vault = crate::features::open_request::validate_open_dir(Path::new(vault))?;
-        let target = inside(&vault, tex)?;
-        if !target.is_file()
-            || target
+        let source = inside(&vault, tex)?;
+        if !source.is_file()
+            || source
                 .extension()
                 .is_none_or(|extension| !extension.eq_ignore_ascii_case("tex"))
         {
             return Err(AppError::message("the review needs an existing .tex file"));
         }
-        let root = crate::features::compile::root::resolve_root(&target, Some(&vault)).root_path;
+        let root = crate::features::compile::root::resolve_root(&source, Some(&vault)).root_path;
         let root = inside(&vault, &root)?;
         let project = crate::features::writing::project_directory_for_main(&vault, &root)
             .or_else(|| root.parent())
             .map(Path::to_path_buf)
             .ok_or_else(|| AppError::message("the project folder is unknown"))?;
-        if project == vault || !project.starts_with(&vault) {
+        if project == vault || !project.starts_with(&vault) || !source.starts_with(&project) {
             return Err(AppError::message(
                 "the review needs a project folder inside the Vault",
             ));
         }
-        let target_rel = target
+        let root_rel = root
             .strip_prefix(&project)
-            .map_err(|_| AppError::message("the file is not part of its project"))?
+            .map_err(|_| AppError::message("the root file is not part of its project"))?
             .to_path_buf();
-        let base_text = std::fs::read_to_string(&target)
-            .map_err(|_| AppError::message("the review needs a UTF-8 TeX file"))?;
 
+        let reviews = vault.join(".agentero").join("review");
+        self.remove_stale(&reviews);
         let id = Uuid::new_v4().to_string();
-        let dir = review_root().join(&id);
+        let dir = reviews.join(&id);
         let copied = copy_project(&project, &dir.join("base"))
-            .and_then(|()| copy_project(&project, &dir.join("work")));
-        if let Err(error) = copied {
-            let _ = std::fs::remove_dir_all(&dir);
-            return Err(error);
-        }
-        let base_hash = hash(base_text.as_bytes());
+            .and_then(|()| copy_project(&project, &dir.join("work")))
+            .and_then(|()| text_files(&dir.join("base")));
+        let base = match copied {
+            Ok(base) => base,
+            Err(error) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                return Err(error);
+            }
+        };
+        let base_hash = fingerprint(&base);
         let task = Task {
             window: window.into(),
             vault,
+            shown_vault,
+            project,
             root,
-            target,
-            target_rel,
+            source,
+            root_rel,
             dir,
             work_hash: base_hash.clone(),
             base_hash,
-            base_text,
             round: 1,
             seq: 1,
             hunks: Vec::new(),
@@ -117,6 +138,20 @@ impl ReviewService {
         let snapshot = task.snapshot(&id);
         self.lock().insert(id, task);
         Ok(snapshot)
+    }
+
+    /// Folders left by tasks this process no longer holds (a restart or a crash).
+    fn remove_stale(&self, reviews: &Path) {
+        let live: HashSet<String> = self.lock().keys().cloned().collect();
+        let Ok(entries) = std::fs::read_dir(reviews) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !live.contains(&name) {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
     }
 
     /// Current state, re-reading the work copy the Agent may have edited.
@@ -158,8 +193,9 @@ impl ReviewService {
         Ok(snapshot)
     }
 
-    /// Write the accepted hunks of `round` into the Vault file, if it still
-    /// holds the text the hunks were computed against.
+    /// Write the accepted hunks of `round` into the Vault. Every touched file
+    /// must still hold its base text (a created file must not exist yet);
+    /// all files are checked before any is written.
     pub fn apply(
         &self,
         app: &AppHandle,
@@ -175,34 +211,45 @@ impl ReviewService {
             if task.round != round || task.base_hash != base_revision {
                 return Err(AppError::message("the review has a newer round"));
             }
-            if !task
-                .hunks
-                .iter()
-                .any(|hunk| hunk.decision == ReviewDecision::Accepted)
-            {
+            let mut accepted: BTreeMap<&str, Vec<&Hunk>> = BTreeMap::new();
+            for hunk in &task.hunks {
+                if hunk.decision == ReviewDecision::Accepted {
+                    accepted.entry(hunk.path.as_str()).or_default().push(hunk);
+                }
+            }
+            if accepted.is_empty() {
                 return Err(AppError::message("no hunk is accepted"));
             }
-            let current = std::fs::read(&task.target)?;
-            if hash(&current) != task.base_hash {
-                return Err(AppError::message(
-                    "the file changed outside the review; start a new review",
-                ));
+            let base = text_files(&task.dir.join("base"))?;
+            let mut writes = Vec::with_capacity(accepted.len());
+            for (path, hunks) in accepted {
+                let target = task.project.join(path);
+                let base_text = base.get(path).map(String::as_str).unwrap_or("");
+                if hunks[0].created {
+                    if target.exists() {
+                        return Err(AppError::message(format!(
+                            "{path} already exists in the Vault; start a new review"
+                        )));
+                    }
+                } else if std::fs::read(&target).ok().as_deref() != Some(base_text.as_bytes()) {
+                    return Err(AppError::message(format!(
+                        "{path} changed outside the review; start a new review"
+                    )));
+                }
+                writes.push((path.to_string(), target, compose(base_text, &hunks)));
             }
-            let text = task.compose();
-            crate::core::fs::atomic_write(&task.target, text.as_bytes())?;
-            // The base copy follows the Vault so later rounds and builds compare
-            // against what was applied.
-            crate::core::fs::atomic_write(
-                &task.dir.join("base").join(&task.target_rel),
-                text.as_bytes(),
-            )?;
-            task.base_hash = hash(text.as_bytes());
-            task.base_text = text;
-            // The applied hunks now match the work copy; what is left is a new round.
-            let work = std::fs::read_to_string(task.dir.join("work").join(&task.target_rel))?;
-            task.round += 1;
-            task.hunks = hunks(&task.base_text, &work, task.round);
-            task.seq += 1;
+            for (path, target, text) in &writes {
+                for file in [target, &task.dir.join("base").join(path)] {
+                    if let Some(parent) = file.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    crate::core::fs::atomic_write(file, text.as_bytes())?;
+                }
+            }
+            // The base copy now follows the Vault; what the work copy still
+            // differs in becomes the next round.
+            let work = text_files(&task.dir.join("work"))?;
+            task.rediff(work)?;
             task.snapshot(id)
         };
         publish(app, window, &snapshot);
@@ -226,7 +273,7 @@ impl ReviewService {
     }
 
     pub fn release_window(&self, vault: &Path, window: &str) {
-        // Same normalization as `start`; the release key keeps `\\?\` on Windows.
+        // Same normalization as `start`.
         let vault = crate::features::open_request::validate_open_dir(vault)
             .unwrap_or_else(|_| vault.to_path_buf());
         self.release(|task| task.vault == vault && task.window == window);
@@ -250,38 +297,30 @@ impl ReviewService {
 impl Task {
     /// Recompute hunks when the work copy changed; a change starts a new round.
     fn refresh(&mut self) -> Result<(), AppError> {
-        let work = std::fs::read(self.dir.join("work").join(&self.target_rel))
-            .map_err(|_| AppError::message("the reviewed file is missing from the work copy"))?;
-        let work_hash = hash(&work);
-        if work_hash == self.work_hash {
+        let work = text_files(&self.dir.join("work"))?;
+        if fingerprint(&work) == self.work_hash {
             return Ok(());
         }
-        let work = String::from_utf8(work)
-            .map_err(|_| AppError::message("the work copy is not UTF-8 text"))?;
+        self.rediff(work)
+    }
+
+    fn rediff(&mut self, work: TextFiles) -> Result<(), AppError> {
+        let base = text_files(&self.dir.join("base"))?;
         self.round += 1;
-        self.work_hash = work_hash;
-        self.hunks = hunks(&self.base_text, &work, self.round);
         self.seq += 1;
+        self.base_hash = fingerprint(&base);
+        self.work_hash = fingerprint(&work);
+        self.hunks = diff_projects(&base, &work, self.round);
         Ok(())
     }
 
-    fn compose(&self) -> String {
-        let lines: Vec<&str> = self.base_text.split_inclusive('\n').collect();
-        let mut accepted: Vec<&Hunk> = self
-            .hunks
-            .iter()
-            .filter(|hunk| hunk.decision == ReviewDecision::Accepted)
-            .collect();
-        accepted.sort_by_key(|hunk| hunk.old.start);
-        let mut out = String::with_capacity(self.base_text.len());
-        let mut cursor = 0;
-        for hunk in accepted {
-            out.push_str(&lines[cursor..hunk.old.start].concat());
-            out.push_str(&hunk.after);
-            cursor = hunk.old.end;
-        }
-        out.push_str(&lines[cursor..].concat());
-        out
+    /// A Vault path in the spelling the window used.
+    fn shown(&self, path: &Path) -> String {
+        path.strip_prefix(&self.vault)
+            .map(|rel| self.shown_vault.join(rel))
+            .unwrap_or_else(|_| path.to_path_buf())
+            .to_string_lossy()
+            .into_owned()
     }
 
     fn snapshot(&self, id: &str) -> ReviewSnapshot {
@@ -289,15 +328,20 @@ impl Task {
             task_id: id.into(),
             seq: self.seq,
             round: self.round,
-            root_path: self.root.to_string_lossy().into_owned(),
-            target_path: self.target.to_string_lossy().into_owned(),
-            work_dir: self.dir.join("work").to_string_lossy().into_owned(),
+            project_dir: self.shown(&self.project),
+            root_path: self.shown(&self.root),
+            source_path: self.shown(&self.source),
+            base_root: self.shown(&self.dir.join("base").join(&self.root_rel)),
+            work_root: self.shown(&self.dir.join("work").join(&self.root_rel)),
+            work_dir: self.shown(&self.dir.join("work")),
             base_revision: self.base_hash.clone(),
             hunks: self
                 .hunks
                 .iter()
                 .map(|hunk| ReviewHunk {
                     id: hunk.id.clone(),
+                    path: hunk.path.clone(),
+                    created: hunk.created,
                     before_start: hunk.old.start as u32 + 1,
                     before: hunk.before.clone(),
                     after_start: hunk.new.start as u32 + 1,
@@ -309,27 +353,99 @@ impl Task {
     }
 }
 
-/// Changed line ranges, without context lines.
-fn hunks(base: &str, work: &str, round: u32) -> Vec<Hunk> {
-    let diff = similar::TextDiff::from_lines(base, work);
-    let old = diff.old_slices();
-    let new = diff.new_slices();
-    diff.grouped_ops(0)
-        .into_iter()
-        .filter_map(|group| {
-            let (first, last) = (group.first()?, group.last()?);
+/// Base text with the given hunks of one file replaced by their work text.
+fn compose(base: &str, hunks: &[&Hunk]) -> String {
+    let lines: Vec<&str> = base.split_inclusive('\n').collect();
+    let mut sorted = hunks.to_vec();
+    sorted.sort_by_key(|hunk| hunk.old.start);
+    let mut out = String::with_capacity(base.len());
+    let mut cursor = 0;
+    for hunk in sorted {
+        out.push_str(&lines[cursor..hunk.old.start].concat());
+        out.push_str(&hunk.after);
+        cursor = hunk.old.end;
+    }
+    out.push_str(&lines[cursor..].concat());
+    out
+}
+
+/// Hunks of every text file the work copy changed or added. A file the work
+/// copy deleted is not reviewed in M1.
+fn diff_projects(base: &TextFiles, work: &TextFiles, round: u32) -> Vec<Hunk> {
+    let mut out = Vec::new();
+    for (path, after) in work {
+        let before = base.get(path);
+        if before == Some(after) {
+            continue;
+        }
+        let created = before.is_none();
+        let before = before.map(String::as_str).unwrap_or("");
+        let diff = similar::TextDiff::from_lines(before, after.as_str());
+        let old = diff.old_slices();
+        let new = diff.new_slices();
+        for group in diff.grouped_ops(0) {
+            let (Some(first), Some(last)) = (group.first(), group.last()) else {
+                continue;
+            };
             let old_range = first.old_range().start..last.old_range().end;
             let new_range = first.new_range().start..last.new_range().end;
-            Some(Hunk {
-                id: format!("{round}-{}-{}", old_range.start, old_range.end),
+            out.push(Hunk {
+                id: format!("{round}-{}", out.len() + 1),
+                path: path.clone(),
+                created,
                 before: old[old_range.clone()].concat(),
                 after: new[new_range.clone()].concat(),
                 old: old_range,
                 new: new_range,
                 decision: ReviewDecision::Pending,
-            })
-        })
-        .collect()
+            });
+        }
+    }
+    out
+}
+
+/// UTF-8 source files under `dir`, keyed by forward-slash relative path.
+fn text_files(dir: &Path) -> Result<TextFiles, AppError> {
+    let mut files = TextFiles::new();
+    let walker = walkdir::WalkDir::new(dir)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|entry| entry.file_name() != ".git");
+    for entry in walker {
+        let entry = entry.map_err(|error| AppError::message(error.to_string()))?;
+        if !entry.file_type().is_file()
+            || entry.metadata().map(|meta| meta.len()).unwrap_or(u64::MAX) > MAX_TEXT_BYTES
+        {
+            continue;
+        }
+        let is_text = entry.path().extension().is_some_and(|extension| {
+            TEXT_EXTENSIONS
+                .iter()
+                .any(|known| extension.eq_ignore_ascii_case(known))
+        });
+        if !is_text {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        let rel = entry
+            .path()
+            .strip_prefix(dir)
+            .map_err(|error| AppError::message(error.to_string()))?;
+        files.insert(rel.to_string_lossy().replace('\\', "/"), text);
+    }
+    Ok(files)
+}
+
+fn fingerprint(files: &TextFiles) -> String {
+    let mut hasher = Sha256::new();
+    for (path, text) in files {
+        hasher.update(path.as_bytes());
+        hasher.update([0]);
+        hasher.update(Sha256::digest(text.as_bytes()));
+    }
+    hex::encode(hasher.finalize())
 }
 
 fn owned<'a>(
@@ -379,14 +495,6 @@ fn copy_project(from: &Path, to: &Path) -> Result<(), AppError> {
         }
     }
     Ok(())
-}
-
-fn hash(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
-}
-
-fn review_root() -> PathBuf {
-    crate::core::paths::agentero_config_dir().join("writing-review")
 }
 
 fn publish(app: &AppHandle, window: &str, snapshot: &ReviewSnapshot) {

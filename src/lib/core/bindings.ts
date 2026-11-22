@@ -5515,33 +5515,43 @@ export type ResolvedLink_Serialize = {
 /**  The author's decision on one hunk. Decisions belong to one round. */
 export type ReviewDecision = "pending" | "accepted" | "rejected";
 
-/**  One changed line range of the reviewed TeX file, base copy versus work copy. */
+/**  One changed line range of a project text file, base copy versus work copy. */
 export type ReviewHunk = {
 	/**  Valid only inside its round. */
 	id: string,
+	/**  Project-relative path with forward slashes. */
+	path: string,
+	/**  The work copy added this file; applying creates it in the Vault. */
+	created: boolean,
 	/**  1-based line in the base text where the change starts. */
 	beforeStart: number,
 	before: string,
-	/**  1-based first line in the work copy. */
+	/**  1-based line in the work copy where the change starts. */
 	afterStart: number,
 	after: string,
 	decision: ReviewDecision,
 };
 
-/**  State of one review task as the window sees it. */
+/**  State of one review task as its window sees it. */
 export type ReviewSnapshot = {
 	taskId: string,
 	/**  Increases on every change; a reader keeps the highest it has seen. */
 	seq: number,
 	/**  Increases whenever the work copy's text changes; hunk ids reset with it. */
 	round: number,
+	/**  The project folder in the Vault. */
+	projectDir: string,
 	/**  The project's root file in the Vault. */
 	rootPath: string,
-	/**  The single TeX file this review can write back to. */
-	targetPath: string,
-	/**  The work copy the Agent edits (project directory). */
+	/**  The file the review was started from, in the Vault. */
+	sourcePath: string,
+	/**  Root file inside the unchanged base copy. */
+	baseRoot: string,
+	/**  Root file inside the work copy the Agent edits. */
+	workRoot: string,
+	/**  The work copy folder (the Agent's working directory). */
 	workDir: string,
-	/**  Hash of the target text the hunks were computed against. */
+	/**  Changes with the base text; apply refuses an older value. */
 	baseRevision: string,
 	hunks: ReviewHunk[],
 };
@@ -5586,6 +5596,12 @@ export type RunOnceRequest = RunOnceRequest_Serialize | RunOnceRequest_Deseriali
 
 export type RunOnceRequest_Deserialize = {
 	teamId?: string | null,
+	/**
+	 *  Writing review task this turn edits. The Host runs the turn in the
+	 *  task's work copy, without context or collaborators, and allows only
+	 *  actions inside that copy.
+	 */
+	reviewTaskId?: string | null,
 	agentId?: string | null,
 	/**
 	 *  ACP provider session id for multi-turn continue.
@@ -5654,6 +5670,12 @@ export type RunOnceRequest_Deserialize = {
 
 export type RunOnceRequest_Serialize = {
 	teamId?: string | null,
+	/**
+	 *  Writing review task this turn edits. The Host runs the turn in the
+	 *  task's work copy, without context or collaborators, and allows only
+	 *  actions inside that copy.
+	 */
+	reviewTaskId?: string | null,
 	agentId?: string | null,
 	/**
 	 *  ACP provider session id for multi-turn continue.
