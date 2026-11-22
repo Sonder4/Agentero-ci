@@ -181,12 +181,20 @@ export function usePdfSyncTex(options: {
 		const off = selectionGroup.subscribe((origin, start) => {
 			const request = ++forwardSelection.current;
 			if (origin !== "source" || !start || !latest.current.isActive) return;
+			logger.debug("SyncTeX selection lookup", {
+				line: start.line,
+				column: start.column,
+			});
 			void syncTexForward(pdfPath, start.path, start.line, start.column)
 				.then((matches) => {
 					if (request !== forwardSelection.current || !latest.current.isActive)
 						return;
 					const target = bestSyncTexLocation(matches);
 					if (target) navigateToLocation(target);
+					else
+						logger.debug("SyncTeX has no location for source selection", {
+							line: start.line,
+						});
 				})
 				.catch((error) => {
 					if (request === forwardSelection.current)

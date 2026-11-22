@@ -61,8 +61,10 @@ function selectionLines(
 function selectionMenuScreen(view: EditorView): SelectionDraftScreen | null {
 	const selection = view.state.selection.main;
 	if (selection.empty) return null;
-	const start = view.coordsAtPos(selection.from, -1);
-	const end = view.coordsAtPos(selection.to, 1);
+	const start =
+		view.coordsAtPos(selection.from, 1) ?? view.coordsAtPos(selection.from, -1);
+	const end =
+		view.coordsAtPos(selection.to, -1) ?? view.coordsAtPos(selection.to, 1);
 	const head = view.coordsAtPos(selection.head);
 	if (!start) return null;
 	const sameLine = end != null && Math.abs(end.top - start.top) < 1;
@@ -114,6 +116,7 @@ export function useTextEditorSelection({
 	// selectively so our empty-selection updates never drop a chip another
 	// surface (Plate editor) published.
 	const publishedRef = useRef(false);
+	const hasWritingSelection = useRef(false);
 
 	const hideMenu = useCallback(() => {
 		menuRef.current = null;
@@ -122,6 +125,9 @@ export function useTextEditorSelection({
 		if (publishedRef.current) {
 			publishedRef.current = false;
 			clearActiveSelection("markdown");
+		}
+		if (hasWritingSelection.current) {
+			hasWritingSelection.current = false;
 			selectionGroup?.announce("clear");
 		}
 	}, [selectionGroup]);
@@ -136,10 +142,21 @@ export function useTextEditorSelection({
 			hideMenu();
 			return;
 		}
+		const path = pathRef.current;
+		const { lineFrom, lineTo } = selectionLines(view.state.doc, selection);
+		if (selectionGroup) {
+			const start = view.state.doc.line(lineFrom);
+			hasWritingSelection.current = true;
+			selectionGroup.announce(
+				"source",
+				isTexPath(path)
+					? { path, line: lineFrom, column: selection.from - start.from + 1 }
+					: undefined,
+			);
+		}
 		// Off-viewport selections cannot be anchored — keep the previous one.
 		const screen = selectionMenuScreen(view);
 		if (!screen) return;
-		const { lineFrom, lineTo } = selectionLines(view.state.doc, selection);
 		armedEditorRange = {
 			path: pathRef.current,
 			from: selection.from,
@@ -160,14 +177,6 @@ export function useTextEditorSelection({
 		);
 		ownedId.current = selectionChatStore.getState().draft?.selection.id ?? null;
 		publishedRef.current = true;
-		const path = pathRef.current;
-		const start = view.state.doc.line(lineFrom);
-		selectionGroup?.announce(
-			"source",
-			isTexPath(path)
-				? { path, line: lineFrom, column: selection.from - start.from + 1 }
-				: undefined,
-		);
 		publishSelection({
 			text,
 			sourcePath: pathRef.current,
@@ -208,16 +217,26 @@ export function useTextEditorSelection({
 	// Drag arm point + collapse dismissal: mousedown/mouseup pairs anywhere
 	// (capture), arming only when the release lands inside this editor.
 	useEffect(() => {
-		const onDown = () => {
-			mouseDownRef.current = true;
+		let frame = 0;
+		const onDown = (event: PointerEvent) => {
+			cancelAnimationFrame(frame);
+			mouseDownRef.current =
+				event.button === 0 &&
+				event.target instanceof Node &&
+				Boolean(viewRef.current?.contentDOM.contains(event.target));
 		};
-		const onUp = (event: MouseEvent) => {
+		const onUp = () => {
+			const wasSelecting = mouseDownRef.current;
 			mouseDownRef.current = false;
-			const view = viewRef.current;
-			if (!view || !activeRef.current) return;
-			if (!(event.target instanceof Node) || !view.dom.contains(event.target))
-				return;
-			armRef.current(view);
+			if (!wasSelecting) return;
+			// CodeMirror may commit the last selection update after pointerup.
+			frame = requestAnimationFrame(() => {
+				const view = viewRef.current;
+				if (view && activeRef.current) armRef.current(view);
+			});
+		};
+		const onCancel = () => {
+			mouseDownRef.current = false;
 		};
 		const onContextMenu = (event: MouseEvent) => {
 			const view = viewRef.current;
@@ -245,12 +264,15 @@ export function useTextEditorSelection({
 				},
 			});
 		};
-		document.addEventListener("mousedown", onDown, true);
-		document.addEventListener("mouseup", onUp, true);
+		document.addEventListener("pointerdown", onDown, true);
+		document.addEventListener("pointerup", onUp, true);
+		document.addEventListener("pointercancel", onCancel, true);
 		document.addEventListener("contextmenu", onContextMenu);
 		return () => {
-			document.removeEventListener("mousedown", onDown, true);
-			document.removeEventListener("mouseup", onUp, true);
+			cancelAnimationFrame(frame);
+			document.removeEventListener("pointerdown", onDown, true);
+			document.removeEventListener("pointerup", onUp, true);
+			document.removeEventListener("pointercancel", onCancel, true);
 			document.removeEventListener("contextmenu", onContextMenu);
 		};
 	}, [viewRef]);

@@ -3,20 +3,21 @@ import { createWritingSelectionGroup } from "@/components/writing/writing-select
 
 describe("writing selection group", () => {
 	it("notifies every pane and stops after unsubscribe", () => {
-		const group = createWritingSelectionGroup();
+		const group = createWritingSelectionGroup(vi.fn());
 		const first = vi.fn();
 		const second = vi.fn();
 		const offFirst = group.subscribe(first);
 		const offSecond = group.subscribe(second);
 
-		group.announce("source");
-		expect(first).toHaveBeenLastCalledWith("source");
-		expect(second).toHaveBeenLastCalledWith("source");
+		const start = { path: "thesis/body.tex", line: 3, column: 9 };
+		group.announce("source", start);
+		expect(first).toHaveBeenLastCalledWith("source", start);
+		expect(second).toHaveBeenLastCalledWith("source", start);
 
 		offFirst();
 		group.announce("pdf");
 		expect(first).toHaveBeenCalledTimes(1);
-		expect(second).toHaveBeenLastCalledWith("pdf");
+		expect(second).toHaveBeenLastCalledWith("pdf", undefined);
 
 		offSecond();
 		group.announce("source");

@@ -580,6 +580,7 @@ const DocumentContent = memo(function DocumentContent({
 						// the new file must not inherit the old file's undo history.
 						key={`text-${tab.id}-${tab.textEpoch}`}
 						panelId={tab.id}
+						texLiveOwner={tab.writingRoot ? "writing" : "reading"}
 						hideLintFooter={isWritingSource(tab, vaultPath)}
 						seed={tab.textSeed}
 						path={tab.path}
