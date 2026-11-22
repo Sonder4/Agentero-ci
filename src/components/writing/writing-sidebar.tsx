@@ -234,10 +234,13 @@ export function WritingProjectNav({
 	project,
 	filesOpen,
 	onToggleFiles,
+	files,
 }: {
 	project: ExplicitWritingProject;
 	filesOpen: boolean;
 	onToggleFiles: () => void;
+	/** The manuscript's file tree, shown right under its row when open. */
+	files: ReactNode;
 }) {
 	const { t } = useTranslation("sidebar");
 	const historyActive = useWritingStore((s) => s.historyActive);
@@ -245,7 +248,7 @@ export function WritingProjectNav({
 	const reviewCount = review?.hunks.length ?? 0;
 	const Disclosure = filesOpen ? ChevronDown : ChevronRight;
 	return (
-		<nav className="flex shrink-0 flex-col gap-px px-1.5 pb-1">
+		<nav className="flex min-h-0 shrink-0 flex-col gap-px px-1.5 pb-1">
 			<div className={cn(ROW, "pr-1 pl-0")}>
 				<button
 					type="button"
@@ -271,6 +274,7 @@ export function WritingProjectNav({
 					</span>
 				</button>
 			</div>
+			{filesOpen ? files : null}
 			<button
 				type="button"
 				data-ui-action="writing.sidebar.history"
@@ -398,12 +402,17 @@ function TaskListRow({ row, active }: { row: TaskRow; active: boolean }) {
 				{task.pinnedAt ? (
 					<Pin className="size-3 shrink-0 opacity-70" aria-hidden />
 				) : null}
-				<span className="truncate">{row.title}</span>
+				<span className="min-w-0 flex-1 truncate text-left">{row.title}</span>
 				{session.status === "running" ? (
 					<Loader2
 						className="size-3 shrink-0 animate-spin"
 						aria-label={t("writing.tasks.running")}
 					/>
+				) : null}
+				{session.agentName ? (
+					<span className="max-w-[40%] shrink-0 truncate text-xs opacity-60">
+						{session.agentName}
+					</span>
 				) : null}
 			</button>
 			<DropdownMenu>
@@ -654,12 +663,18 @@ export function WritingRail({
 							setFilesOpen(!filesOpen);
 							writeJsonStorage(FILES_OPEN_KEY, !filesOpen);
 						}}
+						files={
+							<div
+								className="flex shrink-0 flex-col pl-3"
+								// Fit the top-level files; deeper folders scroll inside.
+								style={{
+									height: `${Math.min(Math.max(projectNode?.children?.length ?? 1, 1), 8) * 1.75 + 0.25}rem`,
+								}}
+							>
+								{renderFiles(projectNode?.children ?? [])}
+							</div>
+						}
 					/>
-					{filesOpen ? (
-						<div className="flex h-[32%] min-h-24 shrink-0 flex-col pl-3">
-							{renderFiles(projectNode?.children ?? [])}
-						</div>
-					) : null}
 					<WritingTaskList project={current} />
 				</>
 			) : (

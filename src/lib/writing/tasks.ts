@@ -139,16 +139,26 @@ export function watchWritingTaskSessions(): void {
 		let changed = false;
 		const started =
 			previous.activeTabId === "draft" && state.activeTabId !== "draft";
-		const session = started
-			? state.sessions.find((row) => row.id === state.activeTabId)
-			: undefined;
 		const projectId =
 			pendingProjectId ??
 			(getWorkspaceMode() === "writing" ? currentProjectId : null);
-		if (session && projectId && !taskForSession(next, session)) {
+		// The send pipeline activates the new runtime id before it inserts the
+		// history row, so tag the id itself; the provider id joins below once
+		// the row carries it.
+		const startedId = state.activeTabId;
+		if (
+			started &&
+			projectId &&
+			!next.some((task) => task.keys.includes(startedId))
+		) {
+			const row = state.sessions.find((item) => item.id === startedId);
 			next = [
 				...next,
-				{ projectId, keys: sessionKeys(session), createdAt: Date.now() },
+				{
+					projectId,
+					keys: row ? sessionKeys(row) : [startedId],
+					createdAt: Date.now(),
+				},
 			];
 			changed = true;
 		}
