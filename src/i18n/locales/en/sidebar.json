@@ -724,7 +724,10 @@
 			"untitled": "Untitled task",
 			"running": "Running",
 			"empty": "No tasks yet. New task starts an Agent conversation for this paper.",
-			"addFromHistory": "Add from conversation history"
+			"addFromHistory": "Add from conversation history",
+			"delete": "Delete",
+			"deleteConfirmTitle": "Delete this task?",
+			"deleteConfirmBody": "“{{title}}” and its Agent conversation will be deleted."
 		}
 	}
 }

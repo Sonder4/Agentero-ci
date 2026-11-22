@@ -21,6 +21,7 @@ import {
 	Plus,
 	ScrollText,
 	Search,
+	Trash2,
 } from "lucide-react";
 import {
 	type ReactNode,
@@ -31,12 +32,23 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import { renameHistorySessionTitle } from "@/components/agent/hooks/use-agent-history";
+import {
+	deleteHistorySession,
+	renameHistorySessionTitle,
+} from "@/components/agent/hooks/use-agent-history";
 import {
 	FILE_TREE_ROW_SELECTED_STATE,
 	FILE_TREE_ROW_STATE,
 } from "@/components/sidebar/tree-row-styles";
 import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/ui/dialog";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -53,13 +65,18 @@ import {
 	useWorkspaceStore,
 	useWritingStore,
 } from "@/hooks/use-app-stores";
+import i18n from "@/i18n";
 import {
 	type AgentSessionRecord,
 	agentSessionStore,
 } from "@/lib/agent/agent-session-store";
-import { requestAgentPanel } from "@/lib/agent/panel-requests";
+import {
+	agentPanelRequestStore,
+	requestAgentPanel,
+} from "@/lib/agent/panel-requests";
 import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
+import { notifyError } from "@/lib/core/notify";
 import { normalizePath } from "@/lib/core/path";
 import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { cn } from "@/lib/core/utils";
@@ -82,6 +99,7 @@ import {
 	archiveProjectTasks,
 	bindWritingTasks,
 	markNextWritingTask,
+	removeWritingTask,
 	renameWritingTask,
 	setCurrentWritingProject,
 	setWritingTaskArchived,
@@ -389,13 +407,37 @@ function useUntaggedSessions(): AgentSessionRecord[] {
 	);
 }
 
+/**
+ * Delete the task and its conversation. The rail panel deletes it like the
+ * history list does (it also resets an open composer); without a mounted
+ * panel the history helper does it directly.
+ */
+function deleteTask(task: WritingTask, session: AgentSessionRecord): void {
+	removeWritingTask(task);
+	if (agentPanelRequestStore.getState().listening) {
+		requestAgentPanel({ kind: "delete", sessionId: session.id });
+		return;
+	}
+	void deleteHistorySession(session, writingTaskStore.getState().vault).then(
+		(result) => {
+			if (result.agentError)
+				notifyError(i18n.t("agent:history.deleteAgentFailed"), {
+					description: result.agentError,
+				});
+		},
+		(error: unknown) =>
+			notifyError(errorText(error) || i18n.t("agent:history.deleteFailed")),
+	);
+}
+
 function showAgentRail(): void {
 	if (!uiStore.getState().featurePoppedOut.agent) openRightTabInRail("agent");
 }
 
 function TaskListRow({ row, active }: { row: TaskRow; active: boolean }) {
-	const { t } = useTranslation("sidebar");
+	const { t } = useTranslation(["sidebar", "common"]);
 	const [editing, setEditing] = useState(false);
+	const [confirmDelete, setConfirmDelete] = useState(false);
 	const { task, session } = row;
 	const commit = (value: string) => {
 		setEditing(false);
@@ -451,16 +493,15 @@ function TaskListRow({ row, active }: { row: TaskRow; active: boolean }) {
 			</button>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
-					<Button
+					{/* Bare icon on the row's own material, like tree row actions. */}
+					<button
 						type="button"
-						size="icon-xs"
-						variant="ghost"
 						data-ui-action="writing.task.more"
 						aria-label={t("writing.tasks.more", { title: row.title })}
-						className="size-5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
+						className="flex size-5 shrink-0 items-center justify-center rounded text-current opacity-0 outline-none transition-opacity group-hover:opacity-70 hover:opacity-100! focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-brand/80 aria-expanded:opacity-100"
 					>
 						<Ellipsis className="size-3.5" aria-hidden />
-					</Button>
+					</button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="min-w-36">
 					{task.archived ? (
@@ -494,8 +535,47 @@ function TaskListRow({ row, active }: { row: TaskRow; active: boolean }) {
 							</DropdownMenuItem>
 						</>
 					)}
+					<DropdownMenuSeparator />
+					<DropdownMenuItem
+						variant="destructive"
+						data-ui-action="writing.task.delete"
+						onSelect={() => setConfirmDelete(true)}
+					>
+						<Trash2 className="size-3.5" aria-hidden />
+						{t("writing.tasks.delete")}
+					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
+			<Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+				<DialogContent className="max-w-sm">
+					<DialogHeader>
+						<DialogTitle>{t("writing.tasks.deleteConfirmTitle")}</DialogTitle>
+						<DialogDescription>
+							{t("writing.tasks.deleteConfirmBody", { title: row.title })}
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="ghost"
+							onClick={() => setConfirmDelete(false)}
+						>
+							{t("common:cancel")}
+						</Button>
+						<Button
+							type="button"
+							variant="destructive"
+							data-ui-action="writing.task.delete.confirm"
+							onClick={() => {
+								setConfirmDelete(false);
+								deleteTask(task, session);
+							}}
+						>
+							{t("writing.tasks.delete")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</div>
 	);
 }

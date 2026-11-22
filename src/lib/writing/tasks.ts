@@ -126,6 +126,10 @@ export function setWritingTaskArchived(
 	patchTask(task, { archived: archived || undefined, pinnedAt: undefined });
 }
 
+export function removeWritingTask(target: WritingTask): void {
+	save(writingTaskStore.getState().tasks.filter((task) => task !== target));
+}
+
 export function archiveProjectTasks(projectId: string): void {
 	save(
 		writingTaskStore

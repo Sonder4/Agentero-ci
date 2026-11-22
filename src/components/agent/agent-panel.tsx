@@ -37,8 +37,11 @@ import {
 import {
 	type AgentPanelRequest,
 	agentPanelRequestStore,
+	setAgentPanelListening,
 	takeAgentPanelRequest,
 } from "@/lib/agent/panel-requests";
+import { errorText } from "@/lib/core/error";
+import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 
 const COMPOSER_DEFAULT_HEIGHT_PX = 208;
@@ -366,6 +369,20 @@ export const AgentPanel = memo(function AgentPanel({
 					session.providerSessionId === request.sessionId,
 			);
 		if (!item) return;
+		if (request.kind === "delete") {
+			// Same outcome reporting as the history list's delete.
+			void removeHistorySession(item).then(
+				(result) => {
+					if (result.agentError)
+						notifyError(t("history.deleteAgentFailed"), {
+							description: result.agentError,
+						});
+				},
+				(error: unknown) =>
+					notifyError(errorText(error) || t("history.deleteFailed")),
+			);
+			return;
+		}
 		team.selectLeadSession([item.providerSessionId, item.id]);
 		openHistorySession(item);
 	};
@@ -375,8 +392,13 @@ export const AgentPanel = memo(function AgentPanel({
 			const request = takeAgentPanelRequest();
 			if (request) panelRequestRef.current(request);
 		};
+		setAgentPanelListening(true);
 		run();
-		return agentPanelRequestStore.subscribe(run);
+		const unsubscribe = agentPanelRequestStore.subscribe(run);
+		return () => {
+			unsubscribe();
+			setAgentPanelListening(false);
+		};
 	}, [sessionStoreApi]);
 
 	// Questionnaire and free-text composer are mutually exclusive.
