@@ -101,11 +101,25 @@ export function registerLifecycleHandlers(): () => void {
 			}
 		}),
 		lifecycle.on("vault:opened", async ({ vaultId }) => {
+			logger.info("boot stage=vault-scope", {
+				ms: Math.round(performance.now()),
+				epoch_ms: Date.now(),
+			});
 			const opened = Promise.all([
 				refreshTree(vaultId),
 				refreshLibrary(),
 				loadCustomProperties(vaultId),
 			]);
+			void opened.then(
+				() => {
+					if (getVaultPath() !== vaultId) return;
+					logger.info("boot stage=vault-load-settled", {
+						ms: Math.round(performance.now()),
+						epoch_ms: Date.now(),
+					});
+				},
+				() => undefined,
+			);
 			perfFollow(opened);
 			if (!perfActive()) seedVaultSkills(vaultId);
 			if (isTauri() && !isRemoteVaultHandle(vaultId)) {

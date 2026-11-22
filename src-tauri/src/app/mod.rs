@@ -37,6 +37,7 @@ use crate::integration::mcp::McpController;
 use crate::integration::remote::RemoteRegistry;
 // Used on every platform: the exit handler shuts down the agent warm pool.
 use std::sync::Arc;
+use std::time::Instant;
 #[cfg(not(target_os = "ios"))]
 use tauri::Emitter;
 use tauri::Manager;
@@ -125,6 +126,11 @@ fn migrate_legacy_agent_proxy(settings_store: &AppSettingsStore, agents: &AgentR
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let run_start = Instant::now();
+    let run_epoch_ms = std::time::UNIX_EPOCH
+        .elapsed()
+        .unwrap_or_default()
+        .as_millis();
     // Both ring and aws-lc-rs backends exist in the dependency tree; rustls
     // panics at connect time unless a process-wide default is installed.
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -305,15 +311,23 @@ pub fn run() {
 
     #[cfg(not(target_os = "ios"))]
     {
-        builder = builder.on_page_load(|webview, payload| {
+        builder = builder.on_page_load(move |webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                 // The HTML boot shell is ready now; reveal it while React hydrates.
                 // On Linux/GTK, calling show() on an already-visible window can
                 // corrupt the native titlebar hit-test (buttons become dead until
                 // a resize/double-click). Only show if currently hidden.
                 let win = webview.window();
-                if !win.is_visible().unwrap_or(false) {
-                    let _ = win.show();
+                let was_visible = win.is_visible().unwrap_or(false);
+                let visible = was_visible || win.show().is_ok();
+                if webview.label() == "main" {
+                    log::info!(
+                        target: "agentero::op",
+                        "boot stage=main-page-finished since_run_ms={} visible={} already_visible={}",
+                        run_start.elapsed().as_millis(),
+                        visible,
+                        was_visible
+                    );
                 }
             }
         });
@@ -326,7 +340,11 @@ pub fn run() {
             .manage(crate::integration::plugins::online::OnlinePlugins::default());
     }
 
-    builder = builder.setup(|app| {
+    builder = builder.setup(move |app| {
+        let setup = crate::core::log_util::OpTimer::start_with(
+            "app_setup",
+            format!("since_run_ms={}", run_start.elapsed().as_millis()),
+        );
         // Bundled ACP adapter tier (offline fallback): record the packaged
         // adapters root before any catalog scan / spawn path can consult it.
         crate::features::agent::registry::bundled::init(app.handle());
@@ -519,8 +537,9 @@ pub fn run() {
         }
         log::info!(
             target: "agentero::op",
-            "op start app_ready debug={}",
-            cfg!(debug_assertions)
+            "op start app_ready debug={} since_run_ms={}",
+            cfg!(debug_assertions),
+            run_start.elapsed().as_millis()
         );
 
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -594,6 +613,7 @@ pub fn run() {
         app.state::<crate::integration::sync::SyncService>()
             .start_all(app.handle());
 
+        setup.finish_ok();
         Ok(())
     });
 
@@ -715,8 +735,20 @@ pub fn run() {
         }
     }
 
+    let build_start = run_start.elapsed();
     builder
         .build(context)
+        .inspect(|_| {
+            let built_at = run_start.elapsed();
+            log::info!(
+                target: "agentero::op",
+                "boot stage=app-built duration_ms={} since_run_ms={} run_epoch_ms={} pid={}",
+                (built_at - build_start).as_millis(),
+                built_at.as_millis(),
+                run_epoch_ms,
+                std::process::id()
+            );
+        })
         .expect("error while building tauri application")
         .run(|app, event| {
             let _ = &app;

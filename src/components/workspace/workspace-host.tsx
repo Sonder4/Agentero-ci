@@ -27,6 +27,7 @@ import {
 	useVaultStore,
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
+import { logger } from "@/lib/core/logger";
 import { isLibraryVirtualPath } from "@/lib/paper/api";
 import {
 	openLibraryPaper,
@@ -149,6 +150,13 @@ export function WorkspaceHost({
 	const showEditorToolbar = useSettings((s) => s.showEditorToolbar);
 	const plazaEnabled = useSettings((s) => s.plazaEnabled);
 	const [visiblePanelIds, setVisiblePanelIds] = useState<string[]>([]);
+
+	useEffect(() => {
+		logger.info("boot stage=workspace-commit", {
+			ms: Math.round(performance.now()),
+			epoch_ms: Date.now(),
+		});
+	}, []);
 
 	const activeTab = useMemo(
 		() => tabs.find((tab) => tab.id === activeTabId) ?? null,

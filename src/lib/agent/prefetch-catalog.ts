@@ -7,31 +7,29 @@
 import { probeCatalogAgent, scanCatalog } from "@/lib/agent/api";
 import { isTauri } from "@/lib/core/tauri";
 
-let started = false;
+let discovery: Promise<void> | undefined;
 
 /**
  * Scan PATH/catalog once, then ACP-initialize agents that are installed but not
- * yet ready. Skips already-ready rows; idempotent across Strict Mode remounts.
+ * yet ready. Resolves after discovery so callers can read any newly registered
+ * agents while the ACP probes continue in the background.
  */
-export function prefetchAgentCatalog(): void {
-	if (!isTauri() || started) return;
-	started = true;
-	void (async () => {
-		try {
-			const scan = await scanCatalog();
+export function prefetchAgentCatalog(): Promise<void> {
+	if (!isTauri()) return Promise.resolve();
+	discovery ??= scanCatalog()
+		.then((scan) => {
 			const candidates = scan.entries.filter(
 				(e) =>
 					e.acpCommandAvailable &&
 					(e.acpStatus === "not-probed" || e.acpStatus === "failed"),
 			);
 			if (candidates.length === 0) return;
-			await Promise.allSettled(
-				candidates.map((entry) =>
-					probeCatalogAgent(entry.templateId).catch(() => null),
-				),
+			void Promise.allSettled(
+				candidates.map((entry) => probeCatalogAgent(entry.templateId)),
 			);
-		} catch {
+		})
+		.catch(() => {
 			// Background warm-up; Settings / Doctor / panel scan remain authoritative.
-		}
-	})();
+		});
+	return discovery;
 }

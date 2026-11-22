@@ -15,6 +15,7 @@ import { useVaultOpenRequest } from "@/hooks/use-vault-open-request";
 import { applyLocale } from "@/i18n";
 import { startActivityTracking } from "@/lib/activity";
 import { commands } from "@/lib/core/bindings";
+import { logger } from "@/lib/core/logger";
 import { perfActive } from "@/lib/core/perf";
 import { startTaskRuntime } from "@/lib/core/tasks";
 import { isTauri } from "@/lib/core/tauri";
@@ -38,7 +39,7 @@ import { registerLayoutTaskExecutor } from "@/lib/pdf/layout/enqueue-paper-layou
 import { registerLayoutTranslateTaskExecutor } from "@/lib/pdf/layout/headless-translate";
 import { applyDocumentChrome } from "@/lib/settings";
 import { validateRestoredVault } from "@/lib/vault/actions";
-import { setTree, setTreeLoading } from "@/lib/vault/store";
+import { getVaultPath, setTree, setTreeLoading } from "@/lib/vault/store";
 
 export function useAppBootstrap(): void {
 	useInstitutionProxyHealth();
@@ -54,6 +55,20 @@ export function useAppBootstrap(): void {
 	const interfaceFontFamily = useSettings((s) => s.interfaceFontFamily);
 	const monoFontFamily = useSettings((s) => s.monoFontFamily);
 	const vaultPath = useVaultStore((s) => s.vaultPath);
+
+	useEffect(() => {
+		// Let the committed React shell reach a frame before marking it.
+		let frame = window.requestAnimationFrame(() => {
+			frame = window.requestAnimationFrame(() => {
+				logger.info("boot stage=main-frame", {
+					ms: Math.round(performance.now()),
+					epoch_ms: Date.now(),
+					has_vault: Boolean(getVaultPath()),
+				});
+			});
+		});
+		return () => window.cancelAnimationFrame(frame);
+	}, []);
 
 	useEffect(() => {
 		setTheme(theme);

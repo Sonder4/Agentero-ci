@@ -70,7 +70,7 @@ const bootElapsed = () => Math.round(performance.now());
 let bootMark = 0;
 function bootStage(name: string) {
 	const now = bootElapsed();
-	logger.info(`boot stage=${name} ms=${now}`);
+	logger.info(`boot stage=${name} ms=${now} epoch_ms=${Date.now()}`);
 	perfEmit(`boot.${name}`, (now - bootMark) * 1000);
 	bootMark = now;
 }
@@ -162,6 +162,7 @@ async function boot() {
 	const { SelectionChatPopover } = await import(
 		"@/components/selection/selection-chat-popover"
 	);
+	bootStage("selection-popover-module");
 
 	if (isFeatureWindow) {
 		const { FeatureWindowRoot } = await import(

@@ -8,7 +8,8 @@
 
 - 与用户 Toast / `ApiResult` **分层**：日志不替代错误 UX。
 - 关键操作记录 op start/end。
-- 前端启动：`main.tsx` 在 `op start/end frontend_boot` 之间输出 `boot stage=<阶段> ms=<累计>`（entry / settings / theme / i18n / 模块加载）。计时基准是 `performance.now()`，即从页面导航开始，因此包含 HTML 与入口模块本身的加载；多窗口时用末尾的 `window=main|settings` 区分。dev 环境的 Webview console 日志桥接异步附加，不阻塞启动链。
+- 原生启动：`app-built` 记录 PID 和 Rust 启动入口的 `run_epoch_ms`，`since_run_ms` 从该入口计时。用 `app_setup`、`app_ready` 和 `main-page-finished` 看构建、窗口初始化后的应用配置，以及首页加载时的窗口可见状态。Windows 主窗口配置为创建时可见。
+- 前端启动：`op start/end frontend_boot` 之间的 `boot stage` 记录入口、设置、主题、语言和模块加载。后续的 `workspace-commit`、`main-frame`、`vault-scope`、`vault-load-settled` 分别标记工作区挂载、桌面外壳的两帧回调、Vault 作用域开始和首轮读取结束。前端 `ms` 从页面导航起算，`epoch_ms` 是事件触发时取的时间，可与原生启动时间对照。日志行前缀是 Host 收到日志的时间。多窗口时用 `frontend_boot` 末尾的 `window` 字段区分。dev 环境的 Webview console 日志桥接异步附加。
 - 全局异常：`main.tsx` 监听 `window` 的 `error` 与 `unhandledrejection` 事件，将未捕获的前端运行时报错与未处理 Promise 拒绝路由至 Host logger，便于排查界面未预期崩溃或白屏/黑屏问题。
 - 日志目录由插件约定（Windows 为 `%LOCALAPPDATA%\<identifier>\logs\agentero.log`；macOS 为 `~/Library/Logs/<identifier>/`）。Release 版本默认最高输出 `Info`，不输出 `Debug`/`Trace`。
 - 文件轮转策略：单文件 2 MB，最多保留 5 个近期文件（当前 + 4 个归档），避免日志无限累积。

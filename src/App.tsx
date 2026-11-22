@@ -36,7 +36,6 @@ import {
 import { resolveActivePdfHandle } from "@/components/viewer";
 import { WorkspaceHost } from "@/components/workspace/workspace-host";
 import { WritingDialogs } from "@/components/writing/writing-dialogs";
-import { useAgentCatalogPrefetch } from "@/hooks/use-agent-catalog-prefetch";
 import { useAppBootstrap } from "@/hooks/use-app-bootstrap";
 import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
 import {
@@ -74,6 +73,7 @@ import {
 	listenOpenAgentWithPrompt,
 	setPendingAgentComposerPrompt,
 } from "@/lib/agent/composer-seed";
+import { prefetchAgentCatalog } from "@/lib/agent/prefetch-catalog";
 import {
 	runSelectionAddToChat,
 	runSelectionQuickChat,
@@ -306,8 +306,6 @@ export default function App() {
 	useConnectorSync();
 	useMcpSync();
 	useLayoutModelPrefetch();
-	// Soft-probe catalog ACP agents at open (sidebar panel is lazy-mounted).
-	useAgentCatalogPrefetch();
 	// Cancel WebView navigation and route unclaimed external PDF drops globally.
 	useExternalFileDrop();
 	// First-vault highlight tour (driver.js) + Settings replay listener.
@@ -345,13 +343,16 @@ export default function App() {
 	);
 	const isResizingRightRef = useRef(false);
 
-	// Seed the chrome agent icon with the registry default before the Agent panel
-	// is ever opened. If the panel mounts first, it wins via agentChromeStore.
+	// Discover installed agents before reading the default for the chrome icon.
+	// The Agent panel owns the icon once it has published its selection.
 	useEffect(() => {
 		if (!isTauri()) return;
-		if (getAgentChromeState().agentId) return;
-		void listAgents().then((res) => {
-			if (!res.defaultId) return;
+		let cancelled = false;
+		void (async () => {
+			await prefetchAgentCatalog();
+			if (cancelled || getAgentChromeState().agentId) return;
+			const res = await listAgents();
+			if (cancelled || getAgentChromeState().agentId || !res.defaultId) return;
 			const agent = res.agents.find((a) => a.id === res.defaultId);
 			if (agent) {
 				agentChromeStore.setState({
@@ -360,7 +361,10 @@ export default function App() {
 					template: agent.template,
 				});
 			}
-		});
+		})();
+		return () => {
+			cancelled = true;
+		};
 	}, []);
 
 	// The Settings window is a separate WebView. Mirror unsaved Markdown paths
