@@ -5,8 +5,14 @@
  * collapsible pane on the left; it stays mounted while collapsed so its
  * autosave and flush keep working. Neither side can join a notes group alone.
  */
-import { Code2, FileText, GitCompareArrows } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import {
+	Code2,
+	FileText,
+	GitCompareArrows,
+	Maximize2,
+	Minimize2,
+} from "lucide-react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { usePanelRef } from "react-resizable-panels";
 import { useStore } from "zustand";
@@ -19,10 +25,13 @@ import {
 	createWritingSelectionGroup,
 	WritingSelectionGroupContext,
 } from "@/components/writing/writing-selection-group";
+import { useUiStore } from "@/hooks/use-app-stores";
+import { useAutoHideChrome } from "@/hooks/use-auto-hide-chrome";
 import { useTexRoot } from "@/hooks/use-tex-root";
 import { normalizePath } from "@/lib/core/path";
 import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { cn } from "@/lib/core/utils";
+import { layout } from "@/lib/shell/ui-store";
 import { reviewStore, setProjectView } from "@/lib/writing/review";
 import { WritingReviewChanges } from "./writing-change-review";
 import { ProjectPdf } from "./writing-desk";
@@ -66,6 +75,16 @@ export function TexProjectView({
 		reviewCount === null ? "pdf" : state.view,
 	);
 
+	// Fullscreen reading: the toolbar floats over the page and only shows
+	// while the pointer moves; menus and popovers keep it open.
+	const immersive = useUiStore((state) => state.immersiveReading) && active;
+	const rootRef = useRef<HTMLDivElement>(null);
+	const chromeShown = useAutoHideChrome(
+		immersive,
+		rootRef,
+		"[data-writing-chrome]",
+	);
+
 	const rememberSource = (open: boolean) => {
 		setSourceOpen(open);
 		writeJsonStorage(SOURCE_OPEN_KEY, open);
@@ -81,8 +100,20 @@ export function TexProjectView({
 
 	return (
 		<WritingSelectionGroupContext.Provider value={selectionGroup}>
-			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-				<div className="flex h-9 shrink-0 items-stretch border-b border-border bg-muted/70">
+			<div
+				ref={rootRef}
+				className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+			>
+				<div
+					data-writing-chrome
+					aria-hidden={immersive && !chromeShown ? true : undefined}
+					className={cn(
+						"flex h-9 shrink-0 items-stretch border-b border-border bg-muted/70",
+						immersive &&
+							"absolute inset-x-0 top-0 z-40 bg-background/90 shadow-sm backdrop-blur transition-opacity duration-200",
+						immersive && !chromeShown && "pointer-events-none opacity-0",
+					)}
+				>
 					<div className="flex shrink-0 items-center gap-1 pl-1.5">
 						<button
 							type="button"
@@ -138,6 +169,27 @@ export function TexProjectView({
 							manageSync={active}
 						/>
 					)}
+					<div className="flex shrink-0 items-center pr-1.5">
+						<button
+							type="button"
+							aria-pressed={immersive}
+							aria-label={t(
+								immersive ? "writing.fullscreenExit" : "writing.fullscreen",
+							)}
+							title={t(
+								immersive ? "writing.fullscreenExit" : "writing.fullscreen",
+							)}
+							data-ui-action="writing.fullscreen"
+							onClick={() => layout()?.toggleImmersiveReading()}
+							className="flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+						>
+							{immersive ? (
+								<Minimize2 className="size-3.5" aria-hidden />
+							) : (
+								<Maximize2 className="size-3.5" aria-hidden />
+							)}
+						</button>
+					</div>
 				</div>
 				<div className="relative min-h-0 flex-1">
 					<ResizableGroup
@@ -183,7 +235,10 @@ export function TexProjectView({
 							)}
 						</ResizablePanel>
 					</ResizableGroup>
-					{sourceOpen && !live && view === "pdf" ? (
+					{sourceOpen &&
+					!live &&
+					view === "pdf" &&
+					(!immersive || chromeShown) ? (
 						<WritingSyncButtons
 							activeFile={sourcePath}
 							position={splitPosition}

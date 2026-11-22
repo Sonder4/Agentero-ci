@@ -28,7 +28,9 @@ PDF 上方一行的左边是编译按钮和黄色叹号入口。编译中按钮�
 
 ## Agent 审阅
 
-项目面板按 Papilot 的方式以 PDF 为主：顶部一行左边是「源码」开关（`writing.source.toggle`，在左侧展开或收起 LaTeX 编辑器，开关状态记在 `agentero.writingSourceOpen.v1`；收起时编辑器仍挂载，自动保存照常），审阅进行中再加一个「PDF | 改动 n」切换（`writing.view.pdf` / `writing.view.changes`），右边是编译工具或审阅工具。主体是整页 PDF 或改动列表。
+项目面板按 Papilot 的方式以 PDF 为主：顶部一行左边是「源码」开关（`writing.source.toggle`，在左侧展开或收起 LaTeX 编辑器，开关状态记在 `agentero.writingSourceOpen.v1`；收起时编辑器仍挂载，自动保存照常），审阅进行中再加一个「PDF | 改动 n」切换（`writing.view.pdf` / `writing.view.changes`），右边是编译工具或审阅工具，最右端是全屏按钮（`writing.fullscreen`，与 Shift+F11 相同）。主体是整页 PDF 或改动列表。
+
+全屏阅读复用 PDF 的沉浸模式（见 [壳](shell.md)）：收起左右栏、最大化当前项目面板并进入窗口全屏。这一行工具栏改为浮在页面顶部，正常阅读时隐藏；指针在面板里移动、按下或键盘聚焦时出现，空闲约 1.8 秒后淡出。指针停在工具栏上、焦点在工具栏里或有弹出菜单 / 浮层（如编译下拉、应用确认）打开时不隐藏。隐藏时工具栏不接收指针，源码与 PDF 之间的同步箭头也一起隐藏；右键菜单和设置弹窗照常可用。Esc、再次点按钮或 Shift+F11 退出。
 
 预览栏的「审阅」（`writing.review.start`）先保存打开的编辑器，再让 Host 把项目复制成修改前（base）和工作副本（work），并编译修改前副本，Agent 输入框获得焦点，提示变为「接下来要修改什么？」。审阅进行中，输入框上方显示「正在修改审阅副本 · 第 n 轮」（`agent.review.show`，点击切到改动）。这时发出的每条消息都在工作副本里运行，不带论文或选区上下文，也不带协作者。回合结束后自动编译工作副本；有改动时面板切到「改动」。
 

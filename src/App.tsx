@@ -134,7 +134,7 @@ import {
 	splitActivePane,
 } from "@/lib/workspace/actions";
 import { toggleActiveMarkdownSource } from "@/lib/workspace/markdown-source-toggle";
-import { workspaceStore } from "@/lib/workspace/store";
+import { getActiveTab, workspaceStore } from "@/lib/workspace/store";
 
 // macOS keeps native traffic lights (Overlay title bar) and a native menu bar.
 // Other desktop platforms also use native decorations, but have no native menu
@@ -166,7 +166,13 @@ function zoomReset(): void {
 }
 
 function toggleImmersiveReading(): void {
-	if (!uiStore.getState().immersiveReading && !resolveActivePdfHandle()) return;
+	// PDF tabs and writing project panels can read fullscreen.
+	if (
+		!uiStore.getState().immersiveReading &&
+		!resolveActivePdfHandle() &&
+		!getActiveTab()?.writingRoot
+	)
+		return;
 	layout()?.toggleImmersiveReading();
 }
 

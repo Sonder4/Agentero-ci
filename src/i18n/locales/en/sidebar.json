@@ -659,6 +659,8 @@
 		"syncFailed": "Sync failed",
 		"source": "Source",
 		"sourceToggle": "Show or hide the LaTeX source",
+		"fullscreen": "Fullscreen reading",
+		"fullscreenExit": "Exit fullscreen",
 		"review": {
 			"title": "Review",
 			"startHint": "Let the Agent edit a copy of this project and review each change on the page",

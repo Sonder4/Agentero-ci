@@ -658,6 +658,8 @@
 		"syncFailed": "同步失败",
 		"source": "源码",
 		"sourceToggle": "显示或隐藏 LaTeX 源码",
+		"fullscreen": "全屏阅读",
+		"fullscreenExit": "退出全屏",
 		"review": {
 			"title": "审阅",
 			"startHint": "让 Agent 修改项目副本，并在排版页面上逐处审阅",

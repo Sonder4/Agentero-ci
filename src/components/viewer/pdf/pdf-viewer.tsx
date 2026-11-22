@@ -153,6 +153,7 @@ import {
 	useSettings,
 	useUiStore,
 } from "@/hooks/use-app-stores";
+import { useAutoHideChrome } from "@/hooks/use-auto-hide-chrome";
 import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import {
 	createSelectionContext,
@@ -862,43 +863,12 @@ function PdfViewerInner({
 
 	const hostRef = useRef<HTMLDivElement>(null);
 	const immersiveReading = useUiStore((s) => s.immersiveReading);
-	const [immersiveChrome, setImmersiveChrome] = useState(true);
+	const immersiveChrome = useAutoHideChrome(
+		immersiveReading,
+		hostRef,
+		"[data-pdf-chrome]",
+	);
 	usePdfImmersivePosition(docId, hostRef, zoomCapRef);
-
-	useEffect(() => {
-		if (!immersiveReading) {
-			setImmersiveChrome(true);
-			return;
-		}
-		const root = hostRef.current;
-		if (!root) return;
-		setImmersiveChrome(true);
-		const hide = () => {
-			if (
-				!root.querySelector(
-					"[data-pdf-chrome]:hover, [data-pdf-chrome]:focus-within",
-				)
-			)
-				setImmersiveChrome(false);
-		};
-		let timer = window.setTimeout(hide, 1800);
-		const show = () => {
-			setImmersiveChrome(true);
-			window.clearTimeout(timer);
-			timer = window.setTimeout(hide, 1800);
-		};
-		root.addEventListener("pointermove", show);
-		root.addEventListener("pointerdown", show);
-		root.addEventListener("focusin", show);
-		root.addEventListener("focusout", show);
-		return () => {
-			window.clearTimeout(timer);
-			root.removeEventListener("pointermove", show);
-			root.removeEventListener("pointerdown", show);
-			root.removeEventListener("focusin", show);
-			root.removeEventListener("focusout", show);
-		};
-	}, [immersiveReading]);
 	usePdfSyncTex({
 		docId,
 		tabId: baseDocId,
