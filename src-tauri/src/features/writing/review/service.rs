@@ -54,6 +54,7 @@ struct Hunk {
     id: String,
     path: String,
     created: bool,
+    section: Option<String>,
     old: Range<usize>,
     new: Range<usize>,
     before: String,
@@ -362,6 +363,7 @@ impl Task {
                     id: hunk.id.clone(),
                     path: hunk.path.clone(),
                     created: hunk.created,
+                    section: hunk.section.clone(),
                     before_start: hunk.old.start as u32 + 1,
                     before: hunk.before.clone(),
                     after_start: hunk.new.start as u32 + 1,
@@ -413,6 +415,7 @@ fn diff_projects(base: &TextFiles, work: &TextFiles, round: u32) -> Vec<Hunk> {
                 id: format!("{round}-{}", out.len() + 1),
                 path: path.clone(),
                 created,
+                section: section_before(&new[..new_range.start.min(new.len())]),
                 before: old[old_range.clone()].concat(),
                 after: new[new_range.clone()].concat(),
                 old: old_range,
@@ -422,6 +425,41 @@ fn diff_projects(base: &TextFiles, work: &TextFiles, round: u32) -> Vec<Hunk> {
         }
     }
     out
+}
+
+const SECTIONING: &[&str] = &[
+    r"\subsubsection",
+    r"\subsection",
+    r"\section",
+    r"\chapter",
+    r"\part",
+];
+
+/// Title of the last sectioning command in `lines`, read from its braces.
+fn section_before(lines: &[&str]) -> Option<String> {
+    lines.iter().rev().find_map(|line| {
+        let code = line.split('%').next().unwrap_or("");
+        SECTIONING.iter().find_map(|command| {
+            let at = code.rfind(command)?;
+            let mut rest = code[at + command.len()..].trim_start();
+            rest = rest.strip_prefix('*').unwrap_or(rest).trim_start();
+            if rest.starts_with('[') {
+                rest = &rest[rest.find(']')? + 1..];
+            }
+            let body = rest.trim_start().strip_prefix('{')?;
+            let mut depth = 1usize;
+            let end = body.char_indices().find_map(|(index, ch)| {
+                match ch {
+                    '{' => depth += 1,
+                    '}' => depth -= 1,
+                    _ => {}
+                }
+                (depth == 0).then_some(index)
+            });
+            let title = end.map_or(body, |end| &body[..end]).trim();
+            (!title.is_empty()).then(|| title.to_string())
+        })
+    })
 }
 
 /// UTF-8 source files under `dir`, keyed by forward-slash relative path.

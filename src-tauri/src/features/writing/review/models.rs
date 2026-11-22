@@ -20,6 +20,9 @@ pub struct ReviewHunk {
     pub path: String,
     /// The work copy added this file; applying creates it in the Vault.
     pub created: bool,
+    /// Title of the nearest sectioning command above the change in the work
+    /// copy (`\section`, `\subsection`, ...), if any.
+    pub section: Option<String>,
     /// 1-based line in the base text where the change starts.
     pub before_start: u32,
     pub before: String,

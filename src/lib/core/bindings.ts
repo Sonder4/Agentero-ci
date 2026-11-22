@@ -5523,6 +5523,11 @@ export type ReviewHunk = {
 	path: string,
 	/**  The work copy added this file; applying creates it in the Vault. */
 	created: boolean,
+	/**
+	 *  Title of the nearest sectioning command above the change in the work
+	 *  copy (`\section`, `\subsection`, ...), if any.
+	 */
+	section: string | null,
 	/**  1-based line in the base text where the change starts. */
 	beforeStart: number,
 	before: string,

@@ -9,7 +9,7 @@ import { notifyError } from "@/lib/core/notify";
 import type { PdfNavigationRegion } from "@/lib/pdf/pending-pdf-page";
 import { navigateTexSource } from "@/lib/tex/editor-navigation";
 import { type LatexCompileResult, syncTexBackward } from "@/lib/tex/host";
-import { registerTexPdfViewer, type TexPdfScope } from "@/lib/tex/synctex";
+import { registerTexPdfViewer } from "@/lib/tex/synctex";
 import {
 	indexSyncTexBoxes,
 	readSyncTexBoxes,
@@ -28,7 +28,7 @@ export function usePdfSyncTex(options: {
 	tabId: string;
 	pdfPath?: string | null;
 	rootPath?: string | null;
-	scope?: TexPdfScope;
+	scope?: "writing";
 	isActive: boolean;
 	hostRef: RefObject<HTMLDivElement | null>;
 	navigate(region: PdfNavigationRegion): void;
@@ -159,10 +159,8 @@ export function usePdfSyncTex(options: {
 			if (!point) return;
 			lastPoint.current = { docId, index, ...point };
 			// Selecting text in the PDF must stay local. Only a modified click
-			// (⌘/Ctrl + click) is an explicit reverse-sync request. A review
-			// copy's PDF never opens the copy's sources.
+			// (⌘/Ctrl + click) is an explicit reverse-sync request.
 			if (!(event.ctrlKey || event.metaKey)) return;
-			if (latest.current.scope === "review") return;
 			event.preventDefault();
 			event.stopPropagation();
 			syncBackward(index, point);
