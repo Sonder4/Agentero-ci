@@ -722,7 +722,8 @@
 			"more": "{{title}} 的操作",
 			"untitled": "未命名任务",
 			"running": "进行中",
-			"empty": "还没有任务。新建任务会为这篇论文开启一个 Agent 对话。"
+			"empty": "还没有任务。新建任务会为这篇论文开启一个 Agent 对话。",
+			"addFromHistory": "从会话历史添加"
 		}
 	}
 }

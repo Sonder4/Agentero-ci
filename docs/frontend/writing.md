@@ -9,7 +9,7 @@
 - **论文切换**（`writing.project.switch`）：列出 Vault 里所有写作项目，选一篇即打开它的项目面板；右侧是项目设置和新建项目。当前论文跟随活动的写作标签，没有时用上次选的或第一篇。
 - **原稿**（`writing.manuscript.open`）打开主文件；左侧箭头（`writing.manuscript.files`）在原稿下方展开这篇论文的文件，沿用文件树的重命名、移动、删除。展开状态记在 `agentero.writingFilesOpen.v1`。
 - **历史**（`writing.sidebar.history`）和 **审阅改动**（`writing.sidebar.review`）与工具栏的同名按钮相同。
-- **任务**：「新建任务」（`writing.task.new`）在右侧 Agent 栏开一个新对话，第一条消息发出后它成为这篇论文的任务；写作模式下从 Agent 栏直接开始的对话也记到当前论文。每行显示对话标题和所用 Agent，进行中时带转圈。任务可搜索（`writing.task.search`），每行的 ⋯（`writing.task.more`）可重命名、置顶、归档，双击也可重命名；列表操作（`writing.task.listActions`）可全部归档，归档的任务折叠在「已归档任务」里。对话内容仍存在 Agent 会话历史中，左栏只按 Vault 在 `agentero.writingTasks.v1` 记录所属论文、名称、置顶和归档（`src/lib/writing/tasks.ts`）；点任务通过 `src/lib/agent/panel-requests.ts` 让 Agent 栏打开对应会话。
+- **任务**：「新建任务」（`writing.task.new`）在右侧 Agent 栏开一个新对话，第一条消息发出后它成为这篇论文的任务；写作模式下从 Agent 栏直接开始的对话也记到当前论文。每行显示对话标题和所用 Agent，进行中时带转圈。任务可搜索（`writing.task.search`），每行的 ⋯（`writing.task.more`）可重命名、置顶、归档，双击也可重命名；重命名改的就是该 Agent 会话的名称，与会话历史里的重命名相同。列表操作（`writing.task.listActions`）可全部归档，也可从会话历史把已有对话加入当前论文的任务，归档的任务折叠在「已归档任务」里。对话内容仍存在 Agent 会话历史中，左栏只按 Vault 在 `agentero.writingTasks.v1` 记录所属论文、置顶和归档（`src/lib/writing/tasks.ts`）；点任务通过 `src/lib/agent/panel-requests.ts` 让 Agent 栏打开对应会话。
 - 底部保留「结构」大纲。
 
 ## 项目与文件

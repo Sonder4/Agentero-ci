@@ -60,7 +60,6 @@ export function bindWritingTasks(vault: string | null): void {
 	writingTaskStore.setState({
 		vault,
 		tasks: Array.isArray(saved) ? saved : [],
-		currentProjectId: null,
 		pendingProjectId: null,
 	});
 }
@@ -80,6 +79,19 @@ function sessionKeys(session: AgentSessionRecord): string[] {
 	return provider && provider !== session.id
 		? [session.id, provider]
 		: [session.id];
+}
+
+/** Make an existing conversation a task of `projectId`. */
+export function addSessionToWritingTasks(
+	projectId: string,
+	session: AgentSessionRecord,
+): void {
+	const { tasks } = writingTaskStore.getState();
+	if (taskForSession(tasks, session)) return;
+	save([
+		...tasks,
+		{ projectId, keys: sessionKeys(session), createdAt: Date.now() },
+	]);
 }
 
 export function taskForSession(

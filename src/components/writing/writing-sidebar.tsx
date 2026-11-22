@@ -31,6 +31,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
+import { renameHistorySessionTitle } from "@/components/agent/hooks/use-agent-history";
 import {
 	FILE_TREE_ROW_SELECTED_STATE,
 	FILE_TREE_ROW_STATE,
@@ -77,7 +78,9 @@ import {
 } from "@/lib/writing/review";
 import { closeWritingHistory, openWritingHistory } from "@/lib/writing/store";
 import {
+	addSessionToWritingTasks,
 	archiveProjectTasks,
+	bindWritingTasks,
 	markNextWritingTask,
 	renameWritingTask,
 	setCurrentWritingProject,
@@ -314,6 +317,20 @@ export function WritingProjectNav({
 	);
 }
 
+/**
+ * A task's name is its conversation's name: rename the Agent history row
+ * (the same user override the history panel writes) and drop the old
+ * task-only name.
+ */
+function renameTask(
+	task: WritingTask,
+	session: AgentSessionRecord,
+	title: string,
+): void {
+	if (renameHistorySessionTitle(session, title) && task.title)
+		renameWritingTask(task, "");
+}
+
 type TaskRow = {
 	task: WritingTask;
 	session: AgentSessionRecord;
@@ -343,7 +360,7 @@ function useProjectTasks(projectId: string): TaskRow[] {
 			rows.push({
 				task,
 				session,
-				title: task.title || session.title || t("writing.tasks.untitled"),
+				title: session.title || task.title || t("writing.tasks.untitled"),
 			});
 		}
 		return rows.sort(
@@ -353,6 +370,23 @@ function useProjectTasks(projectId: string): TaskRow[] {
 				b.session.startedAt.localeCompare(a.session.startedAt),
 		);
 	}, [tasks, projectId, fingerprint, t]);
+}
+
+/** Recent conversations that are no task yet (the list actions can add them). */
+function useUntaggedSessions(): AgentSessionRecord[] {
+	const tasks = useStore(writingTaskStore, (s) => s.tasks);
+	const fingerprint = useSyncExternalStore(agentSessionStore.subscribe, () =>
+		sessionFingerprint(agentSessionStore.getState().sessions),
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the fingerprint is the re-read signal for the session list.
+	return useMemo(
+		() =>
+			agentSessionStore
+				.getState()
+				.sessions.filter((session) => !taskForSession(tasks, session))
+				.slice(0, 8),
+		[tasks, fingerprint],
+	);
 }
 
 function showAgentRail(): void {
@@ -365,7 +399,7 @@ function TaskListRow({ row, active }: { row: TaskRow; active: boolean }) {
 	const { task, session } = row;
 	const commit = (value: string) => {
 		setEditing(false);
-		if (value.trim() !== row.title) renameWritingTask(task, value);
+		if (value.trim() !== row.title) renameTask(task, session, value);
 	};
 	if (editing)
 		return (
@@ -492,10 +526,17 @@ export function WritingTaskList({
 	const { t } = useTranslation("sidebar");
 	const projectId = project.manifest.projectId;
 	const rows = useProjectTasks(projectId);
+	const untagged = useUntaggedSessions();
 	const activeId = useStore(agentSessionStore, (s) => s.activeTabId);
 	const [query, setQuery] = useState("");
 	const [archivedOpen, setArchivedOpen] = useState(false);
 	useEffect(() => watchWritingTaskSessions(), []);
+	// Earlier builds kept the task name apart; move it onto the conversation.
+	useEffect(() => {
+		for (const row of rows)
+			if (row.task.title && row.task.title !== row.session.title)
+				renameTask(row.task, row.session, row.task.title);
+	}, [rows]);
 	const needle = query.trim().toLowerCase();
 	const matching = needle
 		? rows.filter((row) => row.title.toLowerCase().includes(needle))
@@ -560,6 +601,27 @@ export function WritingTaskList({
 								<ArchiveRestore className="size-3.5" aria-hidden />
 								{t("writing.tasks.archived")}
 							</DropdownMenuItem>
+							{untagged.length ? (
+								<>
+									<DropdownMenuSeparator />
+									<DropdownMenuLabel className="text-muted-foreground text-xs">
+										{t("writing.tasks.addFromHistory")}
+									</DropdownMenuLabel>
+									{untagged.map((session) => (
+										<DropdownMenuItem
+											key={session.id}
+											onSelect={() =>
+												addSessionToWritingTasks(projectId, session)
+											}
+										>
+											<Plus className="size-3.5" aria-hidden />
+											<span className="max-w-56 truncate">
+												{session.title || t("writing.tasks.untitled")}
+											</span>
+										</DropdownMenuItem>
+									))}
+								</>
+							) : null}
 						</DropdownMenuContent>
 					</DropdownMenu>
 				</div>
@@ -636,6 +698,8 @@ export function WritingRail({
 	renderFiles: (nodes: FileNode[]) => ReactNode;
 }) {
 	const { t } = useTranslation("sidebar");
+	// Tasks are stored per Vault; without this they would live in memory only.
+	useEffect(() => bindWritingTasks(vaultPath), [vaultPath]);
 	const { projects, current } = useWritingProjects(vaultPath);
 	const [filesOpen, setFilesOpen] = useState(() =>
 		readJsonStorage(FILES_OPEN_KEY, false),

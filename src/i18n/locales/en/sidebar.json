@@ -723,7 +723,8 @@
 			"more": "Actions for {{title}}",
 			"untitled": "Untitled task",
 			"running": "Running",
-			"empty": "No tasks yet. New task starts an Agent conversation for this paper."
+			"empty": "No tasks yet. New task starts an Agent conversation for this paper.",
+			"addFromHistory": "Add from conversation history"
 		}
 	}
 }
