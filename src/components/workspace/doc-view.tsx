@@ -21,7 +21,7 @@ import type { LibraryColumnPref } from "@/lib/settings";
 import { isMarkdownPath, paperRelFromNotes } from "@/lib/vault";
 import type { WikiRenameHeadingRequest } from "@/lib/wiki";
 import {
-	openWritingFile,
+	movePlainTabToWriting,
 	rememberWritingSource,
 } from "@/lib/workspace/navigation";
 import { updateTab } from "@/lib/workspace/store";
@@ -646,9 +646,8 @@ export function DocView(props: DocViewProps) {
 		let cancelled = false;
 		void resolveWritingTarget(vaultPath, tab.path)
 			.then((project) => {
-				if (cancelled || !project) return;
-				if (project.compiledPdf) openWritingFile(tab.path, project.root, true);
-				else updateTab(tab.id, { writingRoot: project.root });
+				if (!cancelled && project)
+					movePlainTabToWriting(tab.id, tab.path, project);
 			})
 			.catch((error) => {
 				if (!cancelled) notifyError(errorText(error));

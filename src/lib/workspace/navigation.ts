@@ -300,6 +300,32 @@ export function handleActivePanelChange(panelId: string | null): void {
 }
 
 /**
+ * Project files opened as plain tabs while reading. Only these move to the
+ * writing workspace once their project resolves; a project file restored
+ * with the reading layout stays put, so switching back to reading sticks.
+ */
+const pendingWritingMoves = new Set<string>();
+
+/**
+ * Move a plain project-file tab into its writing project. Returns false when
+ * the tab came back with the reading layout rather than from a fresh open.
+ */
+export function movePlainTabToWriting(
+	tabId: string,
+	path: string,
+	project: { root: string; compiledPdf: boolean },
+): boolean {
+	if (getWorkspaceMode() === "research") {
+		if (!pendingWritingMoves.delete(normalizeTabPath(path))) return false;
+		// Drop the plain tab first so the saved reading layout never keeps it.
+		closeTab(tabId, { remember: false });
+	}
+	if (project.compiledPdf) openWritingFile(path, project.root, true);
+	else updateTab(tabId, { writingRoot: project.root });
+	return true;
+}
+
+/**
  * Open a document panel. If already open → activate it (and companion NOTES).
  * Otherwise insert a placeholder, place in dockview (stack into the paper
  * column when one exists), load resources, and open NOTES into the notes
@@ -327,6 +353,23 @@ export function openTab(
 	const vault = getVaultPath();
 	if (vault && getWorkspaceMode() === "writing" && !isWritingPath(vault, path))
 		setWorkspaceMode("research");
+	else if (
+		vault &&
+		getWorkspaceMode() === "research" &&
+		isWritingPath(vault, path)
+	) {
+		pendingWritingMoves.add(normalizeTabPath(path));
+		// A leftover plain tab is only focused below and its viewer may already
+		// be active, so move it into its writing project from here.
+		const stray = findCanonicalTab(getTabs(), path);
+		if (stray && !stray.writingRoot)
+			void resolveWritingTarget(vault, path)
+				.then((project) => {
+					if (project && vault === getVaultPath())
+						movePlainTabToWriting(stray.id, path, project);
+				})
+				.catch((error) => notifyError(errorText(error)));
+	}
 	const existing = findCanonicalTab(getTabs(), path);
 	if (existing) {
 		const id = existing.id;
