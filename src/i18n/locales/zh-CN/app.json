@@ -59,6 +59,7 @@
 		"vaultCollapseTreeDefault": "折叠文件树至仅 papers/",
 		"viewToggleSidebar": "显示/隐藏侧栏",
 		"viewToggleChat": "显示/隐藏 Chat",
+		"workspaceToggleMode": "切换阅读 / 写作",
 		"viewAddSelectionToChat": "将选中内容加入 Chat",
 		"viewFocusSidebar": "聚焦侧栏",
 		"viewFocusEditor": "聚焦编辑器",

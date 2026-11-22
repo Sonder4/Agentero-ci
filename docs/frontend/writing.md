@@ -1,6 +1,6 @@
 # 写作
 
-写作使用统一工作区，不再切换到独立写作模式。文件树在「论文库」下方将 `thesis/` 显示为「写作」，展开后直接列出项目文件夹和源文件。旧的模式偏好不再恢复独立工作面。编译、编辑器、SyncTeX 和引用能力继续复用现有实现，见 [LaTeX](latex.md)。
+写作是独立模式。左栏顶部的「阅读 / 写作」切换（`workspace.mode.research` / `workspace.mode.writing`，命令 `workspace.toggleMode`）整体换掉工作区，类似 ChatGPT 桌面版的 ChatGPT / Codex 切换。阅读模式的文件树不含 `thesis/`；写作模式的文件树只有「写作」根，展开后列出项目文件夹和源文件。两个模式各存一份 dock 布局：阅读沿用 `agentero-open-tabs::{label}::{vault}`，写作在其后加 `::writing`，切换时先保存当前布局，再恢复另一模式的布局，做法与切换 Vault 相同。论文库常驻标签只在阅读模式补上。打开写作项目里的文件（文件树、Agent 回复链接、编译问题）会先切到写作模式；在写作模式里打开不属于 `thesis/` 的路径（论文、笔记、论文库）会先切回阅读模式。所选模式全局记在 `agentero.workspaceMode.v1`。写作模式没有打开的项目时，中间显示「还没有项目」和新建项目按钮（`writing.project.new`）。Agent 侧栏和会话在两种模式间共用。实现：`src/lib/workspace/mode.ts`、`mode-switch.ts`。编译、编辑器、SyncTeX 和引用能力继续复用现有实现，见 [LaTeX](latex.md)。
 
 ## 项目与文件
 

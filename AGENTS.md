@@ -15,7 +15,7 @@ Agentero 是一个基于 Tauri 2 + React 19 的本地优先科研工作台，产
 - **资源**：Vault 加载代（只在 `activateVault` 递增的 `treeLoadGeneration`）加归一化路径。不可变字节和 `blob:` URL 按引用计数。草稿和排版引擎文档不是资源。
 - **视图**：Dockview 面板 id。新建文件、论文、笔记、拆分和译文用 `createViewId()`（`view-` + UUID）。路径只放在 `params.path`，角色放在 `params.pane`（缺省是正文，`split` / `translation` 是额外视图）。同一路径再次打开只聚焦正文视图；额外视图只来自 `⌘\` 拆分或译文。重命名保持 id。不要把路径写回 id，也不要解析 `view-` id 得到路径。旧布局里的路径形 id（含 `/`、盘符、虚拟标签、`::pane-`、`::translation`）仍按原 id 恢复。
 - **窗口**：Tauri label。只负责宿主、去重和 Vault 持有，不拥有编辑状态。文档窗 label 是 `doc-` 加路径 UTF-8 字节 SHA-256 的前 16 位十六进制。功能窗是 `feature-{view}`。
-- **会话**：label + Vault 路径。值只有 Dockview `toJSON()`，键是 `agentero-open-tabs::{label}::{vault}`。左右栏和 Agent 宽度仍在 `agentero.shellLayout.v1`，论文 / 笔记比例仍在 `agentero.notesSplitRatio.v1`。文档窗和功能窗不读写这份 JSON。旧的全局键 `agentero-open-tabs` 只由主窗口采纳一次。
+- **会话**：label + Vault 路径 + 工作区模式。值只有 Dockview `toJSON()`，阅读模式的键是 `agentero-open-tabs::{label}::{vault}`，写作模式在其后加 `::writing`；切换模式与切换 Vault 一样先保存当前布局再恢复目标布局（`src/lib/workspace/mode-switch.ts`）。左右栏和 Agent 宽度仍在 `agentero.shellLayout.v1`，论文 / 笔记比例仍在 `agentero.notesSplitRatio.v1`。文档窗和功能窗不读写这份 JSON。旧的全局键 `agentero-open-tabs` 只由主窗口采纳一次。
 
 布局权威：
 

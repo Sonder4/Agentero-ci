@@ -65,6 +65,8 @@ import {
 	dockHandle,
 } from "@/lib/workspace/dock-registry";
 import { vaultLoadGeneration } from "@/lib/workspace/identity";
+import { getWorkspaceMode } from "@/lib/workspace/mode";
+import { setWorkspaceMode } from "@/lib/workspace/mode-switch";
 import {
 	getActiveTabId,
 	getTabs,
@@ -321,6 +323,10 @@ export function openTab(
 		replaceNotesPaneId?: string | null;
 	},
 ): void {
+	// Writing mode only holds writing projects; anything else is research.
+	const vault = getVaultPath();
+	if (vault && getWorkspaceMode() === "writing" && !isWritingPath(vault, path))
+		setWorkspaceMode("research");
 	const existing = findCanonicalTab(getTabs(), path);
 	if (existing) {
 		const id = existing.id;
@@ -1184,6 +1190,7 @@ export function openWritingSource(
 	root: string,
 	restoreSource = false,
 ): void {
+	setWorkspaceMode("writing");
 	const target = restoreSource ? (recentWritingSource(root) ?? root) : path;
 	const existing = findCanonicalTab(getTabs(), target);
 	if (existing) {

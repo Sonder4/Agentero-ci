@@ -13,6 +13,7 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
 import { registerFileTreeHandle } from "@/components/shell/file-tree-registry";
 import {
 	FileTree,
@@ -21,6 +22,7 @@ import {
 } from "@/components/sidebar/file-tree";
 import { PaperInfoPanel } from "@/components/sidebar/paper-info-panel";
 import { useTexProject } from "@/components/sidebar/use-tex-project";
+import { WorkspaceModeSwitch } from "@/components/writing/workspace-mode-switch";
 import { WritingOutline } from "@/components/writing/writing-outline";
 import {
 	useLibraryStore,
@@ -90,6 +92,8 @@ import {
 	selectLibrary,
 	selectTrash,
 } from "@/lib/workspace/actions";
+import { workspaceModeStore } from "@/lib/workspace/mode";
+import { setWorkspaceMode } from "@/lib/workspace/mode-switch";
 import { bindWritingVault } from "@/lib/writing/store";
 
 // Stable callbacks so the memoized header / tree bail out on unrelated renders.
@@ -152,20 +156,18 @@ export function VaultSidebar() {
 	const { t } = useTranslation(["app", "sidebar"]);
 	const vaultPath = useVaultStore((s) => s.vaultPath);
 	const tree = useVaultStore((s) => s.tree);
-	const treeWithWriting = useMemo(() => {
+	const workspaceMode = useStore(workspaceModeStore, (state) => state.mode);
+	// Research shows the Vault without `thesis/`; Writing shows only `thesis/`.
+	const treeForMode = useMemo(() => {
 		if (!vaultPath) return tree;
 		const path = joinVaultPath(vaultPath, "thesis");
-		if (
-			tree.some(
-				(node) =>
-					node.path.replaceAll("\\", "/").toLowerCase() ===
-					path.replaceAll("\\", "/").toLowerCase(),
-			)
-		)
-			return tree;
+		const key = path.replaceAll("\\", "/").toLowerCase();
+		const isThesis = (node: (typeof tree)[number]) =>
+			node.path.replaceAll("\\", "/").toLowerCase() === key;
+		if (workspaceMode === "research")
+			return tree.filter((node) => !isThesis(node));
 		return [
-			...tree,
-			{
+			tree.find(isThesis) ?? {
 				id: path,
 				path,
 				name: "thesis",
@@ -173,7 +175,7 @@ export function VaultSidebar() {
 				children: [],
 			},
 		];
-	}, [tree, vaultPath]);
+	}, [tree, vaultPath, workspaceMode]);
 	const treeLoading = useVaultStore((s) => s.treeLoading);
 	const treeSelectedPath = useVaultStore((s) => s.treeSelectedPath);
 	const paperFolders = useVaultStore((s) => s.paperFolders);
@@ -320,10 +322,18 @@ export function VaultSidebar() {
 				/>
 			</div>
 			<div className="flex min-h-0 flex-1 flex-col">
+				{vaultPath ? (
+					<div className="shrink-0 px-2 pb-1.5">
+						<WorkspaceModeSwitch
+							value={workspaceMode}
+							onChange={setWorkspaceMode}
+						/>
+					</div>
+				) : null}
 				<div className="flex min-h-0 flex-1 flex-col pl-1">
 					<FileTree
 						ref={fileTreeRef}
-						nodes={treeWithWriting}
+						nodes={treeForMode}
 						loading={treeLoading}
 						selectedPath={treeSelectedPath}
 						vaultPath={vaultPath}

@@ -59,6 +59,7 @@
 		"vaultCollapseTreeDefault": "Collapse Tree to papers/ Only",
 		"viewToggleSidebar": "Toggle Sidebar",
 		"viewToggleChat": "Toggle Chat",
+		"workspaceToggleMode": "Switch Reading / Writing",
 		"viewAddSelectionToChat": "Add Selection to Chat",
 		"viewFocusSidebar": "Focus Sidebar",
 		"viewFocusEditor": "Focus Editor",

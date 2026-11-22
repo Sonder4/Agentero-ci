@@ -6,6 +6,7 @@ import {
 	writeStorageRaw,
 } from "@/lib/core/storage";
 import { isRemoteArxivPath } from "@/lib/paper";
+import { getWorkspaceMode, type WorkspaceMode } from "@/lib/workspace/mode";
 import {
 	legacyPaneKindFromId,
 	legacyPathFromPanelId,
@@ -286,15 +287,18 @@ export function loadPersistedTabs(): PersistedTabs | null {
 }
 
 /**
- * localStorage key for one main window and one vault.
+ * localStorage key for one main window, one vault and one workspace mode.
  * Trailing slashes are stripped so `/vault` and `/vault/` share a layout.
+ * Research keeps the original key; Writing appends `::writing`.
  */
 export function workspaceLayoutStorageKey(
 	label: string,
 	vaultPath: string,
+	mode: WorkspaceMode = getWorkspaceMode(),
 ): string {
 	const vault = vaultPath.replace(/[\\/]+$/, "");
-	return `agentero-open-tabs::${encodeURIComponent(label)}::${encodeURIComponent(vault)}`;
+	const key = `agentero-open-tabs::${encodeURIComponent(label)}::${encodeURIComponent(vault)}`;
+	return mode === "writing" ? `${key}::writing` : key;
 }
 
 function legacyLayoutPending(): boolean {
@@ -330,7 +334,13 @@ export function loadWindowVaultLayout(
 		return parsed;
 	}
 	retainUnreadableLayout = false;
-	if (label !== "main" || fresh || legacyClaimed || !legacyLayoutPending()) {
+	if (
+		label !== "main" ||
+		fresh ||
+		legacyClaimed ||
+		getWorkspaceMode() === "writing" ||
+		!legacyLayoutPending()
+	) {
 		return null;
 	}
 	legacyClaimed = true;

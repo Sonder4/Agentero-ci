@@ -50,6 +50,7 @@ import {
 	activeMarkdownEditorId,
 	toggleActiveMarkdownSource,
 } from "@/lib/workspace/markdown-source-toggle";
+import { toggleWorkspaceMode } from "@/lib/workspace/mode-switch";
 import { getActiveTab } from "@/lib/workspace/store";
 import { resolveActivePdfHandle } from "@/lib/workspace/viewer/pdf-viewer-registry";
 
@@ -164,6 +165,14 @@ export const paletteCommands: AppCommand[] = [
 		titleKey: "commands.viewToggleSidebar",
 		categoryKey: "commands.catView",
 		run: () => toggleSidebar(),
+	},
+	{
+		id: "workspace.toggleMode",
+		titleKey: "commands.workspaceToggleMode",
+		categoryKey: "commands.catView",
+		when: hasVault,
+		keywords: ["writing", "research", "mode", "写作", "阅读"],
+		run: () => toggleWorkspaceMode(),
 	},
 	{
 		id: "view.toggleChat",

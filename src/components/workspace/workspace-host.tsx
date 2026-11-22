@@ -8,11 +8,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
 import { registerPdfHandle } from "@/components/viewer";
 import {
 	DockWorkspace,
 	type WorkspaceExternalDrop,
 } from "@/components/workspace/dock-workspace";
+import { WritingEmptyState } from "@/components/writing/writing-empty-state";
 import {
 	useLibraryStore,
 	useSettings,
@@ -54,6 +56,7 @@ import {
 	rehydrateMisclassifiedPaperTabs,
 } from "@/lib/workspace/actions";
 import { registerDockHandle } from "@/lib/workspace/dock-registry";
+import { workspaceModeStore } from "@/lib/workspace/mode";
 import { evictPdfBuffers, nextPdfLru } from "@/lib/workspace/pdf-retention";
 import {
 	currentWindowLabel,
@@ -113,6 +116,10 @@ export function WorkspaceHost() {
 	const tabs = useWorkspaceStore((s) => s.tabs);
 	const activeTabId = useWorkspaceStore((s) => s.activeTabId);
 	const dockLayout = useWorkspaceStore((s) => s.dockLayout);
+	const writingMode = useStore(
+		workspaceModeStore,
+		(state) => state.mode === "writing",
+	);
 	const pdfLru = useWorkspaceStore((s) => s.pdfLru);
 	const editorLru = useWorkspaceStore((s) => s.editorLru);
 	const libraryPapers = useLibraryStore((s) => s.papers);
@@ -269,9 +276,9 @@ export function WorkspaceHost() {
 		[tabs],
 	);
 	useEffect(() => {
-		if (!vaultPath || hasLibraryTab) return;
+		if (!vaultPath || hasLibraryTab || writingMode) return;
 		ensureLibraryTabPresent();
-	}, [vaultPath, hasLibraryTab]);
+	}, [vaultPath, hasLibraryTab, writingMode]);
 
 	// Layout alone is persisted (panels + order + active + path/mode in params).
 	// The key is this window's label plus the open vault, so two main windows
@@ -411,20 +418,25 @@ export function WorkspaceHost() {
 	);
 
 	return (
-		<DockWorkspace
-			ref={registerDockHandle}
-			tabs={tabs}
-			activePanelId={activeTabId}
-			layout={dockLayout}
-			keepMountedIds={keepMountedIds}
-			centerProps={centerProps}
-			onActivePanelChange={handleActivePanelChange}
-			onVisiblePanelIdsChange={handleVisiblePanelIdsChange}
-			onClosePanel={closeTab}
-			onLayoutChange={setDockLayout}
-			onToggleHtmlMode={toggleTabHtmlMode}
-			onOpenNotesPanel={openTabNotes}
-			onExternalDrop={handleWorkspaceDrop}
-		/>
+		<>
+			{writingMode && vaultPath && tabs.length === 0 ? (
+				<WritingEmptyState vaultPath={vaultPath} />
+			) : null}
+			<DockWorkspace
+				ref={registerDockHandle}
+				tabs={tabs}
+				activePanelId={activeTabId}
+				layout={dockLayout}
+				keepMountedIds={keepMountedIds}
+				centerProps={centerProps}
+				onActivePanelChange={handleActivePanelChange}
+				onVisiblePanelIdsChange={handleVisiblePanelIdsChange}
+				onClosePanel={closeTab}
+				onLayoutChange={setDockLayout}
+				onToggleHtmlMode={toggleTabHtmlMode}
+				onOpenNotesPanel={openTabNotes}
+				onExternalDrop={handleWorkspaceDrop}
+			/>
+		</>
 	);
 }
