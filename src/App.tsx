@@ -6,7 +6,7 @@
  * changes (vault switch, rail collapse, PDF immersive mode).
  */
 
-import { FolderOpen } from "lucide-react";
+import { FolderOpen, MessageCircle } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -21,6 +21,7 @@ import { TitleBar } from "@/components/shell/title-bar";
 import { VaultSidebar } from "@/components/shell/vault-sidebar";
 import { VaultWelcome } from "@/components/shell/vault-welcome";
 import { WikiNavProvider } from "@/components/shell/wiki-nav-provider";
+import { Button } from "@/components/ui/button";
 import {
 	ResizableGroup,
 	ResizableHandle,
@@ -37,6 +38,7 @@ import {
 	useVaultStore,
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
+import { useAutoHideChrome } from "@/hooks/use-auto-hide-chrome";
 import { useConfigReminders } from "@/hooks/use-config-reminders";
 import { useConnectorSync } from "@/hooks/use-connector-sync";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
@@ -290,6 +292,14 @@ export default function App() {
 	const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
 	const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen);
 	const immersiveReading = useUiStore((s) => s.immersiveReading);
+	const agentSidebarOpen = useUiStore(
+		(s) => s.rightSidebarOpen && s.rightSidebarTab === "agent",
+	);
+	const fullscreenControlsVisible = useAutoHideChrome(
+		immersiveReading,
+		editorPaneRef,
+		"[data-fullscreen-agent]",
+	);
 	const isResizingRightRef = useRef(false);
 
 	// Seed the chrome agent icon with the registry default before the Agent panel
@@ -584,6 +594,7 @@ export default function App() {
 								// Agent / Notes presets.
 								if (
 									isResizingRightRef.current &&
+									!uiStore.getState().immersiveReading &&
 									uiStore.getState().layoutMode !== "reading"
 								) {
 									setLayoutMode("custom");
@@ -687,6 +698,26 @@ export default function App() {
 												}
 											/>
 											<WritingDialogs />
+											{immersiveReading && (
+												<Button
+													type="button"
+													variant="outline"
+													size="icon-sm"
+													data-fullscreen-agent
+													data-ui-action="workspace.fullscreen.agent"
+													aria-label={t("labels.agent")}
+													title={t("labels.agent")}
+													aria-pressed={agentSidebarOpen}
+													className={cn(
+														"absolute right-3 bottom-12 z-40 transition-opacity motion-reduce:transition-none",
+														!fullscreenControlsVisible &&
+															"pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100",
+													)}
+													onClick={toggleChat}
+												>
+													<MessageCircle className="size-3.5" aria-hidden />
+												</Button>
+											)}
 										</div>
 									)}
 								</div>

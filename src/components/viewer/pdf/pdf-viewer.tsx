@@ -2746,8 +2746,9 @@ function PdfViewerInner({
 					onClose={handleCloseFind}
 				/>
 			)}
-			{!translationOnly && !plainViewer && !immersiveReading && (
+			{!translationOnly && !plainViewer && (
 				<PdfToolbar
+					presented={!immersiveReading || immersiveChrome || elementSelecting}
 					onExportTranslatedPdf={reflowReady ? exportTranslatedPdf : undefined}
 					elementSelecting={elementSelecting}
 					elementSelectionAvailable={selectableRegionsByPage.size > 0}
@@ -2843,7 +2844,7 @@ function PdfViewerInner({
 				</ZoomGestureWrapper>
 			</DockviewViewport>
 
-			{!translationOnly && !immersiveReading && elementSelecting ? (
+			{!translationOnly && elementSelecting ? (
 				<LayoutElementActions
 					docId={docId}
 					docCap={docCap}
@@ -2860,12 +2861,24 @@ function PdfViewerInner({
 				/>
 			) : null}
 
-			{!translationOnly && !immersiveReading && (
+			{!translationOnly && (
 				<PdfCardStack
 					selectionMenu={cardSelectionMenu}
-					citationPreview={cardCitationPreview}
-					crossrefPreview={cardCrossrefPreview}
-					linkUrlTip={cardLinkUrlTip}
+					citationPreview={
+						immersiveReading
+							? { ...cardCitationPreview, state: null }
+							: cardCitationPreview
+					}
+					crossrefPreview={
+						immersiveReading
+							? { ...cardCrossrefPreview, state: null }
+							: cardCrossrefPreview
+					}
+					linkUrlTip={
+						immersiveReading
+							? { ...cardLinkUrlTip, state: null }
+							: cardLinkUrlTip
+					}
 					cardScreen={cardScreen}
 					onCardHoverEnter={markCardHoverEnter}
 					onCardHoverLeave={scheduleHoverHide}

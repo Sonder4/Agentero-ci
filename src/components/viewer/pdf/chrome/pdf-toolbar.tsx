@@ -70,6 +70,7 @@ type PdfToolbarProps = {
 	onImportToLibrary?: () => void;
 	/** True while the import is running. */
 	importBusy?: boolean;
+	presented?: boolean;
 };
 
 /** Top-right toolbar: element inspection and bulk translate. */
@@ -94,6 +95,7 @@ export const PdfToolbar = memo(function PdfToolbar({
 	isRemotePaper = false,
 	onImportToLibrary,
 	importBusy = false,
+	presented = true,
 }: PdfToolbarProps) {
 	const { t } = useTranslation("viewer");
 	const translateShortcut = useShortcutLabel("layoutTranslate");
@@ -217,7 +219,13 @@ export const PdfToolbar = memo(function PdfToolbar({
 	);
 
 	return (
-		<div className="pointer-events-none absolute top-2 right-3 z-20 flex origin-top-right items-center gap-1">
+		<div
+			inert={!presented}
+			className={cn(
+				"pointer-events-none absolute top-2 right-3 z-20 flex origin-top-right items-center gap-1 transition-opacity motion-reduce:transition-none",
+				!presented && "opacity-0",
+			)}
+		>
 			{meterOpen ? (
 				<span
 					role="progressbar"

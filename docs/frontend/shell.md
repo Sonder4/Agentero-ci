@@ -4,6 +4,8 @@ PDF 和写作项目面板可从布局菜单、命令面板或 Shift+F11 进入�
 
 布局 → 阅读仍是窗口内的侧栏收起和面板最大化。全屏阅读让整个应用窗口铺满当前屏幕。Windows 在进入原生全屏时移除窗口装饰，退出后恢复原来的边框和标题栏。F11 单独切换 Windows 窗口全屏；沉浸中按 F11 先退出沉浸并恢复进入前的窗口状态。
 
+全屏中可从页面右下角随指针显现的 Agent 图标（`workspace.fullscreen.agent`）或聊天快捷键开关 Agent。PDF 和源码划词仍可提问、加入对话或使用该选区支持的其他操作。退出全屏时恢复侧栏原有的开合、宽度和标签，聊天内容保留。
+
 ## 布局
 
 - **左栏**：文件树 + Paper Info（选中论文时显示，或在 Library 中悬停某行时预览该论文；切换到非论文文档时自动隐藏；无卡片容器、常驻 collapsible，点标题行即可折叠，高度 200ms 过渡；上边缘可拖拽调整高度，`preserve-pixel-size`；内容区可滚动但不显示滚动条；文件树多选时复用固定高度标题栏显示批量操作，不压缩或遮挡树；arXiv 论文在资源按钮区显示两行外链：首行 arXiv PDF、alphaXiv、魔搭论文解读与知乎提问入口（仅 DOI 标识的论文把 arXiv 卡片换成 `doi.org` DOI 卡片），次行 GitHub（填写 `code_repo` 时）、Hugging Face 论文页（由 arXiv 标识派生）与 OpenReview；标题行右侧显示可复制的 arXiv ID 或 DOI；窄宽度下资源按钮退化为仅图标；元信息修改入口位于 Info 底部）。当前文件属于一个 LaTeX 项目时，这一块换成 项目结构大纲（编译、诊断和日志位于项目内嵌预览顶部的工具栏）。项目根与编译相同：`% !TEX root`、自身的 `\documentclass` / `\begin{document}`、或反向 `\input` / `\include` 找到的根文件；范围是该根文件所在目录，章节子目录、图片和 PDF 都算在内。没找到新根时沿用上一份 TeX，所以查看 PDF 不会收起面板。旁边的笔记不会因为库里另有一份 `thesis/` 而出现面板。编译引擎在标题右侧的设置里（根文件的 `% !TEX program` 优先，否则记住这个项目上次的选择，再否则 XeLaTeX），平时不出现在命令区。实时预览是开关，不改编译引擎。Library 悬停不再覆盖它；离开该项目后 Paper Info 按原规则恢复。Cool Papers / Kimi 解析入口在论文 `NOTES.md` 的 Markdown 工具栏，不在 Paper Info。左右栏共用 `bg-sidebar` 材质，与中间内容区分层。

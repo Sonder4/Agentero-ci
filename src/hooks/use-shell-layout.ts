@@ -26,6 +26,7 @@ import {
 	setLastAppliedPreset,
 	setLayoutMode,
 	setRightSidebarOpenState,
+	setRightSidebarTab,
 	setSidebarCollapsedState,
 	uiStore,
 } from "@/lib/shell/ui-store";
@@ -345,6 +346,7 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 		type ImmersiveSnapshot = {
 			leftCollapsed: boolean;
 			rightOpen: boolean;
+			rightTab: ReturnType<typeof uiStore.getState>["rightSidebarTab"];
 			leftPx: number;
 			rightPx: number;
 			maximized: boolean;
@@ -402,6 +404,7 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			immersiveSnapshot = {
 				leftCollapsed: state.sidebarCollapsed,
 				rightOpen: state.rightSidebarOpen,
+				rightTab: state.rightSidebarTab,
 				leftPx: state.sidebarCollapsed
 					? leftWidthPxRef.current
 					: (sidebarPanelRef.current?.getSize().inPixels ??
@@ -477,10 +480,12 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 					leftWidthPxRef.current = snapshot.leftPx;
 					setSidebarCollapsedState(false);
 				}
+				setRightSidebarTab(snapshot.rightTab);
 				if (snapshot.rightOpen) {
 					setRightPx(snapshot.rightPx);
 				} else {
 					setRightCollapsed(true);
+					rightWidthPxRef.current = snapshot.rightPx;
 				}
 			}
 			uiStore.setState({ immersiveReading: false });

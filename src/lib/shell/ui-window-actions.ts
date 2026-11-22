@@ -15,9 +15,15 @@ import {
 
 /** ⌘L — toggle right sidebar (defaults to agent). */
 export function toggleChat(): void {
-	if (uiStore.getState().immersiveReading) return;
+	const { immersiveReading, rightSidebarOpen, rightSidebarTab } =
+		uiStore.getState();
+	if (immersiveReading) {
+		if (rightSidebarOpen && rightSidebarTab === "agent")
+			layout()?.setRightCollapsed(true);
+		else openRightTab("agent");
+		return;
+	}
 	setLayoutMode("custom");
-	const { rightSidebarOpen, rightSidebarTab } = uiStore.getState();
 	if (rightSidebarOpen) {
 		layout()?.setRightCollapsed(true);
 		return;
@@ -42,7 +48,7 @@ export function toggleChat(): void {
  * Agent and Annotations).
  */
 export function openRightTab(tab: FeatureViewType): void {
-	setLayoutMode("custom");
+	if (!uiStore.getState().immersiveReading) setLayoutMode("custom");
 	void import("@/lib/shell/feature-window").then(
 		async ({ preferFeatureWindow }) => {
 			if (await preferFeatureWindow(tab)) return;
