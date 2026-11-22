@@ -1,5 +1,5 @@
 /**
- * Research / Writing switch at the top of the left rail. Each mode keeps its
+ * Research / Writing switch in the window navigation. Each mode keeps its
  * own tabs; the switch swaps the whole workspace.
  */
 
@@ -32,9 +32,11 @@ const MODES: {
 export function WorkspaceModeSwitch({
 	value,
 	onChange,
+	compact = false,
 }: {
 	value: WorkspaceMode;
 	onChange: (next: WorkspaceMode) => void;
+	compact?: boolean;
 }) {
 	const { t } = useTranslation("sidebar");
 	const tabs = useRef<Partial<Record<WorkspaceMode, HTMLButtonElement>>>({});
@@ -79,7 +81,9 @@ export function WorkspaceModeSwitch({
 						)}
 					>
 						<Icon className="size-3.5 shrink-0" aria-hidden />
-						<span className="truncate">{t(labelKey)}</span>
+						<span className={compact ? "sr-only" : "truncate"}>
+							{t(labelKey)}
+						</span>
 					</button>
 				);
 			})}

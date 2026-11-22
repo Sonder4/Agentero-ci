@@ -22,7 +22,6 @@ import {
 } from "@/components/sidebar/file-tree";
 import { PaperInfoPanel } from "@/components/sidebar/paper-info-panel";
 import { useTexProject } from "@/components/sidebar/use-tex-project";
-import { WorkspaceModeSwitch } from "@/components/writing/workspace-mode-switch";
 import { WritingOutline } from "@/components/writing/writing-outline";
 import {
 	useLibraryStore,
@@ -93,7 +92,6 @@ import {
 	selectTrash,
 } from "@/lib/workspace/actions";
 import { workspaceModeStore } from "@/lib/workspace/mode";
-import { setWorkspaceMode } from "@/lib/workspace/mode-switch";
 import { bindWritingVault } from "@/lib/writing/store";
 
 // Stable callbacks so the memoized header / tree bail out on unrelated renders.
@@ -322,14 +320,6 @@ export function VaultSidebar() {
 				/>
 			</div>
 			<div className="flex min-h-0 flex-1 flex-col">
-				{vaultPath ? (
-					<div className="shrink-0 px-2 pb-1.5">
-						<WorkspaceModeSwitch
-							value={workspaceMode}
-							onChange={setWorkspaceMode}
-						/>
-					</div>
-				) : null}
 				<div className="flex min-h-0 flex-1 flex-col pl-1">
 					<FileTree
 						ref={fileTreeRef}

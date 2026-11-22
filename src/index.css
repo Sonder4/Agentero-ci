@@ -1419,6 +1419,12 @@ body.agentero-dockview-dragging * {
 	display: flex;
 }
 
+.agentero-dock-global
+	.dv-right-actions-container:has([data-writing-navigation]) {
+	min-width: 0;
+	max-width: calc(100% - 4rem);
+}
+
 /*
  * Code block syntax highlighting. lowlight (via @platejs/code-block) emits
  * highlight.js token class names (.hljs-keyword etc.) on code_syntax leaves;

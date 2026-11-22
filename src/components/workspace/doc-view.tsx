@@ -148,6 +148,7 @@ export type DocViewTextProps = {
 };
 
 export type DocViewProps = {
+	writingToolbarHost?: HTMLElement;
 	/** Primary tab or split pane (shared fields). */
 	tab: DocTab;
 	active: boolean;
@@ -659,6 +660,7 @@ export function DocView(props: DocViewProps) {
 	if (vaultPath && tab.writingRoot && (active || keepMounted)) {
 		return (
 			<TexProjectView
+				toolbarHost={props.writingToolbarHost}
 				panelId={tab.id}
 				sourcePath={tab.path}
 				projectRoot={tab.writingRoot}

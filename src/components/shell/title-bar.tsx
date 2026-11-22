@@ -1,4 +1,4 @@
-import { PanelLeft, Settings } from "lucide-react";
+import { Maximize2, PanelLeft, Settings } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentLogo } from "@/components/agent/agent-logo";
@@ -21,6 +21,7 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { WorkspaceModeSwitch } from "@/components/writing/workspace-mode-switch";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import { useAgentChromeStore } from "@/lib/agent/agent-chrome-store";
 import { openChatGptSidebar } from "@/lib/chatgpt/window";
@@ -29,6 +30,7 @@ import { moveFeatureToWindow } from "@/lib/shell/leaf";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import type { LayoutMode } from "@/lib/shell/ui-store";
 import { openPalette } from "@/lib/shell/ui-store";
+import type { WorkspaceMode } from "@/lib/workspace/mode";
 
 type TitleBarProps = {
 	isMacDesktop: boolean;
@@ -36,6 +38,10 @@ type TitleBarProps = {
 	sidebarCollapsed: boolean;
 	rightSidebarOpen: boolean;
 	layoutMode: LayoutMode;
+	embedded: boolean;
+	workspaceMode?: WorkspaceMode;
+	onChangeWorkspaceMode: (mode: WorkspaceMode) => void;
+	showWritingFullscreen: boolean;
 	onToggleSidebar: () => void;
 	onToggleAgent: () => void;
 	onApplyLayoutMode: (mode: Exclude<LayoutMode, "custom">) => void;
@@ -53,6 +59,10 @@ export const TitleBar = memo(function TitleBar({
 	sidebarCollapsed,
 	rightSidebarOpen,
 	layoutMode,
+	embedded,
+	workspaceMode,
+	onChangeWorkspaceMode,
+	showWritingFullscreen,
 	onToggleSidebar,
 	onToggleAgent,
 	onApplyLayoutMode,
@@ -75,8 +85,11 @@ export const TitleBar = memo(function TitleBar({
 		setAgentWindowMenuOpen(true);
 	};
 
+	const Header = embedded ? "div" : WindowHeader;
 	return (
-		<WindowHeader>
+		<Header
+			className={embedded ? "flex h-full shrink-0 items-center" : undefined}
+		>
 			{/* Collapses in native fullscreen, where macOS hides the lights. */}
 			{isMacDesktop ? (
 				<TrafficLightSpacer />
@@ -114,6 +127,13 @@ export const TitleBar = memo(function TitleBar({
 									})}
 						</TooltipContent>
 					</Tooltip>
+					{workspaceMode ? (
+						<WorkspaceModeSwitch
+							value={workspaceMode}
+							onChange={onChangeWorkspaceMode}
+							compact
+						/>
+					) : null}
 				</div>
 				{/* Drag region fills the middle — document tabs are in dockview. */}
 				<div className="min-w-0 flex-1 self-stretch" data-tauri-drag-region />
@@ -124,6 +144,25 @@ export const TitleBar = memo(function TitleBar({
 						onValueChange={onApplyLayoutMode}
 						onToggleImmersive={onToggleImmersive}
 					/>
+					{showWritingFullscreen ? (
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-sm"
+									aria-label={t("commands.immersiveReading")}
+									data-ui-action="writing.fullscreen"
+									onClick={onToggleImmersive}
+								>
+									<Maximize2 className="size-3.5" aria-hidden />
+								</Button>
+							</TooltipTrigger>
+							<TooltipContent side="bottom">
+								{t("commands.immersiveReading")}
+							</TooltipContent>
+						</Tooltip>
+					) : null}
 					{/*
 					 * Left click toggles the rail. Right click opens this menu.
 					 * A cursor-anchored context menu is clipped against the right
@@ -283,6 +322,6 @@ export const TitleBar = memo(function TitleBar({
 					) : null}
 				</div>
 			</TooltipProvider>
-		</WindowHeader>
+		</Header>
 	);
 });

@@ -6,7 +6,13 @@
  * whole App.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { registerPdfHandle } from "@/components/viewer";
@@ -109,7 +115,11 @@ function handleLibraryColumnsChange(cols: LibraryColumnPref[]): void {
 	patchSettings({ libraryColumns: cols });
 }
 
-export function WorkspaceHost() {
+export function WorkspaceHost({
+	writingWindowControls,
+}: {
+	writingWindowControls?: ReactNode;
+}) {
 	const { t } = useTranslation(["app"]);
 	const vaultPath = useVaultStore((s) => s.vaultPath);
 	const treeLoading = useVaultStore((s) => s.treeLoading);
@@ -423,6 +433,7 @@ export function WorkspaceHost() {
 				<WritingEmptyState vaultPath={vaultPath} />
 			) : null}
 			<DockWorkspace
+				writingWindowControls={writingWindowControls}
 				ref={registerDockHandle}
 				tabs={tabs}
 				activePanelId={activeTabId}

@@ -5,14 +5,9 @@
  * collapsible pane on the left; it stays mounted while collapsed so its
  * autosave and flush keep working. Neither side can join a notes group alone.
  */
-import {
-	Code2,
-	FileText,
-	GitCompareArrows,
-	Maximize2,
-	Minimize2,
-} from "lucide-react";
+import { Code2, FileText, GitCompareArrows } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { usePanelRef } from "react-resizable-panels";
 import { useStore } from "zustand";
@@ -31,7 +26,6 @@ import { useTexRoot } from "@/hooks/use-tex-root";
 import { normalizePath } from "@/lib/core/path";
 import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { cn } from "@/lib/core/utils";
-import { layout } from "@/lib/shell/ui-store";
 import { reviewStore, setProjectView } from "@/lib/writing/review";
 import { WritingReviewChanges } from "./writing-change-review";
 import { ProjectPdf } from "./writing-desk";
@@ -48,6 +42,7 @@ export function TexProjectView({
 	vaultPath,
 	active,
 	panelId,
+	toolbarHost,
 	children,
 }: {
 	sourcePath: string;
@@ -55,6 +50,7 @@ export function TexProjectView({
 	vaultPath: string;
 	active: boolean;
 	panelId: string;
+	toolbarHost?: HTMLElement;
 	children: ReactNode;
 }) {
 	const { t } = useTranslation("sidebar");
@@ -101,99 +97,84 @@ export function TexProjectView({
 		rememberSource(open);
 	};
 
+	const inlineToolbar = !immersive ? toolbarHost : undefined;
+	const toolbar = (
+		<div
+			data-writing-chrome
+			aria-hidden={immersive && !chromeShown ? true : undefined}
+			className={cn(
+				"flex h-9 shrink-0 items-stretch",
+				!inlineToolbar && "border-b border-border bg-muted/70",
+				immersive &&
+					"absolute inset-x-0 top-0 z-40 bg-background/90 shadow-sm backdrop-blur transition-opacity duration-200",
+				immersive && !chromeShown && "pointer-events-none opacity-0",
+			)}
+		>
+			<div className="flex shrink-0 items-center gap-1 pl-1.5">
+				<button
+					type="button"
+					aria-pressed={sourceOpen}
+					aria-label={t("writing.sourceToggle")}
+					title={t("writing.sourceToggle")}
+					data-ui-action="writing.source.toggle"
+					onClick={toggleSource}
+					className={cn(
+						"flex h-7 items-center gap-1 rounded-md px-2 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+						sourceOpen
+							? "bg-background text-foreground"
+							: "text-muted-foreground hover:text-foreground",
+					)}
+				>
+					<Code2 className="size-3.5" aria-hidden />
+					{t("writing.source")}
+				</button>
+				{reviewCount !== null ? (
+					<fieldset
+						aria-label={t("writing.review.viewSwitch")}
+						className="flex items-center rounded-md bg-muted p-0.5"
+					>
+						<ViewButton
+							action="writing.view.pdf"
+							pressed={view === "pdf"}
+							onClick={() => setProjectView("pdf")}
+						>
+							<FileText className="size-3.5" aria-hidden />
+							PDF
+						</ViewButton>
+						<ViewButton
+							action="writing.view.changes"
+							pressed={view === "changes"}
+							onClick={() => setProjectView("changes")}
+						>
+							<GitCompareArrows className="size-3.5" aria-hidden />
+							{t("writing.review.changes")}
+							<span className="tabular-nums text-muted-foreground">
+								{reviewCount}
+							</span>
+						</ViewButton>
+					</fieldset>
+				) : null}
+			</div>
+			{view === "changes" ? (
+				<WritingReviewBar />
+			) : (
+				<WritingPdfBar
+					rootFile={root}
+					livePreview={live}
+					onLivePreviewChange={setLive}
+					manageSync={active}
+				/>
+			)}
+		</div>
+	);
+
 	return (
 		<WritingSelectionGroupContext.Provider value={selectionGroup}>
 			<div
 				ref={rootRef}
 				className="relative flex min-h-0 min-w-0 flex-1 flex-col"
 			>
-				<div
-					data-writing-chrome
-					aria-hidden={immersive && !chromeShown ? true : undefined}
-					className={cn(
-						"flex h-9 shrink-0 items-stretch border-b border-border bg-muted/70",
-						immersive &&
-							"absolute inset-x-0 top-0 z-40 bg-background/90 shadow-sm backdrop-blur transition-opacity duration-200",
-						immersive && !chromeShown && "pointer-events-none opacity-0",
-					)}
-				>
-					<div className="flex shrink-0 items-center gap-1 pl-1.5">
-						<button
-							type="button"
-							aria-pressed={sourceOpen}
-							aria-label={t("writing.sourceToggle")}
-							title={t("writing.sourceToggle")}
-							data-ui-action="writing.source.toggle"
-							onClick={toggleSource}
-							className={cn(
-								"flex h-7 items-center gap-1 rounded-md px-2 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
-								sourceOpen
-									? "bg-background text-foreground"
-									: "text-muted-foreground hover:text-foreground",
-							)}
-						>
-							<Code2 className="size-3.5" aria-hidden />
-							{t("writing.source")}
-						</button>
-						{reviewCount !== null ? (
-							<fieldset
-								aria-label={t("writing.review.viewSwitch")}
-								className="flex items-center rounded-md bg-muted p-0.5"
-							>
-								<ViewButton
-									action="writing.view.pdf"
-									pressed={view === "pdf"}
-									onClick={() => setProjectView("pdf")}
-								>
-									<FileText className="size-3.5" aria-hidden />
-									PDF
-								</ViewButton>
-								<ViewButton
-									action="writing.view.changes"
-									pressed={view === "changes"}
-									onClick={() => setProjectView("changes")}
-								>
-									<GitCompareArrows className="size-3.5" aria-hidden />
-									{t("writing.review.changes")}
-									<span className="tabular-nums text-muted-foreground">
-										{reviewCount}
-									</span>
-								</ViewButton>
-							</fieldset>
-						) : null}
-					</div>
-					{view === "changes" ? (
-						<WritingReviewBar />
-					) : (
-						<WritingPdfBar
-							rootFile={root}
-							livePreview={live}
-							onLivePreviewChange={setLive}
-							manageSync={active}
-						/>
-					)}
-					<div className="flex shrink-0 items-center pr-1.5">
-						<button
-							type="button"
-							aria-pressed={immersive}
-							aria-label={t(
-								immersive ? "writing.fullscreenExit" : "writing.fullscreen",
-							)}
-							title={t(
-								immersive ? "writing.fullscreenExit" : "writing.fullscreen",
-							)}
-							data-ui-action="writing.fullscreen"
-							onClick={() => layout()?.toggleImmersiveReading()}
-							className="flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-						>
-							{immersive ? (
-								<Minimize2 className="size-3.5" aria-hidden />
-							) : (
-								<Maximize2 className="size-3.5" aria-hidden />
-							)}
-						</button>
-					</div>
-				</div>
+				{inlineToolbar ? createPortal(toolbar, inlineToolbar) : toolbar}
 				<div className="relative min-h-0 flex-1">
 					<ResizableGroup
 						orientation="horizontal"

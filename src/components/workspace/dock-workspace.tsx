@@ -18,6 +18,7 @@ import {
 	type DockviewWillDropEvent,
 	type GetTabContextMenuItemsParams,
 	type GetTabGroupChipContextMenuItemsParams,
+	type IDockviewHeaderActionsProps,
 	type IDockviewPanelProps,
 } from "dockview-react";
 import { FileCode2 } from "lucide-react";
@@ -26,6 +27,7 @@ import {
 	createContext,
 	forwardRef,
 	memo,
+	type ReactNode,
 	useCallback,
 	useContext,
 	useEffect,
@@ -177,6 +179,9 @@ export type DockWorkspaceHandle = DockHandle;
 type WorkspaceCtx = {
 	tabsById: Map<string, DocTab>;
 	activePanelId: string | null;
+	writingWindowControls: ReactNode;
+	writingToolbarHost: { panelId: string; element: HTMLElement } | null;
+	setWritingToolbarHost(host: WorkspaceCtx["writingToolbarHost"]): void;
 	centerProps: Omit<DocViewProps, "tab" | "active" | "keepMounted">;
 	keepMountedIds: Set<string>;
 	onToggleHtmlMode: (panelId: string) => void;
@@ -193,8 +198,13 @@ function useWorkspace(): WorkspaceCtx {
 
 function WorkspacePane(props: IDockviewPanelProps<{ panelId: string }>) {
 	const immersiveReading = useStore(uiStore, (s) => s.immersiveReading);
-	const { tabsById, activePanelId, centerProps, keepMountedIds } =
-		useWorkspace();
+	const {
+		tabsById,
+		activePanelId,
+		centerProps,
+		keepMountedIds,
+		writingToolbarHost,
+	} = useWorkspace();
 	const panelId = props.params.panelId;
 	const tab = tabsById.get(panelId) ?? null;
 	if (!tab) {
@@ -210,7 +220,7 @@ function WorkspacePane(props: IDockviewPanelProps<{ panelId: string }>) {
 	const active = focused || notesActive;
 	return (
 		<div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
-			{!immersiveReading && (
+			{!immersiveReading && !tab.writingRoot && (
 				<PaperPathBar tab={tab} vaultPath={centerProps.vaultPath} />
 			)}
 			<DocView
@@ -218,7 +228,40 @@ function WorkspacePane(props: IDockviewPanelProps<{ panelId: string }>) {
 				tab={tab}
 				active={active}
 				keepMounted={keepMountedIds.has(tab.id)}
+				writingToolbarHost={
+					writingToolbarHost?.panelId === panelId
+						? writingToolbarHost.element
+						: undefined
+				}
 			/>
+		</div>
+	);
+}
+
+function WritingHeaderActions({
+	activePanel,
+	isGroupActive,
+}: IDockviewHeaderActionsProps) {
+	const { tabsById, writingWindowControls, setWritingToolbarHost } =
+		useWorkspace();
+	const panelId = activePanel?.id;
+	const setHost = useCallback(
+		(element: HTMLDivElement | null) =>
+			setWritingToolbarHost(element && panelId ? { panelId, element } : null),
+		[panelId, setWritingToolbarHost],
+	);
+	if (!isGroupActive || !panelId || !tabsById.get(panelId)?.writingRoot)
+		return null;
+	return (
+		<div
+			className="flex h-full min-w-0 items-center"
+			data-writing-navigation
+			data-titlebar={writingWindowControls ? "" : undefined}
+		>
+			<div className="h-full max-w-[min(42vw,32rem)] overflow-x-auto [scrollbar-width:none]">
+				<div ref={setHost} className="flex h-full min-w-max items-stretch" />
+			</div>
+			{writingWindowControls}
 		</div>
 	);
 }
@@ -370,6 +413,7 @@ function onWorkspaceTabCloseKey(event: KeyboardEvent): void {
 }
 
 type DockWorkspaceProps = {
+	writingWindowControls?: ReactNode;
 	tabs: DocTab[];
 	activePanelId: string | null;
 	/** Global dockview layout snapshot (null = rebuild from panel list). */
@@ -407,6 +451,7 @@ export const DockWorkspace = memo(
 			layout,
 			keepMountedIds,
 			centerProps,
+			writingWindowControls,
 			onActivePanelChange,
 			onVisiblePanelIdsChange,
 			onClosePanel,
@@ -419,6 +464,8 @@ export const DockWorkspace = memo(
 		ref,
 	) {
 		const { t } = useTranslation(["app", "viewer"]);
+		const [writingToolbarHost, setWritingToolbarHost] =
+			useState<WorkspaceCtx["writingToolbarHost"]>(null);
 		const apiRef = useRef<DockviewApi | null>(null);
 		useEffect(
 			() =>
@@ -588,12 +635,22 @@ export const DockWorkspace = memo(
 			() => ({
 				tabsById,
 				activePanelId,
+				writingWindowControls,
+				writingToolbarHost,
+				setWritingToolbarHost,
 				centerProps,
 				keepMountedIds: keepSet,
 				onToggleHtmlMode: (panelId) => onToggleHtmlRef.current(panelId),
 				onClosePanel: (panelId) => onCloseRef.current(panelId),
 			}),
-			[tabsById, activePanelId, centerProps, keepSet],
+			[
+				tabsById,
+				activePanelId,
+				centerProps,
+				keepSet,
+				writingWindowControls,
+				writingToolbarHost,
+			],
 		);
 
 		/** onReady only: add missing / remove stale after restore. */
@@ -1213,6 +1270,7 @@ export const DockWorkspace = memo(
 						theme={agenteroDockTheme}
 						components={components}
 						tabComponents={tabComponents}
+						rightHeaderActionsComponent={WritingHeaderActions}
 						defaultTabComponent={WorkspaceTab}
 						disableFloatingGroups
 						// Tauri WKWebView: HTML5 DnD is unreliable; pointer covers mouse+touch.

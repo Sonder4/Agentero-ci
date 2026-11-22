@@ -9,6 +9,7 @@
 import { FolderOpen } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
 import { OnboardingRoot } from "@/components/onboarding/onboarding-root";
 import { AppDialogs } from "@/components/shell/app-dialogs";
 import { BackgroundTasksPanel } from "@/components/shell/background-tasks-panel";
@@ -31,7 +32,11 @@ import { WritingDialogs } from "@/components/writing/writing-dialogs";
 import { useAgentCatalogPrefetch } from "@/hooks/use-agent-catalog-prefetch";
 import { useAppBootstrap } from "@/hooks/use-app-bootstrap";
 import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
-import { useUiStore, useVaultStore } from "@/hooks/use-app-stores";
+import {
+	useUiStore,
+	useVaultStore,
+	useWorkspaceStore,
+} from "@/hooks/use-app-stores";
 import { useConfigReminders } from "@/hooks/use-config-reminders";
 import { useConnectorSync } from "@/hooks/use-connector-sync";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
@@ -134,6 +139,8 @@ import {
 	splitActivePane,
 } from "@/lib/workspace/actions";
 import { toggleActiveMarkdownSource } from "@/lib/workspace/markdown-source-toggle";
+import { workspaceModeStore } from "@/lib/workspace/mode";
+import { setWorkspaceMode } from "@/lib/workspace/mode-switch";
 import { getActiveTab, workspaceStore } from "@/lib/workspace/store";
 
 // macOS keeps native traffic lights (Overlay title bar) and a native menu bar.
@@ -177,10 +184,15 @@ function toggleImmersiveReading(): void {
 }
 
 /** Title bar wrapper: subscribes to tabs/ui itself so the shell stays still. */
-function AppTitleBar() {
+function AppTitleBar({ embedded = false }: { embedded?: boolean }) {
 	const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
 	const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen);
 	const layoutMode = useUiStore((s) => s.layoutMode);
+	const workspaceMode = useStore(workspaceModeStore, (s) => s.mode);
+	const hasVault = useVaultStore((s) => s.vaultPath !== null);
+	const showWritingFullscreen = useWorkspaceStore(({ tabs, activeTabId }) =>
+		tabs.some((tab) => tab.id === activeTabId && Boolean(tab.writingRoot)),
+	);
 	// PERF: stable identity — an inline arrow would break TitleBar's memo.
 	const applyLayoutMode = useCallback(
 		(mode: Exclude<LayoutMode, "custom">) => layout()?.applyLayoutMode(mode),
@@ -194,6 +206,10 @@ function AppTitleBar() {
 			sidebarCollapsed={sidebarCollapsed}
 			rightSidebarOpen={rightSidebarOpen}
 			layoutMode={layoutMode}
+			embedded={embedded}
+			workspaceMode={hasVault ? workspaceMode : undefined}
+			onChangeWorkspaceMode={setWorkspaceMode}
+			showWritingFullscreen={showWritingFullscreen}
 			onToggleSidebar={toggleSidebar}
 			onToggleAgent={toggleChat}
 			onApplyLayoutMode={applyLayoutMode}
@@ -256,6 +272,9 @@ export default function App() {
 	// Vault backfill prompt: lib decides when, this window renders the toast.
 	usePaperBackfillPrompt();
 	const vaultPath = useVaultStore((s) => s.vaultPath);
+	const mergeWritingHeader = useWorkspaceStore(({ tabs, activeTabId }) =>
+		tabs.some((tab) => tab.id === activeTabId && Boolean(tab.writingRoot)),
+	);
 	const {
 		sidebarPanelRef,
 		rightSidebarPanelRef,
@@ -546,7 +565,10 @@ export default function App() {
 				  macOS title bar (traffic lights row): Tauri Overlay + hiddenTitle.
 				  Height must match trafficLightPosition math in tao (≈32px → h-8).
 				*/}
-					{!immersiveReading && <AppTitleBar />}
+					{!immersiveReading &&
+						(!mergeWritingHeader || !vaultPath || isMacDesktop) && (
+							<AppTitleBar />
+						)}
 
 					<ErrorBoundary label="workspace">
 						<ResizableGroup
@@ -655,7 +677,15 @@ export default function App() {
 										<WelcomeCenter />
 									) : (
 										<div className="relative h-full min-h-0 flex-1 overflow-hidden">
-											<WorkspaceHost />
+											<WorkspaceHost
+												writingWindowControls={
+													!immersiveReading &&
+													mergeWritingHeader &&
+													!isMacDesktop ? (
+														<AppTitleBar embedded />
+													) : undefined
+												}
+											/>
 											<WritingDialogs />
 										</div>
 									)}
