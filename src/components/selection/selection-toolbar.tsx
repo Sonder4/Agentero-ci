@@ -104,6 +104,8 @@ type SelectionToolbarIconButtonProps = {
 	disabled?: boolean;
 	/** Pressed state for toggle actions such as the markup shape. */
 	pressed?: boolean;
+	/** Stable `data-ui-action` id for CLI-driven tests. */
+	action?: string;
 	className?: string;
 	children: React.ReactNode;
 };
@@ -117,6 +119,7 @@ export function SelectionToolbarIconButton({
 	onClick,
 	disabled,
 	pressed,
+	action,
 	className,
 	children,
 }: SelectionToolbarIconButtonProps) {
@@ -130,6 +133,7 @@ export function SelectionToolbarIconButton({
 					aria-label={shortcut !== undefined ? `${label} ${shortcut}` : label}
 					aria-keyshortcuts={shortcut?.length === 1 ? shortcut : undefined}
 					aria-pressed={pressed}
+					data-ui-action={action}
 					disabled={disabled}
 					className={cn(
 						pressed &&

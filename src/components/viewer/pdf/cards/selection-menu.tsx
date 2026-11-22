@@ -1,4 +1,4 @@
-import { Bookmark, MessageSquare } from "lucide-react";
+import { Bookmark, Code2, MessageSquare, PenLine } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChatGPTIcon } from "@/components/agent/open-in-chat";
@@ -51,6 +51,12 @@ type SelectionMenuProps = {
 	onCopy?: () => Promise<boolean>;
 	onBookmark?: () => void;
 	onNote?: (shape: PdfTextMarkupKind) => void;
+	/** Writing PDF: jump to the selection's LaTeX source. */
+	onShowSource?: () => void;
+	/** Writing PDF: add the selection to chat with a rewrite request. */
+	onRewrite?: () => void;
+	/** Icon-only actions; names and shortcuts show in tooltips. */
+	iconOnly?: boolean;
 	showHighlight?: boolean;
 	showTranslate?: boolean;
 	contributionContext?: MenuContext;
@@ -68,6 +74,9 @@ export function SelectionMenu({
 	onCopy,
 	onBookmark,
 	onNote,
+	onShowSource,
+	onRewrite,
+	iconOnly,
 	showHighlight = true,
 	showTranslate = true,
 	contributionContext,
@@ -145,6 +154,34 @@ export function SelectionMenu({
 			},
 		});
 	}
+	const writingActions =
+		onShowSource || onRewrite ? (
+			<>
+				{onShowSource ? (
+					<SelectionToolbarIconButton
+						label={t("selection.showSource")}
+						shortcut="S"
+						action="pdf.selection.source"
+						onClick={onShowSource}
+					>
+						<Code2 className="size-3.5" />
+					</SelectionToolbarIconButton>
+				) : null}
+				{onRewrite ? (
+					<SelectionToolbarIconButton
+						label={t("selection.rewrite")}
+						shortcut="R"
+						action="pdf.selection.rewrite"
+						onClick={onRewrite}
+					>
+						<PenLine className="size-3.5" />
+					</SelectionToolbarIconButton>
+				) : null}
+				{onCopy || (showTranslate && onTranslate) ? (
+					<SelectionToolbarDivider />
+				) : null}
+			</>
+		) : null;
 	return (
 		<SelectionActionMenu
 			screen={screen}
@@ -153,13 +190,15 @@ export function SelectionMenu({
 			onAddToChat={onAddToChat}
 			onTranslate={showTranslate ? onTranslate : undefined}
 			onCopy={onCopy}
+			iconOnly={iconOnly}
 			anchorRef={dividerRef}
 			expandingRef={colorsRef}
 			expandedWidth={HIGHLIGHT_COLOR_STACK_EXPANDED_W}
 			collapsedWidth={HIGHLIGHT_COLOR_STACK_COLLAPSED_W}
 			shortcutActions={showPalette ? shortcutActions : undefined}
 			beforeActions={
-				showHighlight && (showPalette || onNote) ? (
+				writingActions ??
+				(showHighlight && (showPalette || onNote) ? (
 					<>
 						{showPalette && (
 							<HighlightColorStack
@@ -186,7 +225,7 @@ export function SelectionMenu({
 							/>
 						)}
 					</>
-				) : undefined
+				) : undefined)
 			}
 			moreActions={moreActions.length > 0 ? moreActions : undefined}
 			afterActions={

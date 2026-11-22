@@ -23,6 +23,12 @@ import {
 	syncTexHighlightBox,
 } from "@/lib/tex/synctex-geometry";
 
+/** Jump to the source of a page point given as 0–1 fractions of the page box. */
+export type SyncTexToSource = (
+	pageIndex: number,
+	fraction: { x: number; y: number },
+) => boolean;
+
 export function usePdfSyncTex(options: {
 	docId: string;
 	tabId: string;
@@ -35,7 +41,7 @@ export function usePdfSyncTex(options: {
 	docCapRef: RefObject<
 		ReturnType<typeof useDocumentManagerCapability>["provides"]
 	>;
-}): void {
+}): SyncTexToSource {
 	const latest = useRef(options);
 	latest.current = options;
 	const { provides: scrollCapability } = useScrollCapability();
@@ -66,6 +72,20 @@ export function usePdfSyncTex(options: {
 			return true;
 		},
 		[pdfPath],
+	);
+
+	const syncToSource = useCallback<SyncTexToSource>(
+		(index, fraction) => {
+			const size =
+				latest.current.docCapRef.current?.getDocument(docId)?.pages[index]
+					?.size;
+			if (!size || !rootPath) return false;
+			const point = { x: fraction.x * size.width, y: fraction.y * size.height };
+			// Later ← presses reuse this point, as after a click.
+			lastPoint.current = { docId, index, ...point };
+			return syncBackward(index, point);
+		},
+		[docId, rootPath, syncBackward],
 	);
 
 	const pagePoint = useCallback(
@@ -305,4 +325,6 @@ export function usePdfSyncTex(options: {
 			clear();
 		};
 	}, [docId, hostRef, pagePoint, pdfPath, scope]);
+
+	return syncToSource;
 }

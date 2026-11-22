@@ -155,6 +155,7 @@ import {
 } from "@/hooks/use-app-stores";
 import { useAutoHideChrome } from "@/hooks/use-auto-hide-chrome";
 import { presentAgentComposer } from "@/lib/agent/composer-focus";
+import { setPendingAgentComposerPrompt } from "@/lib/agent/composer-seed";
 import {
 	createSelectionContext,
 	pinSelection,
@@ -869,7 +870,7 @@ function PdfViewerInner({
 		"[data-pdf-chrome]",
 	);
 	usePdfImmersivePosition(docId, hostRef, zoomCapRef);
-	usePdfSyncTex({
+	const syncToSource = usePdfSyncTex({
 		docId,
 		tabId: baseDocId,
 		rootPath: texRootPath,
@@ -2448,6 +2449,20 @@ function PdfViewerInner({
 		);
 		closeSelectionMenu();
 	}, [selectionMenu, bookmarkSelection, closeSelectionMenu]);
+	// Writing PDFs: jump from the selection to its LaTeX, or hand it to the
+	// Agent with a rewrite request.
+	const writingSelection = syncTexScope === "writing" && Boolean(texRootPath);
+	const handleShowSource = useCallback(() => {
+		const rect = selectionMenu?.anchor.rects[0];
+		if (!selectionMenu || !rect) return;
+		const page = selectionMenu.anchor.page - 1;
+		closeSelectionMenu();
+		syncToSource(page, { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 });
+	}, [selectionMenu, closeSelectionMenu, syncToSource]);
+	const handleRewrite = useCallback(() => {
+		handleMenuAddToChat();
+		setPendingAgentComposerPrompt(t("selection.rewritePrompt"));
+	}, [handleMenuAddToChat, t]);
 	const contributionPaperId = paperMeta?.id?.trim() || undefined;
 	const canMarkSelection =
 		!isRemotePaper && !plainViewer && Boolean(selectionMenu?.pages.length);
@@ -2464,6 +2479,8 @@ function PdfViewerInner({
 				canBookmark && selectionMenu?.pages.length
 					? handleBookmarkSelection
 					: undefined,
+			onShowSource: writingSelection ? handleShowSource : undefined,
+			onRewrite: writingSelection ? handleRewrite : undefined,
 			showHighlight: canMarkSelection,
 			showTranslate:
 				!selectionMenu?.fromTranslation && !isRemotePaper && !plainViewer,
@@ -2487,6 +2504,9 @@ function PdfViewerInner({
 			handleMenuCopy,
 			canBookmark,
 			handleBookmarkSelection,
+			writingSelection,
+			handleShowSource,
+			handleRewrite,
 			isRemotePaper,
 			vaultPath,
 			paperRelPath,

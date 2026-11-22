@@ -1,4 +1,11 @@
-import { BookA, Check, ChevronDown, Copy, Languages } from "lucide-react";
+import {
+	BookA,
+	Check,
+	ChevronDown,
+	Copy,
+	Languages,
+	MessageSquarePlus,
+} from "lucide-react";
 import {
 	type ReactNode,
 	type RefObject,
@@ -87,6 +94,8 @@ export type SelectionActionMenuProps = {
 	expandedWidth?: number;
 	/** Collapsed palette width; keeps expansion to the left of the actions. */
 	collapsedWidth?: number;
+	/** Show Add to chat as an icon; its name and shortcut move to the tooltip. */
+	iconOnly?: boolean;
 };
 
 const EDGE = 12;
@@ -167,6 +176,7 @@ export function SelectionActionMenu({
 	expandingRef,
 	expandedWidth = 0,
 	collapsedWidth = 0,
+	iconOnly = false,
 }: SelectionActionMenuProps) {
 	const { t } = useTranslation("viewer");
 	const dictionarySetting = useStore(
@@ -393,7 +403,18 @@ export function SelectionActionMenu({
 
 				{(hasMoreMenu || onAddToChat) && <SelectionToolbarDivider />}
 				<div className="flex shrink-0 items-center">
-					{onAddToChat && (
+					{onAddToChat && iconOnly ? (
+						<SelectionToolbarIconButton
+							label={t("selection.addToChat")}
+							shortcut={addToChatShortcut}
+							action="selection.addToChat"
+							className={hasMoreMenu ? "rounded-r-none" : undefined}
+							onClick={onAddToChat}
+						>
+							<MessageSquarePlus className="size-3.5" />
+						</SelectionToolbarIconButton>
+					) : null}
+					{onAddToChat && !iconOnly && (
 						<SelectionToolbarAction
 							label={t("selection.addToChat")}
 							shortcut={addToChatShortcut}
