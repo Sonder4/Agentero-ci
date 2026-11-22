@@ -10,7 +10,7 @@
 - **原稿**（`writing.manuscript.open`）打开主文件；左侧箭头（`writing.manuscript.files`）在原稿下方展开这篇论文的文件，沿用文件树的重命名、移动、删除。展开状态记在 `agentero.writingFilesOpen.v1`。
 - **版本管理**（`writing.sidebar.history`）打开与工具栏「历史」相同的修改历史：每篇论文是独立的 Git 仓库，可查看每一版的改动并回退；工具栏「上传」提交这篇论文并推送到它自己的远端（见下文）。**审阅改动**（`writing.sidebar.review`）与工具栏同名按钮相同。
 - **任务**：「新建任务」（`writing.task.new`）在右侧 Agent 栏开一个新对话，第一条消息发出后它成为这篇论文的任务；写作模式下从 Agent 栏直接开始的对话也记到当前论文。每行显示对话标题和所用 Agent，进行中时带转圈。任务可搜索（`writing.task.search`），每行的 ⋯（`writing.task.more`）可重命名、置顶、归档和删除（`writing.task.delete`，确认后连同 Agent 对话一起删除，与会话历史里的删除相同），双击也可重命名；重命名改的就是该 Agent 会话的名称，与会话历史里的重命名相同。列表操作（`writing.task.listActions`）可全部归档，也可从会话历史把已有对话加入当前论文的任务，归档的任务折叠在「已归档任务」里。对话内容仍存在 Agent 会话历史中，左栏只按 Vault 在 `agentero.writingTasks.v1` 记录所属论文、置顶和归档（`src/lib/writing/tasks.ts`）；点任务通过 `src/lib/agent/panel-requests.ts` 让 Agent 栏打开对应会话。
-- 底部保留「结构」大纲。
+- 底部保留「结构」大纲，独立滚动。窗口变矮时，展开的原稿文件列表先缩短，文件仍可滚动查看。上方空间不足时，论文和任务区域可整体滚动，仍能到达「新建任务」和搜索框。键盘或脚本聚焦屏幕外的控件时，左栏只会纵向滚动，不会横向移位。
 
 ## 项目与文件
 

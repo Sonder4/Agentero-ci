@@ -487,8 +487,8 @@ export function WritingProjectNav({
 	const reviewCount = review?.hunks.length ?? 0;
 	const Disclosure = filesOpen ? ChevronDown : ChevronRight;
 	return (
-		<nav className="flex min-h-0 shrink-0 flex-col gap-px px-1.5 pb-1">
-			<div className={cn(ROW, "pr-1 pl-0")}>
+		<nav className="flex min-h-min flex-col gap-px px-1.5 pb-1">
+			<div className={cn(ROW, "shrink-0 pr-1 pl-0")}>
 				<button
 					type="button"
 					data-ui-action="writing.manuscript.files"
@@ -518,7 +518,11 @@ export function WritingProjectNav({
 				type="button"
 				data-ui-action="writing.sidebar.history"
 				aria-pressed={historyActive}
-				className={cn(ROW, historyActive && FILE_TREE_ROW_SELECTED_STATE)}
+				className={cn(
+					ROW,
+					"shrink-0",
+					historyActive && FILE_TREE_ROW_SELECTED_STATE,
+				)}
 				onClick={() => {
 					if (historyActive) {
 						closeWritingHistory();
@@ -534,7 +538,7 @@ export function WritingProjectNav({
 			<button
 				type="button"
 				data-ui-action="writing.sidebar.review"
-				className={ROW}
+				className={cn(ROW, "shrink-0")}
 				onClick={() => {
 					openWritingFile(project.root, project.root, true);
 					if (review) setProjectView("changes");
@@ -843,7 +847,7 @@ export function WritingTaskList({
 	const archived = matching.filter((row) => row.task.archived);
 	const ArchivedDisclosure = archivedOpen ? ChevronDown : ChevronRight;
 	return (
-		<div className="flex min-h-0 flex-1 flex-col border-sidebar-border border-t pt-1.5">
+		<div className="flex min-h-24 flex-1 flex-col border-sidebar-border border-t pt-1.5">
 			<div className="flex shrink-0 flex-col gap-1 px-1.5">
 				<button
 					type="button"
@@ -1027,10 +1031,11 @@ export function WritingRail({
 						}}
 						files={
 							<div
-								className="flex shrink-0 flex-col pl-3"
-								// Fit the top-level files; deeper folders scroll inside.
+								className="flex min-h-8 flex-col pl-3"
+								// Fit the top-level files; deeper folders scroll inside. In a
+								// short window the list gives way before the tasks do.
 								style={{
-									height: `${Math.min(Math.max(projectNode?.children?.length ?? 1, 1), 8) * 1.75 + 0.25}rem`,
+									flexBasis: `${Math.min(Math.max(projectNode?.children?.length ?? 1, 1), 8) * 1.75 + 0.25}rem`,
 								}}
 							>
 								{renderFiles(projectNode?.children ?? [])}

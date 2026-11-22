@@ -352,7 +352,9 @@ export function VaultSidebar() {
 	return (
 		<>
 			{writingRail ? (
-				<WritingRail vaultPath={writingRail} renderFiles={renderTree} />
+				<div className="agentero-scroll flex min-h-0 flex-1 flex-col">
+					<WritingRail vaultPath={writingRail} renderFiles={renderTree} />
+				</div>
 			) : (
 				<>
 					<div className="shrink-0">

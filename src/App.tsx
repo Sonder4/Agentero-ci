@@ -681,7 +681,7 @@ export default function App() {
 										<aside
 											ref={sidebarAsideRef}
 											data-vault-sidebar
-											className="flex h-full min-h-0 flex-col overflow-hidden bg-sidebar isolate"
+											className="flex h-full min-h-0 flex-col overflow-clip bg-sidebar isolate"
 										>
 											{unifiedChrome ? (
 												<SidebarNavigation variant="rail" />
