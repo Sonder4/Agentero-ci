@@ -295,10 +295,12 @@ export function createAgentSessionStore(): AgentSessionStoreApi {
 					(item) => item.id === session.id && item.agentId === session.agentId,
 				);
 				const current = idx >= 0 ? s.sessions[idx] : undefined;
+				// A user rename (#710) outlives titles derived from the transcript.
+				const locked = current?.titleLocked || session.titleLocked;
 				const hydrated = {
 					...session,
 					...current,
-					...(title !== undefined ? { title } : {}),
+					...(title !== undefined && !locked ? { title } : {}),
 					lines,
 				};
 				const sessions =
