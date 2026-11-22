@@ -65,7 +65,10 @@ export function TexProjectView({
 	);
 	const [splitPosition, setSplitPosition] = useState(SOURCE_SIZE);
 	const sourcePanel = usePanelRef();
-	const selectionGroup = useMemo(createWritingSelectionGroup, []);
+	const selectionGroup = useMemo(
+		() => createWritingSelectionGroup(() => sourcePanel.current?.expand()),
+		[sourcePanel],
+	);
 	const reviewCount = useStore(reviewStore, (state) =>
 		state.task && normalizePath(state.task.rootPath) === normalizePath(root)
 			? state.task.hunks.length

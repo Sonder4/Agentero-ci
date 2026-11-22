@@ -2456,8 +2456,8 @@ function PdfViewerInner({
 		const rect = selectionMenu?.anchor.rects[0];
 		if (!selectionMenu || !rect) return;
 		const page = selectionMenu.anchor.page - 1;
-		closeSelectionMenu();
-		syncToSource(page, { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 });
+		if (syncToSource(page, { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 }))
+			closeSelectionMenu();
 	}, [selectionMenu, closeSelectionMenu, syncToSource]);
 	const handleRewrite = useCallback(() => {
 		handleMenuAddToChat();

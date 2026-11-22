@@ -17,6 +17,7 @@ import {
 } from "@/lib/agent/selection-store";
 import { openChatGptSelectionMenu } from "@/lib/chatgpt/selection-menu";
 import { basenameOf } from "@/lib/core/path";
+import { isTexPath } from "@/lib/workspace/viewer";
 
 /** Last non-empty range. A toolbar click collapses the live selection first. */
 let armedEditorRange: { path: string; from: number; to: number } | null = null;
@@ -121,8 +122,9 @@ export function useTextEditorSelection({
 		if (publishedRef.current) {
 			publishedRef.current = false;
 			clearActiveSelection("markdown");
+			selectionGroup?.announce("clear");
 		}
-	}, []);
+	}, [selectionGroup]);
 
 	const armRef = useRef<(view: EditorView) => void>(() => undefined);
 	armRef.current = (view: EditorView) => {
@@ -158,7 +160,14 @@ export function useTextEditorSelection({
 		);
 		ownedId.current = selectionChatStore.getState().draft?.selection.id ?? null;
 		publishedRef.current = true;
-		selectionGroup?.announce("source");
+		const path = pathRef.current;
+		const start = view.state.doc.line(lineFrom);
+		selectionGroup?.announce(
+			"source",
+			isTexPath(path)
+				? { path, line: lineFrom, column: selection.from - start.from + 1 }
+				: undefined,
+		);
 		publishSelection({
 			text,
 			sourcePath: pathRef.current,
@@ -279,10 +288,10 @@ export function useTextEditorSelection({
 	// Tab close / LRU eviction: drop the live chip this surface published.
 	useEffect(() => {
 		return () => {
-			if (publishedRef.current) clearActiveSelection("markdown");
+			hideMenu();
 			closeSelectionSource(pathRef.current);
 		};
-	}, []);
+	}, [hideMenu]);
 
 	return { selectionListener };
 }

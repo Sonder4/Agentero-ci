@@ -10,7 +10,7 @@ import {
 	type SyncTexLocation,
 	syncTexForward,
 } from "@/lib/tex/host";
-import { validSyncTexLocation } from "@/lib/tex/synctex-geometry";
+import { bestSyncTexLocation } from "@/lib/tex/synctex-geometry";
 import { openTab } from "@/lib/workspace/navigation";
 import { updateTab, workspaceStore } from "@/lib/workspace/store";
 import { findCanonicalTab, isCanonicalView } from "@/lib/workspace/tabs";
@@ -130,7 +130,7 @@ export async function syncTexToPdf(
 			.pdfPath;
 		const matches = await syncTexForward(pdfPath, sourcePath, line, column);
 		if (request !== forwardRequest) return;
-		const target = matches.find(validSyncTexLocation);
+		const target = bestSyncTexLocation(matches);
 		if (!target) {
 			if (report) notifyError(i18n.t("latexPdf:noMatch"));
 			return;
@@ -238,7 +238,7 @@ export async function syncTexAfterBuild(
 			cursor.line,
 			cursor.column,
 		);
-		const target = matches.find(validSyncTexLocation);
+		const target = bestSyncTexLocation(matches);
 		if (target && request === forwardRequest) {
 			// Fresh bytes may already be in the store while React still owns
 			// the old peer. Wait for this exact revision's page layout.

@@ -1,6 +1,19 @@
 import { shellFractionToUnrotatedPdf } from "@/lib/pdf/page-frame";
 import type { SyncTexLocation } from "@/lib/tex/host";
 
+/** SyncTeX's visible-box cutoff is about 23bp. Taller boxes often span a column. */
+export const LINE_BOX_MAX_PT = 24;
+
+export function bestSyncTexLocation(matches: readonly SyncTexLocation[]) {
+	const valid = matches.filter(validSyncTexLocation);
+	return (
+		valid.find(
+			({ width, height }) =>
+				width > 0 && height > 0 && height <= LINE_BOX_MAX_PT,
+		) ?? valid[0]
+	);
+}
+
 export function syncTexClickPoint(
 	client: { x: number; y: number },
 	box: { left: number; top: number; width: number; height: number },

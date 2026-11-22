@@ -11,6 +11,7 @@
 
 import { readFile } from "@tauri-apps/plugin-fs";
 import { normalizeLocalPath, normalizePath } from "@/lib/core/path";
+import { LINE_BOX_MAX_PT } from "@/lib/tex/synctex-geometry";
 
 /** 1 bp in scaled points. Same constant as the SyncTeX scanner. */
 const BIG_POINT = 65781.76;
@@ -132,11 +133,6 @@ export function indexSyncTexBoxes(
 	return byPage;
 }
 
-/**
- * Taller than a typeset line. SyncTeX's own visible-box cutoff is about 23bp
- * (`1500000 / 65781.76`); column, figure, and page boxes sit well above it.
- */
-const LINE_BOX_MAX_PT = 24;
 /** Leading sits just outside the line box. Snap only across that gap. */
 const LINE_SNAP_PT = 6;
 

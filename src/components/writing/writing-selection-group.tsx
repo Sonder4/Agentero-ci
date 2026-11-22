@@ -6,19 +6,28 @@
  */
 
 import { createContext, useContext } from "react";
+import type { TexEditorCursor } from "@/lib/tex/editor-navigation";
 
-export type WritingSelectionOrigin = "source" | "pdf";
+type WritingSelectionOrigin = "source" | "pdf" | "clear";
+type SelectionListener = (
+	origin: WritingSelectionOrigin,
+	start?: TexEditorCursor,
+) => void;
 
 export type WritingSelectionGroup = {
-	announce(origin: WritingSelectionOrigin): void;
-	subscribe(listener: (origin: WritingSelectionOrigin) => void): () => void;
+	announce(origin: WritingSelectionOrigin, start?: TexEditorCursor): void;
+	subscribe(listener: SelectionListener): () => void;
+	revealSource(): void;
 };
 
-export function createWritingSelectionGroup(): WritingSelectionGroup {
-	const listeners = new Set<(origin: WritingSelectionOrigin) => void>();
+export function createWritingSelectionGroup(
+	revealSource: () => void,
+): WritingSelectionGroup {
+	const listeners = new Set<SelectionListener>();
 	return {
-		announce(origin) {
-			for (const listener of [...listeners]) listener(origin);
+		revealSource,
+		announce(origin, start) {
+			for (const listener of [...listeners]) listener(origin, start);
 		},
 		subscribe(listener) {
 			listeners.add(listener);

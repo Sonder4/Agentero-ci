@@ -3,12 +3,19 @@ import { useScrollCapability } from "@embedpdf/plugin-scroll/react";
 import { listen } from "@tauri-apps/api/event";
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { EMBED_PAGE_ATTR, pageElByIndex } from "@/components/viewer/pdf/coords";
+import { useWritingSelectionGroup } from "@/components/writing/writing-selection-group";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
+import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
 import type { PdfNavigationRegion } from "@/lib/pdf/pending-pdf-page";
 import { navigateTexSource } from "@/lib/tex/editor-navigation";
-import { type LatexCompileResult, syncTexBackward } from "@/lib/tex/host";
+import {
+	type LatexCompileResult,
+	type SyncTexLocation,
+	syncTexBackward,
+	syncTexForward,
+} from "@/lib/tex/host";
 import { registerTexPdfViewer } from "@/lib/tex/synctex";
 import {
 	indexSyncTexBoxes,
@@ -19,6 +26,7 @@ import {
 	syncTexBoxAtPoint,
 } from "@/lib/tex/synctex-boxes";
 import {
+	bestSyncTexLocation,
 	syncTexClickPoint,
 	syncTexHighlightBox,
 } from "@/lib/tex/synctex-geometry";
@@ -45,8 +53,10 @@ export function usePdfSyncTex(options: {
 	const latest = useRef(options);
 	latest.current = options;
 	const { provides: scrollCapability } = useScrollCapability();
-	const { docId, pdfPath, rootPath, hostRef, scope } = options;
+	const { docId, pdfPath, rootPath, hostRef, scope, isActive } = options;
+	const selectionGroup = useWritingSelectionGroup();
 	const navigation = useRef(0);
+	const forwardSelection = useRef(0);
 	const lastPoint = useRef<{
 		docId: string;
 		index: number;
@@ -60,18 +70,27 @@ export function usePdfSyncTex(options: {
 			const request = ++navigation.current;
 			void syncTexBackward(pdfPath, index + 1, point.x, point.y)
 				.then((source) => {
-					if (request !== navigation.current) return;
-					if (source)
+					if (request !== navigation.current || !latest.current.isActive)
+						return;
+					if (source) {
+						if (scope === "writing") selectionGroup?.revealSource();
 						navigateTexSource(source.path, source.line, source.column);
-					else notifyError(i18n.t("latexPdf:noMatch"));
+					} else {
+						logger.warn("SyncTeX source not found", { page: index + 1 });
+						notifyError(i18n.t("latexPdf:noMatch"));
+					}
 				})
 				.catch((error) => {
-					if (request === navigation.current)
+					if (request === navigation.current && latest.current.isActive) {
+						logger.warn("SyncTeX reverse lookup failed", {
+							error: errorText(error),
+						});
 						notifyError(errorText(error) || i18n.t("latexPdf:syncFailed"));
+					}
 				});
 			return true;
 		},
-		[pdfPath],
+		[pdfPath, scope, selectionGroup],
 	);
 
 	const syncToSource = useCallback<SyncTexToSource>(
@@ -79,13 +98,25 @@ export function usePdfSyncTex(options: {
 			const size =
 				latest.current.docCapRef.current?.getDocument(docId)?.pages[index]
 					?.size;
-			if (!size || !rootPath) return false;
+			if (
+				!size ||
+				!rootPath ||
+				!pdfPath ||
+				size.width <= 0 ||
+				size.height <= 0
+			) {
+				logger.warn("SyncTeX selection has no PDF page geometry", {
+					page: index + 1,
+				});
+				notifyError(i18n.t("latexPdf:syncFailed"));
+				return false;
+			}
 			const point = { x: fraction.x * size.width, y: fraction.y * size.height };
 			// Later ← presses reuse this point, as after a click.
 			lastPoint.current = { docId, index, ...point };
 			return syncBackward(index, point);
 		},
-		[docId, rootPath, syncBackward],
+		[docId, pdfPath, rootPath, syncBackward],
 	);
 
 	const pagePoint = useCallback(
@@ -129,6 +160,47 @@ export function usePdfSyncTex(options: {
 		return point ? syncBackward(index, point) : false;
 	}, [docId, hostRef, scrollCapability, syncBackward, pagePoint]);
 
+	const navigateToLocation = useCallback(
+		(location: SyncTexLocation) => {
+			const { navigate, docCapRef } = latest.current;
+			const size =
+				docCapRef.current?.getDocument(docId)?.pages[location.page - 1]?.size;
+			if (!size) return;
+			navigate({
+				id: `synctex:${location.page}:${location.x}:${location.y}`,
+				pageIndex: location.page - 1,
+				bbox: syncTexHighlightBox(location, size),
+				kind: "text",
+			});
+		},
+		[docId],
+	);
+
+	useEffect(() => {
+		if (scope !== "writing" || !pdfPath || !selectionGroup || !isActive) return;
+		const off = selectionGroup.subscribe((origin, start) => {
+			const request = ++forwardSelection.current;
+			if (origin !== "source" || !start || !latest.current.isActive) return;
+			void syncTexForward(pdfPath, start.path, start.line, start.column)
+				.then((matches) => {
+					if (request !== forwardSelection.current || !latest.current.isActive)
+						return;
+					const target = bestSyncTexLocation(matches);
+					if (target) navigateToLocation(target);
+				})
+				.catch((error) => {
+					if (request === forwardSelection.current)
+						logger.debug("SyncTeX selection lookup unavailable", {
+							error: errorText(error),
+						});
+				});
+		});
+		return () => {
+			forwardSelection.current += 1;
+			off();
+		};
+	}, [pdfPath, scope, selectionGroup, navigateToLocation, isActive]);
+
 	useEffect(() => {
 		if (!pdfPath || !rootPath || !scrollCapability) return;
 		let unregister: (() => void) | undefined;
@@ -140,17 +212,8 @@ export function usePdfSyncTex(options: {
 				scope: latest.current.scope,
 				isActive: () => latest.current.isActive,
 				navigate: (location) => {
-					const { navigate, docCapRef } = latest.current;
-					const size =
-						docCapRef.current?.getDocument(docId)?.pages[location.page - 1]
-							?.size;
-					if (!size) return;
-					navigate({
-						id: `synctex:${location.page}:${location.x}:${location.y}`,
-						pageIndex: location.page - 1,
-						bbox: syncTexHighlightBox(location, size),
-						kind: "text",
-					});
+					forwardSelection.current += 1;
+					navigateToLocation(location);
 				},
 				...(scope === "writing" ? { syncFromView } : {}),
 			});
@@ -159,7 +222,15 @@ export function usePdfSyncTex(options: {
 			off();
 			unregister?.();
 		};
-	}, [docId, pdfPath, rootPath, scrollCapability, scope, syncFromView]);
+	}, [
+		docId,
+		pdfPath,
+		rootPath,
+		scrollCapability,
+		scope,
+		syncFromView,
+		navigateToLocation,
+	]);
 
 	useEffect(() => {
 		const host = hostRef.current;
