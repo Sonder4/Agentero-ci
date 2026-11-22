@@ -221,6 +221,7 @@ export function useTreeRows({
 	plazaEnabled,
 	plazaHiddenSources,
 	zoteroCollectionReferences,
+	virtualRoots = true,
 }: {
 	displayNodes: FileNode[];
 	expanded: ReadonlySet<string>;
@@ -229,6 +230,7 @@ export function useTreeRows({
 	plazaEnabled: boolean;
 	plazaHiddenSources: readonly string[];
 	zoteroCollectionReferences: ReadonlyMap<string, ZoteroCollectionReference[]>;
+	virtualRoots?: boolean;
 }): TreeRows {
 	const selectableOrder = useMemo(() => {
 		const out: string[] = [];
@@ -252,8 +254,10 @@ export function useTreeRows({
 	const flatRows = useMemo<FlatRow[]>(() => {
 		// Virtual rows sit at the top: Recycle Bin, then 广场 + its sources.
 		// The library has no virtual row — the `papers/` folder row represents it.
-		const out: FlatRow[] = [{ key: "__trash__", kind: "trash" }];
-		if (plazaEnabled) {
+		const out: FlatRow[] = virtualRoots
+			? [{ key: "__trash__", kind: "trash" }]
+			: [];
+		if (virtualRoots && plazaEnabled) {
 			out.push({ key: "__plaza__", kind: "plaza" });
 			if (expanded.has(PLAZA_VIRTUAL_PATH)) {
 				for (const source of visiblePlazaSources(plazaHiddenSources)) {
@@ -323,6 +327,7 @@ export function useTreeRows({
 		plazaEnabled,
 		plazaHiddenSources,
 		zoteroCollectionReferences,
+		virtualRoots,
 	]);
 
 	return { selectableOrder, flatRows };

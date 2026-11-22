@@ -500,9 +500,7 @@
 		"zhihuAsk": "Ask on Zhihu",
 		"zhihuAskHint": "Draft a question from this paper, copy it, then open Zhihu",
 		"zhihuAskCopied": "Question draft copied — paste it on Zhihu to publish",
-
 		"zhihuDraftHeading": "Question draft",
-
 		"zhihuDraftCopy": "Copy again",
 		"resize": "Resize info panel",
 		"selectPrompt": "Select a paper to see metadata.",
@@ -702,6 +700,30 @@
 			"noteCount_other": "{{count}} comments",
 			"removeNote": "Remove comment",
 			"placeholder": "What should change next?"
+		},
+		"switchProject": "Switch paper",
+		"yourProjects": "Your papers",
+		"noProjects": "No writing projects",
+		"noProjectsHint": "Create a writing project with + to start a paper.",
+		"manuscript": "Manuscript",
+		"showFiles": "Show manuscript files",
+		"reviewChanges": "Review changes",
+		"tasks": {
+			"title": "Tasks",
+			"new": "New task",
+			"search": "Search tasks",
+			"actions": "Task list actions",
+			"archiveAll": "Archive all",
+			"archived": "Archived tasks",
+			"rename": "Rename",
+			"pin": "Pin",
+			"unpin": "Unpin",
+			"archive": "Archive",
+			"unarchive": "Restore",
+			"more": "Actions for {{title}}",
+			"untitled": "Untitled task",
+			"running": "Running",
+			"empty": "No tasks yet. New task starts an Agent conversation for this paper."
 		}
 	}
 }

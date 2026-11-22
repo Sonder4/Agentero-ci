@@ -499,9 +499,7 @@
 		"zhihuAsk": "去知乎提问",
 		"zhihuAskHint": "生成本论文的提问草稿并复制，然后打开知乎",
 		"zhihuAskCopied": "提问草稿已复制，去知乎粘贴即可发布",
-
 		"zhihuDraftHeading": "提问草稿",
-
 		"zhihuDraftCopy": "再次复制",
 		"resize": "调整信息面板高度",
 		"selectPrompt": "选择一篇论文以查看元数据。",
@@ -701,6 +699,30 @@
 			"noteCount_other": "{{count}} 条评论",
 			"removeNote": "删除评论",
 			"placeholder": "接下来要修改什么？"
+		},
+		"switchProject": "切换论文",
+		"yourProjects": "你的论文",
+		"noProjects": "还没有写作项目",
+		"noProjectsHint": "点 + 新建写作项目，开始写论文。",
+		"manuscript": "原稿",
+		"showFiles": "显示原稿文件",
+		"reviewChanges": "审阅改动",
+		"tasks": {
+			"title": "任务",
+			"new": "新建任务",
+			"search": "搜索任务",
+			"actions": "任务列表操作",
+			"archiveAll": "全部归档",
+			"archived": "已归档任务",
+			"rename": "重命名",
+			"pin": "置顶",
+			"unpin": "取消置顶",
+			"archive": "归档",
+			"unarchive": "取消归档",
+			"more": "{{title}} 的操作",
+			"untitled": "未命名任务",
+			"running": "进行中",
+			"empty": "还没有任务。新建任务会为这篇论文开启一个 Agent 对话。"
 		}
 	}
 }

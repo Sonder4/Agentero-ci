@@ -1,0 +1,672 @@
+/**
+ * Writing-mode left rail, modelled on Papilot: the paper switcher on top, the
+ * open paper's manuscript, history and review below it, then the paper's
+ * tasks (Agent conversations). Reading-only entries (Recycle Bin, Plaza, the
+ * thesis shelf) stay in the reading rail.
+ */
+
+import {
+	Archive,
+	ArchiveRestore,
+	ChevronDown,
+	ChevronRight,
+	Ellipsis,
+	FileText,
+	GitCompare,
+	History,
+	Loader2,
+	Pencil,
+	Pin,
+	PinOff,
+	Plus,
+	ScrollText,
+	Search,
+} from "lucide-react";
+import {
+	type ReactNode,
+	useEffect,
+	useMemo,
+	useState,
+	useSyncExternalStore,
+} from "react";
+import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
+import {
+	FILE_TREE_ROW_SELECTED_STATE,
+	FILE_TREE_ROW_STATE,
+} from "@/components/sidebar/tree-row-styles";
+import { Button } from "@/components/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { NewProjectButton } from "@/components/writing/new-project-button";
+import { ProjectSettingsButton } from "@/components/writing/project-settings-button";
+import {
+	useVaultStore,
+	useWorkspaceStore,
+	useWritingStore,
+} from "@/hooks/use-app-stores";
+import {
+	type AgentSessionRecord,
+	agentSessionStore,
+} from "@/lib/agent/agent-session-store";
+import { requestAgentPanel } from "@/lib/agent/panel-requests";
+import { errorText } from "@/lib/core/error";
+import { logger } from "@/lib/core/logger";
+import { normalizePath } from "@/lib/core/path";
+import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { cn } from "@/lib/core/utils";
+import { openRightTabInRail, uiStore } from "@/lib/shell/ui-store";
+import { type FileNode, joinVaultPath } from "@/lib/vault";
+import { loadDirChildren } from "@/lib/vault/store";
+import { openWritingFile } from "@/lib/workspace/navigation";
+import {
+	type ExplicitWritingProject,
+	listExplicitWritingProjects,
+} from "@/lib/writing/project-manifest";
+import {
+	reviewStore,
+	setProjectView,
+	startWritingReview,
+} from "@/lib/writing/review";
+import { closeWritingHistory, openWritingHistory } from "@/lib/writing/store";
+import {
+	archiveProjectTasks,
+	markNextWritingTask,
+	renameWritingTask,
+	setCurrentWritingProject,
+	setWritingTaskArchived,
+	taskForSession,
+	toggleWritingTaskPin,
+	type WritingTask,
+	watchWritingTaskSessions,
+	writingTaskStore,
+} from "@/lib/writing/tasks";
+import { writingTreeStore } from "@/lib/writing/tree-target";
+
+const ROW = cn(
+	"flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2.5 text-left text-sm outline-none",
+	FILE_TREE_ROW_STATE,
+);
+
+function pathKey(path: string): string {
+	return normalizePath(path).toLowerCase();
+}
+
+function contains(directory: string, path: string): boolean {
+	const dir = pathKey(directory);
+	const target = pathKey(path);
+	return target === dir || target.startsWith(`${dir}/`);
+}
+
+/** Writing projects in the Vault and the one the sidebar is showing. */
+export function useWritingProjects(vaultPath: string): {
+	projects: ExplicitWritingProject[];
+	current: ExplicitWritingProject | null;
+} {
+	const tree = useVaultStore((s) => s.tree);
+	const revision = useStore(writingTreeStore, (s) => s.revision);
+	const [projects, setProjects] = useState<ExplicitWritingProject[]>([]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the tree and revision signal project folders changing on disk.
+	useEffect(() => {
+		let cancelled = false;
+		void listExplicitWritingProjects(vaultPath).then(
+			(list) => {
+				if (!cancelled)
+					setProjects(
+						[...list].sort((a, b) =>
+							a.manifest.name.localeCompare(b.manifest.name),
+						),
+					);
+			},
+			(error: unknown) =>
+				logger.warn("writing projects unavailable", {
+					error: errorText(error),
+				}),
+		);
+		return () => {
+			cancelled = true;
+		};
+	}, [vaultPath, tree, revision]);
+	const activeRoot = useWorkspaceStore(
+		(s) => s.tabs.find((tab) => tab.id === s.activeTabId)?.writingRoot ?? null,
+	);
+	const chosenId = useStore(writingTaskStore, (s) => s.currentProjectId);
+	const current =
+		(activeRoot &&
+			projects.find((project) => contains(project.directory, activeRoot))) ||
+		projects.find((project) => project.manifest.projectId === chosenId) ||
+		projects[0] ||
+		null;
+	const currentId = current?.manifest.projectId ?? null;
+	useEffect(() => {
+		setCurrentWritingProject(currentId);
+	}, [currentId]);
+	return { projects, current };
+}
+
+function openProject(project: ExplicitWritingProject): void {
+	setCurrentWritingProject(project.manifest.projectId);
+	openWritingFile(project.directory, project.root, true);
+}
+
+/** Paper switcher row: current project, settings, new project. */
+export function WritingProjectHeader({
+	vaultPath,
+	projects,
+	current,
+}: {
+	vaultPath: string;
+	projects: ExplicitWritingProject[];
+	current: ExplicitWritingProject | null;
+}) {
+	const { t } = useTranslation("sidebar");
+	return (
+		<div className="flex h-9 shrink-0 items-center gap-1 pr-2 pl-1.5">
+			<DropdownMenu>
+				<DropdownMenuTrigger asChild>
+					<button
+						type="button"
+						data-ui-action="writing.project.switch"
+						aria-label={t("writing.switchProject")}
+						title={t("writing.switchProject")}
+						className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 font-medium text-sm outline-none hover:bg-sidebar-accent/80 focus-visible:ring-1 focus-visible:ring-brand/80"
+					>
+						<ScrollText
+							className="size-3.5 shrink-0 text-muted-foreground"
+							aria-hidden
+						/>
+						<span className="truncate">
+							{current?.manifest.name ?? t("writing.noProjects")}
+						</span>
+						<ChevronDown
+							className="size-3 shrink-0 text-muted-foreground"
+							aria-hidden
+						/>
+					</button>
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="start" className="min-w-56">
+					<DropdownMenuLabel className="text-muted-foreground text-xs">
+						{t("writing.yourProjects")}
+					</DropdownMenuLabel>
+					{projects.length ? (
+						projects.map((project) => (
+							<DropdownMenuItem
+								key={project.manifest.projectId}
+								onSelect={() => openProject(project)}
+								aria-current={
+									project === current ? ("true" as const) : undefined
+								}
+							>
+								<ScrollText className="size-3.5" aria-hidden />
+								<span className="flex-1 truncate">{project.manifest.name}</span>
+								{project === current ? (
+									<span className="text-muted-foreground text-xs">✓</span>
+								) : null}
+							</DropdownMenuItem>
+						))
+					) : (
+						<DropdownMenuItem disabled>
+							{t("writing.noProjects")}
+						</DropdownMenuItem>
+					)}
+				</DropdownMenuContent>
+			</DropdownMenu>
+			{current ? (
+				<ProjectSettingsButton vault={vaultPath} project={current} />
+			) : null}
+			<NewProjectButton
+				vaultPath={vaultPath}
+				parent={joinVaultPath(vaultPath, "thesis")}
+			/>
+		</div>
+	);
+}
+
+/** Manuscript, history and review entries of the current paper. */
+export function WritingProjectNav({
+	project,
+	filesOpen,
+	onToggleFiles,
+}: {
+	project: ExplicitWritingProject;
+	filesOpen: boolean;
+	onToggleFiles: () => void;
+}) {
+	const { t } = useTranslation("sidebar");
+	const historyActive = useWritingStore((s) => s.historyActive);
+	const review = useStore(reviewStore, (s) => s.task);
+	const reviewCount = review?.hunks.length ?? 0;
+	const Disclosure = filesOpen ? ChevronDown : ChevronRight;
+	return (
+		<nav className="flex shrink-0 flex-col gap-px px-1.5 pb-1">
+			<div className={cn(ROW, "pr-1 pl-0")}>
+				<button
+					type="button"
+					data-ui-action="writing.manuscript.files"
+					aria-expanded={filesOpen}
+					aria-label={t("writing.showFiles")}
+					title={t("writing.showFiles")}
+					className="flex size-5 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-1 focus-visible:ring-brand/80"
+					onClick={onToggleFiles}
+				>
+					<Disclosure className="size-3" aria-hidden />
+				</button>
+				<button
+					type="button"
+					data-ui-action="writing.manuscript.open"
+					className="flex min-w-0 flex-1 items-center gap-2 self-stretch outline-none"
+					onClick={() => openWritingFile(project.root, project.root)}
+				>
+					<FileText className="size-3.5 shrink-0" aria-hidden />
+					<span className="shrink-0">{t("writing.manuscript")}</span>
+					<span className="truncate text-muted-foreground text-xs">
+						{project.manifest.mainFile}
+					</span>
+				</button>
+			</div>
+			<button
+				type="button"
+				data-ui-action="writing.sidebar.history"
+				aria-pressed={historyActive}
+				className={cn(ROW, historyActive && FILE_TREE_ROW_SELECTED_STATE)}
+				onClick={() => {
+					if (historyActive) {
+						closeWritingHistory();
+						return;
+					}
+					openWritingFile(project.root, project.root, true);
+					openWritingHistory();
+				}}
+			>
+				<History className="size-3.5 shrink-0" aria-hidden />
+				<span className="truncate">{t("writing.history")}</span>
+			</button>
+			<button
+				type="button"
+				data-ui-action="writing.sidebar.review"
+				className={ROW}
+				onClick={() => {
+					openWritingFile(project.root, project.root, true);
+					if (review) setProjectView("changes");
+					else void startWritingReview(project.root);
+				}}
+			>
+				<GitCompare className="size-3.5 shrink-0" aria-hidden />
+				<span className="flex-1 truncate">{t("writing.reviewChanges")}</span>
+				{reviewCount ? (
+					<span className="text-muted-foreground text-xs tabular-nums">
+						{reviewCount}
+					</span>
+				) : null}
+			</button>
+		</nav>
+	);
+}
+
+type TaskRow = {
+	task: WritingTask;
+	session: AgentSessionRecord;
+	title: string;
+};
+
+function sessionFingerprint(sessions: readonly AgentSessionRecord[]): string {
+	return sessions
+		.map((s) => `${s.id}|${s.providerSessionId ?? ""}|${s.status}|${s.title}`)
+		.join("\n");
+}
+
+function useProjectTasks(projectId: string): TaskRow[] {
+	const { t } = useTranslation("sidebar");
+	const tasks = useStore(writingTaskStore, (s) => s.tasks);
+	// Stream flushes replace the sessions array; re-read only when rows change.
+	const fingerprint = useSyncExternalStore(agentSessionStore.subscribe, () =>
+		sessionFingerprint(agentSessionStore.getState().sessions),
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the fingerprint is the re-read signal for the session list.
+	return useMemo(() => {
+		const rows: TaskRow[] = [];
+		for (const session of agentSessionStore.getState().sessions) {
+			const task = taskForSession(tasks, session);
+			if (!task || task.projectId !== projectId) continue;
+			if (rows.some((row) => row.task === task)) continue;
+			rows.push({
+				task,
+				session,
+				title: task.title || session.title || t("writing.tasks.untitled"),
+			});
+		}
+		return rows.sort(
+			(a, b) =>
+				(a.task.pinnedAt ? 0 : 1) - (b.task.pinnedAt ? 0 : 1) ||
+				(a.task.pinnedAt ?? 0) - (b.task.pinnedAt ?? 0) ||
+				b.session.startedAt.localeCompare(a.session.startedAt),
+		);
+	}, [tasks, projectId, fingerprint, t]);
+}
+
+function showAgentRail(): void {
+	if (!uiStore.getState().featurePoppedOut.agent) openRightTabInRail("agent");
+}
+
+function TaskListRow({ row, active }: { row: TaskRow; active: boolean }) {
+	const { t } = useTranslation("sidebar");
+	const [editing, setEditing] = useState(false);
+	const { task, session } = row;
+	const commit = (value: string) => {
+		setEditing(false);
+		if (value.trim() !== row.title) renameWritingTask(task, value);
+	};
+	if (editing)
+		return (
+			<Input
+				autoFocus
+				defaultValue={row.title}
+				aria-label={t("writing.tasks.rename")}
+				className="h-7 text-sm"
+				onBlur={(event) => commit(event.currentTarget.value)}
+				onKeyDown={(event) => {
+					if (event.key === "Enter") commit(event.currentTarget.value);
+					if (event.key === "Escape") setEditing(false);
+				}}
+			/>
+		);
+	return (
+		<div
+			className={cn(
+				ROW,
+				"group relative pr-1",
+				active && FILE_TREE_ROW_SELECTED_STATE,
+			)}
+		>
+			<button
+				type="button"
+				aria-current={active ? "true" : undefined}
+				className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch outline-none"
+				onClick={() => {
+					showAgentRail();
+					requestAgentPanel({ kind: "open", sessionId: session.id });
+				}}
+				onDoubleClick={() => setEditing(true)}
+			>
+				{task.pinnedAt ? (
+					<Pin className="size-3 shrink-0 opacity-70" aria-hidden />
+				) : null}
+				<span className="truncate">{row.title}</span>
+				{session.status === "running" ? (
+					<Loader2
+						className="size-3 shrink-0 animate-spin"
+						aria-label={t("writing.tasks.running")}
+					/>
+				) : null}
+			</button>
+			<DropdownMenu>
+				<DropdownMenuTrigger asChild>
+					<Button
+						type="button"
+						size="icon-xs"
+						variant="ghost"
+						data-ui-action="writing.task.more"
+						aria-label={t("writing.tasks.more", { title: row.title })}
+						className="size-5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
+					>
+						<Ellipsis className="size-3.5" aria-hidden />
+					</Button>
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="end" className="min-w-36">
+					{task.archived ? (
+						<DropdownMenuItem
+							onSelect={() => setWritingTaskArchived(task, false)}
+						>
+							<ArchiveRestore className="size-3.5" aria-hidden />
+							{t("writing.tasks.unarchive")}
+						</DropdownMenuItem>
+					) : (
+						<>
+							<DropdownMenuItem onSelect={() => setEditing(true)}>
+								<Pencil className="size-3.5" aria-hidden />
+								{t("writing.tasks.rename")}
+							</DropdownMenuItem>
+							<DropdownMenuItem onSelect={() => toggleWritingTaskPin(task)}>
+								{task.pinnedAt ? (
+									<PinOff className="size-3.5" aria-hidden />
+								) : (
+									<Pin className="size-3.5" aria-hidden />
+								)}
+								{task.pinnedAt
+									? t("writing.tasks.unpin")
+									: t("writing.tasks.pin")}
+							</DropdownMenuItem>
+							<DropdownMenuItem
+								onSelect={() => setWritingTaskArchived(task, true)}
+							>
+								<Archive className="size-3.5" aria-hidden />
+								{t("writing.tasks.archive")}
+							</DropdownMenuItem>
+						</>
+					)}
+				</DropdownMenuContent>
+			</DropdownMenu>
+		</div>
+	);
+}
+
+function TaskSection({
+	label,
+	children,
+}: {
+	label: string;
+	children: ReactNode;
+}) {
+	return (
+		<div className="flex flex-col gap-px">
+			<div className="px-2.5 pt-2 pb-1 text-muted-foreground text-xs">
+				{label}
+			</div>
+			{children}
+		</div>
+	);
+}
+
+/** New task, search and the paper's task list (archived tasks folded away). */
+export function WritingTaskList({
+	project,
+}: {
+	project: ExplicitWritingProject;
+}) {
+	const { t } = useTranslation("sidebar");
+	const projectId = project.manifest.projectId;
+	const rows = useProjectTasks(projectId);
+	const activeId = useStore(agentSessionStore, (s) => s.activeTabId);
+	const [query, setQuery] = useState("");
+	const [archivedOpen, setArchivedOpen] = useState(false);
+	useEffect(() => watchWritingTaskSessions(), []);
+	const needle = query.trim().toLowerCase();
+	const matching = needle
+		? rows.filter((row) => row.title.toLowerCase().includes(needle))
+		: rows;
+	const current = matching.filter((row) => !row.task.archived);
+	const archived = matching.filter((row) => row.task.archived);
+	const ArchivedDisclosure = archivedOpen ? ChevronDown : ChevronRight;
+	return (
+		<div className="flex min-h-0 flex-1 flex-col border-sidebar-border border-t pt-1.5">
+			<div className="flex shrink-0 flex-col gap-1 px-1.5">
+				<button
+					type="button"
+					data-ui-action="writing.task.new"
+					className={ROW}
+					onClick={() => {
+						markNextWritingTask(projectId);
+						showAgentRail();
+						requestAgentPanel({ kind: "new" });
+					}}
+				>
+					<Plus className="size-3.5 shrink-0" aria-hidden />
+					<span className="truncate">{t("writing.tasks.new")}</span>
+				</button>
+				<div className="flex items-center gap-1">
+					<div className="relative min-w-0 flex-1">
+						<Search
+							className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+							aria-hidden
+						/>
+						<Input
+							value={query}
+							onChange={(event) => setQuery(event.target.value)}
+							data-ui-action="writing.task.search"
+							aria-label={t("writing.tasks.search")}
+							placeholder={t("writing.tasks.search")}
+							className="h-7 pl-7 text-sm"
+						/>
+					</div>
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<Button
+								type="button"
+								size="icon-sm"
+								variant="ghost"
+								data-ui-action="writing.task.listActions"
+								aria-label={t("writing.tasks.actions")}
+								title={t("writing.tasks.actions")}
+							>
+								<Ellipsis className="size-3.5" aria-hidden />
+							</Button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end" className="min-w-36">
+							<DropdownMenuItem
+								disabled={!rows.some((row) => !row.task.archived)}
+								onSelect={() => archiveProjectTasks(projectId)}
+							>
+								<Archive className="size-3.5" aria-hidden />
+								{t("writing.tasks.archiveAll")}
+							</DropdownMenuItem>
+							<DropdownMenuSeparator />
+							<DropdownMenuItem onSelect={() => setArchivedOpen(true)}>
+								<ArchiveRestore className="size-3.5" aria-hidden />
+								{t("writing.tasks.archived")}
+							</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
+				</div>
+			</div>
+			<div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
+				<TaskSection label={t("writing.tasks.title")}>
+					{current.length ? (
+						current.map((row) => (
+							<TaskListRow
+								key={row.session.id}
+								row={row}
+								active={row.session.id === activeId}
+							/>
+						))
+					) : (
+						<div className="px-2.5 py-1 text-muted-foreground text-xs">
+							{t("writing.tasks.empty")}
+						</div>
+					)}
+				</TaskSection>
+				{archived.length ? (
+					<div className="mt-1 flex flex-col gap-px">
+						<button
+							type="button"
+							data-ui-action="writing.task.archived"
+							aria-expanded={archivedOpen}
+							className={cn(ROW, "text-xs")}
+							onClick={() => setArchivedOpen((open) => !open)}
+						>
+							<ArchivedDisclosure className="size-3 shrink-0" aria-hidden />
+							<span className="flex-1 truncate">
+								{t("writing.tasks.archived")}
+							</span>
+							<span className="tabular-nums">{archived.length}</span>
+						</button>
+						{archivedOpen
+							? archived.map((row) => (
+									<TaskListRow
+										key={row.session.id}
+										row={row}
+										active={row.session.id === activeId}
+									/>
+								))
+							: null}
+					</div>
+				) : null}
+			</div>
+		</div>
+	);
+}
+
+const FILES_OPEN_KEY = "agentero.writingFilesOpen.v1";
+
+function findNode(nodes: readonly FileNode[], path: string): FileNode | null {
+	const key = pathKey(path);
+	for (const node of nodes) {
+		const nodeKey = pathKey(node.path);
+		if (nodeKey === key) return node;
+		if (node.children && key.startsWith(`${nodeKey}/`))
+			return findNode(node.children, path);
+	}
+	return null;
+}
+
+/**
+ * The whole writing rail. `renderFiles` draws the shared file tree for the
+ * current paper's files, so renames, moves and deletes keep working.
+ */
+export function WritingRail({
+	vaultPath,
+	renderFiles,
+}: {
+	vaultPath: string;
+	renderFiles: (nodes: FileNode[]) => ReactNode;
+}) {
+	const { t } = useTranslation("sidebar");
+	const { projects, current } = useWritingProjects(vaultPath);
+	const [filesOpen, setFilesOpen] = useState(() =>
+		readJsonStorage(FILES_OPEN_KEY, false),
+	);
+	const projectNode = useVaultStore((s) =>
+		current ? findNode(s.tree, current.directory) : null,
+	);
+	useEffect(() => {
+		if (filesOpen && projectNode?.childrenPending)
+			void loadDirChildren(projectNode.path);
+	}, [filesOpen, projectNode]);
+	return (
+		<>
+			<WritingProjectHeader
+				vaultPath={vaultPath}
+				projects={projects}
+				current={current}
+			/>
+			{current ? (
+				<>
+					<WritingProjectNav
+						project={current}
+						filesOpen={filesOpen}
+						onToggleFiles={() => {
+							setFilesOpen(!filesOpen);
+							writeJsonStorage(FILES_OPEN_KEY, !filesOpen);
+						}}
+					/>
+					{filesOpen ? (
+						<div className="flex h-[32%] min-h-24 shrink-0 flex-col pl-3">
+							{renderFiles(projectNode?.children ?? [])}
+						</div>
+					) : null}
+					<WritingTaskList project={current} />
+				</>
+			) : (
+				<div className="flex-1 px-4 py-3 text-muted-foreground text-xs">
+					{t("writing.noProjectsHint")}
+				</div>
+			)}
+		</>
+	);
+}

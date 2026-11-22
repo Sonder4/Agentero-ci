@@ -29,9 +29,16 @@ import {
 	WindowCaptionButtons,
 } from "@/components/shell/window-caption-buttons";
 import {
+	agentSessionStore,
 	isActiveTabRunning,
 	useAgentSessionStore,
+	useAgentSessionStoreApi,
 } from "@/lib/agent/agent-session-store";
+import {
+	type AgentPanelRequest,
+	agentPanelRequestStore,
+	takeAgentPanelRequest,
+} from "@/lib/agent/panel-requests";
 import { cn } from "@/lib/core/utils";
 
 const COMPOSER_DEFAULT_HEIGHT_PX = 208;
@@ -337,6 +344,40 @@ export const AgentPanel = memo(function AgentPanel({
 		switchingRef,
 		submittingRef,
 	} = panel;
+
+	// Writing task list: start or open a conversation exactly like the header
+	// buttons. Only the main rail panel takes these requests (Zen slots use
+	// their own session stores).
+	const sessionStoreApi = useAgentSessionStoreApi();
+	const panelRequestRef = useRef<(request: AgentPanelRequest) => void>(
+		() => undefined,
+	);
+	panelRequestRef.current = (request) => {
+		if (request.kind === "new") {
+			team.selectLeadSession([]);
+			newConversation();
+			return;
+		}
+		const item = sessionStoreApi
+			.getState()
+			.sessions.find(
+				(session) =>
+					session.id === request.sessionId ||
+					session.providerSessionId === request.sessionId,
+			);
+		if (!item) return;
+		team.selectLeadSession([item.providerSessionId, item.id]);
+		openHistorySession(item);
+	};
+	useEffect(() => {
+		if (sessionStoreApi !== agentSessionStore) return;
+		const run = () => {
+			const request = takeAgentPanelRequest();
+			if (request) panelRequestRef.current(request);
+		};
+		run();
+		return agentPanelRequestStore.subscribe(run);
+	}, [sessionStoreApi]);
 
 	// Questionnaire and free-text composer are mutually exclusive.
 	const askUserActive = isAskUserSurfaceActive({

@@ -23,6 +23,7 @@ import {
 import { PaperInfoPanel } from "@/components/sidebar/paper-info-panel";
 import { useTexProject } from "@/components/sidebar/use-tex-project";
 import { WritingOutline } from "@/components/writing/writing-outline";
+import { WritingRail } from "@/components/writing/writing-sidebar";
 import {
 	useLibraryStore,
 	useSettings,
@@ -56,6 +57,7 @@ import {
 	rescanLibraryPapers,
 } from "@/lib/paper/library-actions";
 import { setZoteroOpen, setZoteroSyncOpen } from "@/lib/shell/ui-store";
+import type { FileNode } from "@/lib/vault";
 import {
 	joinVaultPath,
 	treeFindNode,
@@ -155,6 +157,11 @@ export function VaultSidebar() {
 	const vaultPath = useVaultStore((s) => s.vaultPath);
 	const tree = useVaultStore((s) => s.tree);
 	const workspaceMode = useStore(workspaceModeStore, (state) => state.mode);
+	// Writing mode: the Papilot-style rail for the open paper (local Vaults).
+	const writingRail =
+		workspaceMode === "writing" && vaultPath && !isRemoteVaultHandle(vaultPath)
+			? vaultPath
+			: null;
 	// Research shows the Vault without `thesis/`; Writing shows only `thesis/`.
 	const treeForMode = useMemo(() => {
 		if (!vaultPath) return tree;
@@ -288,91 +295,102 @@ export function VaultSidebar() {
 		],
 	);
 
+	const renderTree = (nodes: FileNode[]) => (
+		<FileTree
+			ref={fileTreeRef}
+			nodes={nodes}
+			virtualRoots={!writingRail}
+			loading={treeLoading}
+			selectedPath={treeSelectedPath}
+			vaultPath={vaultPath}
+			createDraft={createDraft}
+			onConfirmCreate={onConfirmCreate}
+			onCancelCreate={cancelCreate}
+			renameDraft={renameDraft}
+			onStartRename={startRenamePath}
+			onConfirmRename={onConfirmRename}
+			onCancelRename={onCancelRename}
+			onDeletePath={onDeletePath}
+			onDeletePaths={onDeletePaths}
+			onMoveTo={onMoveTo}
+			onDropMove={onDropMove}
+			onCutPaths={cutSelectedPaths}
+			onPasteInto={onPasteInto}
+			onSelectionChange={setTreeSelectionCount}
+			cutPaths={cutPaths}
+			onDropLocalPdfs={dropLocalPdfs}
+			onSelectFile={selectFileNode}
+			onSelectLibrary={selectLibrary}
+			onSelectTrash={selectTrash}
+			onSelectPlazaSource={openPlazaSource}
+			zoteroCollectionPapers={papers}
+			onOpenZoteroCollectionPaper={onOpenZoteroCollectionPaper}
+			onEmptyTrash={onEmptyTrash}
+			onExportLibrary={onExportLibrary}
+			onRescanLibrary={onRescanLibrary}
+			libraryRescanning={libraryRescanning}
+			libraryExportBusy={ioBusy === "export"}
+			onDiscoverCiting={onDiscoverCiting}
+			citingScanBusy={ioBusy !== null}
+			onStartCreate={startCreate}
+			onDownloadPaperAssets={downloadPaperAssetsAction}
+			onDownloadAllMissingAssets={downloadAllMissingAssets}
+			paperMetaByRelPath={paperMetaByRelPath}
+			paperTreeLabelMode={paperTreeLabelMode}
+			paperTreeSortMode={paperTreeSortMode}
+			onReadPaper={readPaper}
+			onOpenPaperNotes={openPaperNotes}
+			onEditPaperMeta={
+				vaultPath && !isRemoteVaultHandle(vaultPath)
+					? editPaperMetaFromTree
+					: undefined
+			}
+			onLoadDirChildren={loadDirChildren}
+		/>
+	);
+
 	return (
 		<>
-			<div className="shrink-0">
-				<VaultSidebarHeader
-					title={
-						vaultPath && isRemoteVaultHandle(vaultPath)
-							? `${vaultDisplayName(vaultPath)} · ${t("app:vault.remoteBadge")}`
-							: vaultDisplayName(vaultPath)
-					}
-					selection={treeSelectionHeader}
-					lookupParentDir={lookupParentDir}
-					onLookupSubmit={onLookupSubmit}
-					onLookupBatchSubmit={onLookupBatchSubmit}
-					onImportBibliography={onImportBibliography}
-					onImportLocalPdf={onImportLocalPdf}
-					importBusy={ioBusy === "import"}
-					importPdfBusy={ioBusy === "import-pdf"}
-					busy={busy}
-					isDemo={vaultPath === null}
-					lookupOpenSignal={lookupOpenSignal}
-					recentVaults={recentVaults}
-					vaultPath={vaultPath}
-					onOpenRecent={onOpenRecent}
-					onRemoveRecent={removeRecent}
-					onOpenVault={onOpenVaultClick}
-					onCreateVault={onCreateVaultClick}
-					onOpenRemoteVault={onOpenRemoteVaultClick}
-					onMigrateZotero={onMigrateZotero}
-					onSyncZotero={onSyncZotero}
-				/>
-			</div>
-			<div className="flex min-h-0 flex-1 flex-col">
-				<div className="flex min-h-0 flex-1 flex-col pl-1">
-					<FileTree
-						ref={fileTreeRef}
-						nodes={treeForMode}
-						loading={treeLoading}
-						selectedPath={treeSelectedPath}
-						vaultPath={vaultPath}
-						createDraft={createDraft}
-						onConfirmCreate={onConfirmCreate}
-						onCancelCreate={cancelCreate}
-						renameDraft={renameDraft}
-						onStartRename={startRenamePath}
-						onConfirmRename={onConfirmRename}
-						onCancelRename={onCancelRename}
-						onDeletePath={onDeletePath}
-						onDeletePaths={onDeletePaths}
-						onMoveTo={onMoveTo}
-						onDropMove={onDropMove}
-						onCutPaths={cutSelectedPaths}
-						onPasteInto={onPasteInto}
-						onSelectionChange={setTreeSelectionCount}
-						cutPaths={cutPaths}
-						onDropLocalPdfs={dropLocalPdfs}
-						onSelectFile={selectFileNode}
-						onSelectLibrary={selectLibrary}
-						onSelectTrash={selectTrash}
-						onSelectPlazaSource={openPlazaSource}
-						zoteroCollectionPapers={papers}
-						onOpenZoteroCollectionPaper={onOpenZoteroCollectionPaper}
-						onEmptyTrash={onEmptyTrash}
-						onExportLibrary={onExportLibrary}
-						onRescanLibrary={onRescanLibrary}
-						libraryRescanning={libraryRescanning}
-						libraryExportBusy={ioBusy === "export"}
-						onDiscoverCiting={onDiscoverCiting}
-						citingScanBusy={ioBusy !== null}
-						onStartCreate={startCreate}
-						onDownloadPaperAssets={downloadPaperAssetsAction}
-						onDownloadAllMissingAssets={downloadAllMissingAssets}
-						paperMetaByRelPath={paperMetaByRelPath}
-						paperTreeLabelMode={paperTreeLabelMode}
-						paperTreeSortMode={paperTreeSortMode}
-						onReadPaper={readPaper}
-						onOpenPaperNotes={openPaperNotes}
-						onEditPaperMeta={
-							vaultPath && !isRemoteVaultHandle(vaultPath)
-								? editPaperMetaFromTree
-								: undefined
-						}
-						onLoadDirChildren={loadDirChildren}
-					/>
-				</div>
-			</div>
+			{writingRail ? (
+				<WritingRail vaultPath={writingRail} renderFiles={renderTree} />
+			) : (
+				<>
+					<div className="shrink-0">
+						<VaultSidebarHeader
+							title={
+								vaultPath && isRemoteVaultHandle(vaultPath)
+									? `${vaultDisplayName(vaultPath)} · ${t("app:vault.remoteBadge")}`
+									: vaultDisplayName(vaultPath)
+							}
+							selection={treeSelectionHeader}
+							lookupParentDir={lookupParentDir}
+							onLookupSubmit={onLookupSubmit}
+							onLookupBatchSubmit={onLookupBatchSubmit}
+							onImportBibliography={onImportBibliography}
+							onImportLocalPdf={onImportLocalPdf}
+							importBusy={ioBusy === "import"}
+							importPdfBusy={ioBusy === "import-pdf"}
+							busy={busy}
+							isDemo={vaultPath === null}
+							lookupOpenSignal={lookupOpenSignal}
+							recentVaults={recentVaults}
+							vaultPath={vaultPath}
+							onOpenRecent={onOpenRecent}
+							onRemoveRecent={removeRecent}
+							onOpenVault={onOpenVaultClick}
+							onCreateVault={onCreateVaultClick}
+							onOpenRemoteVault={onOpenRemoteVaultClick}
+							onMigrateZotero={onMigrateZotero}
+							onSyncZotero={onSyncZotero}
+						/>
+					</div>
+					<div className="flex min-h-0 flex-1 flex-col">
+						<div className="flex min-h-0 flex-1 flex-col pl-1">
+							{renderTree(treeForMode)}
+						</div>
+					</div>
+				</>
+			)}
 			{texProjectPath ? (
 				<div className="flex h-[35%] min-h-32 shrink-0 flex-col">
 					<WritingOutline texPath={texProjectPath} />

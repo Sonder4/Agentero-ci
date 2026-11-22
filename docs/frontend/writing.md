@@ -1,10 +1,20 @@
 # 写作
 
-写作是独立模式。左栏顶行的「阅读 / 写作」切换（左栏收起时在标签行开头）（`workspace.mode.research` / `workspace.mode.writing`，命令 `workspace.toggleMode`）整体换掉工作区，类似 ChatGPT 桌面版的 ChatGPT / Codex 切换。阅读模式的文件树不含 `thesis/`；写作模式的文件树只有「写作」根，展开后列出项目文件夹和源文件。两个模式各存一份 dock 布局：阅读沿用 `agentero-open-tabs::{label}::{vault}`，写作在其后加 `::writing`，切换时先保存当前布局，再恢复另一模式的布局，做法与切换 Vault 相同。论文库常驻标签只在阅读模式补上。打开写作项目里的文件（文件树、Agent 回复链接、编译问题）会先切到写作模式；在写作模式里打开不属于 `thesis/` 的路径（论文、笔记、论文库）会先切回阅读模式。所选模式全局记在 `agentero.workspaceMode.v1`。写作模式没有打开的项目时，中间显示「还没有项目」和新建项目按钮（`writing.project.new`）。Agent 侧栏和会话在两种模式间共用。实现：`src/lib/workspace/mode.ts`、`mode-switch.ts`。编译、编辑器、SyncTeX 和引用能力继续复用现有实现，见 [LaTeX](latex.md)。
+写作是独立模式。左栏顶行的「阅读 / 写作」切换（左栏收起时在标签行开头）（`workspace.mode.research` / `workspace.mode.writing`，命令 `workspace.toggleMode`）整体换掉工作区，类似 ChatGPT 桌面版的 ChatGPT / Codex 切换。阅读模式的文件树不含 `thesis/`。两个模式各存一份 dock 布局：阅读沿用 `agentero-open-tabs::{label}::{vault}`，写作在其后加 `::writing`，切换时先保存当前布局，再恢复另一模式的布局，做法与切换 Vault 相同。论文库常驻标签只在阅读模式补上。打开写作项目里的文件（文件树、Agent 回复链接、编译问题）会先切到写作模式；在写作模式里打开不属于 `thesis/` 的路径（论文、笔记、论文库）会先切回阅读模式。所选模式全局记在 `agentero.workspaceMode.v1`。写作模式没有打开的项目时，中间显示「还没有项目」和新建项目按钮（`writing.project.new`）。Agent 侧栏和会话在两种模式间共用。实现：`src/lib/workspace/mode.ts`、`mode-switch.ts`。编译、编辑器、SyncTeX 和引用能力继续复用现有实现，见 [LaTeX](latex.md)。
+
+## 写作左栏
+
+写作模式的左栏参照 Papilot，只围绕当前论文，不显示回收站、广场和「写作」书架（`src/components/writing/writing-sidebar.tsx`）。从上到下：
+
+- **论文切换**（`writing.project.switch`）：列出 Vault 里所有写作项目，选一篇即打开它的项目面板；右侧是项目设置和新建项目。当前论文跟随活动的写作标签，没有时用上次选的或第一篇。
+- **原稿**（`writing.manuscript.open`）打开主文件；左侧箭头（`writing.manuscript.files`）展开这篇论文的文件，沿用文件树的重命名、移动、删除。展开状态记在 `agentero.writingFilesOpen.v1`。
+- **历史**（`writing.sidebar.history`）和 **审阅改动**（`writing.sidebar.review`）与工具栏的同名按钮相同。
+- **任务**：「新建任务」（`writing.task.new`）在右侧 Agent 栏开一个新对话，第一条消息发出后它成为这篇论文的任务；写作模式下从 Agent 栏直接开始的对话也记到当前论文。任务可搜索（`writing.task.search`），每行的 ⋯（`writing.task.more`）可重命名、置顶、归档，双击也可重命名；列表操作（`writing.task.listActions`）可全部归档，归档的任务折叠在「已归档任务」里。对话内容仍存在 Agent 会话历史中，左栏只按 Vault 在 `agentero.writingTasks.v1` 记录所属论文、名称、置顶和归档（`src/lib/writing/tasks.ts`）；点任务通过 `src/lib/agent/panel-requests.ts` 让 Agent 栏打开对应会话。
+- 底部保留「结构」大纲。
 
 ## 项目与文件
 
-「写作」根目录可以直接放项目，也可以创建多层分类，例如 `thesis/2026/投稿/论文A/`。右键「写作」或现有分类目录，选择「新建文件夹」即可增加分类。分类行右侧的加号创建项目，填写名称、选择模板和引擎后，主文件生成在独立项目目录里。模板来源和打包方式见 [写作模板](writing-templates.md)。
+`thesis/` 下可以直接放项目，也可以按多层分类存放，例如 `thesis/2026/投稿/论文A/`。左栏论文切换旁的加号创建项目，填写名称、选择模板和引擎后，主文件生成在独立项目目录里。模板来源和打包方式见 [写作模板](writing-templates.md)。
 
 新项目的根目录包含 `agentero.project.json`。配置保存项目 ID、名称、相对于根目录的主文件路径和编译引擎。项目行使用书本图标，右侧齿轮打开项目设置。主文件可以位于 `src/paper.tex`，正式编译默认从项目根目录解析引用。项目和分类移动后，配置中的项目 ID 随目录保留。项目内文件夹用于章节和素材，例如 `chapters/methods/`。
 

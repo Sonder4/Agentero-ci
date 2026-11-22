@@ -148,6 +148,8 @@ type FileTreeProps = {
 	 * Parent should call `listVaultDirChildren` and merge via `replaceTreeNodeChildren`.
 	 */
 	onLoadDirChildren?: (dirPath: string) => void | Promise<void>;
+	/** Recycle Bin and Plaza rows at the top (default on; the writing rail has none). */
+	virtualRoots?: boolean;
 	className?: string;
 };
 
@@ -220,6 +222,7 @@ export const FileTree = memo(
 			cutPaths = [],
 			onDropLocalPdfs,
 			onLoadDirChildren,
+			virtualRoots = true,
 			className,
 		},
 		ref,
@@ -270,6 +273,7 @@ export const FileTree = memo(
 			plazaEnabled,
 			plazaHiddenSources,
 			zoteroCollectionReferences,
+			virtualRoots,
 		});
 
 		const selection = useTreeSelection({
