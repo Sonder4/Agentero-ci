@@ -1,6 +1,6 @@
 # 写作
 
-写作是独立模式。窗口导航栏的「阅读 / 写作」切换（`workspace.mode.research` / `workspace.mode.writing`，命令 `workspace.toggleMode`）整体换掉工作区，类似 ChatGPT 桌面版的 ChatGPT / Codex 切换。阅读模式的文件树不含 `thesis/`；写作模式的文件树只有「写作」根，展开后列出项目文件夹和源文件。两个模式各存一份 dock 布局：阅读沿用 `agentero-open-tabs::{label}::{vault}`，写作在其后加 `::writing`，切换时先保存当前布局，再恢复另一模式的布局，做法与切换 Vault 相同。论文库常驻标签只在阅读模式补上。打开写作项目里的文件（文件树、Agent 回复链接、编译问题）会先切到写作模式；在写作模式里打开不属于 `thesis/` 的路径（论文、笔记、论文库）会先切回阅读模式。所选模式全局记在 `agentero.workspaceMode.v1`。写作模式没有打开的项目时，中间显示「还没有项目」和新建项目按钮（`writing.project.new`）。Agent 侧栏和会话在两种模式间共用。实现：`src/lib/workspace/mode.ts`、`mode-switch.ts`。编译、编辑器、SyncTeX 和引用能力继续复用现有实现，见 [LaTeX](latex.md)。
+写作是独立模式。左栏顶行的「阅读 / 写作」切换（左栏收起时在标签行开头）（`workspace.mode.research` / `workspace.mode.writing`，命令 `workspace.toggleMode`）整体换掉工作区，类似 ChatGPT 桌面版的 ChatGPT / Codex 切换。阅读模式的文件树不含 `thesis/`；写作模式的文件树只有「写作」根，展开后列出项目文件夹和源文件。两个模式各存一份 dock 布局：阅读沿用 `agentero-open-tabs::{label}::{vault}`，写作在其后加 `::writing`，切换时先保存当前布局，再恢复另一模式的布局，做法与切换 Vault 相同。论文库常驻标签只在阅读模式补上。打开写作项目里的文件（文件树、Agent 回复链接、编译问题）会先切到写作模式；在写作模式里打开不属于 `thesis/` 的路径（论文、笔记、论文库）会先切回阅读模式。所选模式全局记在 `agentero.workspaceMode.v1`。写作模式没有打开的项目时，中间显示「还没有项目」和新建项目按钮（`writing.project.new`）。Agent 侧栏和会话在两种模式间共用。实现：`src/lib/workspace/mode.ts`、`mode-switch.ts`。编译、编辑器、SyncTeX 和引用能力继续复用现有实现，见 [LaTeX](latex.md)。
 
 ## 项目与文件
 
@@ -36,7 +36,7 @@ PDF 上方一行的左边是编译按钮和黄色叹号入口。编译中按钮�
 
 ## Agent 审阅
 
-项目面板以 PDF 为主。活动项目把写作工具放进文件标签所在的一行，依次是「源码」开关（`writing.source.toggle`，在左侧展开或收起 LaTeX 编辑器，开关状态记在 `agentero.writingSourceOpen.v1`；收起时编辑器仍挂载，自动保存照常），审阅进行中再加一个「PDF | 改动 n」切换（`writing.view.pdf` / `writing.view.changes`），右边是编译工具或审阅工具。Windows 和 Linux 的窗口控件也在这一行，布局按钮旁有全屏入口（`workspace.fullscreen.toggle`，与 Shift+F11 相同，阅读论文时也在同一位置）。空间不足时，同一行的「写作工具」按钮（`writing.tools.toggle`）打开包含源码、编译、问题、历史等操作的浮层。主体是整页 PDF 或改动列表。
+项目面板以 PDF 为主。活动项目把写作工具放进文件标签所在的一行，依次是「源码」开关（`writing.source.toggle`，在左侧展开或收起 LaTeX 编辑器，开关状态记在 `agentero.writingSourceOpen.v1`；收起时编辑器仍挂载，自动保存照常），审阅进行中再加一个「PDF | 改动 n」切换（`writing.view.pdf` / `writing.view.changes`），右边是编译工具或审阅工具。Windows 和 Linux 的窗口控件在右上角分组的这一行末尾，布局按钮旁有全屏入口（`workspace.fullscreen.toggle`，与 Shift+F11 相同，阅读论文时也在同一位置）。空间不足时，同一行的「写作工具」按钮（`writing.tools.toggle`）打开包含源码、编译、问题、历史等操作的浮层。主体是整页 PDF 或改动列表。
 
 全屏阅读复用 PDF 的沉浸模式（见 [壳](shell.md)）：收起左右栏、最大化当前项目面板并进入窗口全屏。写作工具改为浮在页面顶部，正常阅读时隐藏；指针在面板里移动、按下或键盘聚焦时出现，空闲约 1.8 秒后淡出。指针停在工具栏上、焦点在工具栏里或有弹出菜单 / 浮层（如编译下拉、应用确认）打开时不隐藏。隐藏时工具栏不接收指针，源码与 PDF 之间的同步箭头也一起隐藏；右键菜单和设置弹窗照常可用。按 Esc 或 Shift+F11 退出，也可在 PDF 底栏显现时点击退出。
 

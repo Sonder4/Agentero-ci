@@ -116,9 +116,13 @@ function handleLibraryColumnsChange(cols: LibraryColumnPref[]): void {
 }
 
 export function WorkspaceHost({
-	writingWindowControls,
+	windowControls,
+	sidebarControls,
 }: {
-	writingWindowControls?: ReactNode;
+	/** Window title controls for the Dock row (top-right group). */
+	windowControls?: ReactNode;
+	/** Sidebar toggle + mode switch while the left rail is collapsed. */
+	sidebarControls?: ReactNode;
 }) {
 	const { t } = useTranslation(["app"]);
 	const vaultPath = useVaultStore((s) => s.vaultPath);
@@ -433,7 +437,8 @@ export function WorkspaceHost({
 				<WritingEmptyState vaultPath={vaultPath} />
 			) : null}
 			<DockWorkspace
-				writingWindowControls={writingWindowControls}
+				windowControls={windowControls}
+				sidebarControls={sidebarControls}
 				ref={registerDockHandle}
 				tabs={tabs}
 				activePanelId={activeTabId}

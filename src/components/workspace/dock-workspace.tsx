@@ -185,7 +185,10 @@ export type DockWorkspaceHandle = DockHandle;
 type WorkspaceCtx = {
 	tabsById: Map<string, DocTab>;
 	activePanelId: string | null;
-	writingWindowControls: ReactNode;
+	/** Window controls drawn at the right end of the top-right group header. */
+	windowControls: ReactNode;
+	/** Sidebar controls leading the top-left group header (rail collapsed). */
+	sidebarControls: ReactNode;
 	writingToolbarHost: { panelId: string; element: HTMLElement } | null;
 	setWritingToolbarHost(host: WorkspaceCtx["writingToolbarHost"]): void;
 	centerProps: Omit<DocViewProps, "tab" | "active" | "keepMounted">;
@@ -244,25 +247,101 @@ function WorkspacePane(props: IDockviewPanelProps<{ panelId: string }>) {
 	);
 }
 
-function WritingHeaderActions({
+/**
+ * True while `group` touches the Dock's top-left / top-right corner. The Dock
+ * row doubles as the window title row, so window and sidebar controls stay in
+ * the corners however the groups are split or focused.
+ */
+function useGroupAtCorner(
+	group: IDockviewHeaderActionsProps["group"],
+	containerApi: IDockviewHeaderActionsProps["containerApi"],
+	corner: "left" | "right",
+	enabled: boolean,
+): boolean {
+	const [atCorner, setAtCorner] = useState(false);
+	useEffect(() => {
+		if (!enabled) {
+			setAtCorner(false);
+			return;
+		}
+		let frame = 0;
+		const measure = () => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(() => {
+				const root = group.element.closest(".agentero-dockview");
+				const rect = group.element.getBoundingClientRect();
+				if (!root || rect.width === 0 || rect.height === 0) {
+					setAtCorner(false);
+					return;
+				}
+				const bounds = root.getBoundingClientRect();
+				const edge =
+					corner === "left"
+						? Math.abs(rect.left - bounds.left)
+						: Math.abs(rect.right - bounds.right);
+				setAtCorner(Math.abs(rect.top - bounds.top) < 2 && edge < 2);
+			});
+		};
+		measure();
+		const subscriptions = [
+			containerApi.onDidLayoutChange(measure),
+			containerApi.onDidMaximizedGroupChange(measure),
+			group.api.onDidDimensionsChange(measure),
+		];
+		return () => {
+			cancelAnimationFrame(frame);
+			for (const subscription of subscriptions) subscription.dispose();
+		};
+	}, [group, containerApi, corner, enabled]);
+	return atCorner;
+}
+
+function WorkspaceHeaderActions({
 	activePanel,
 	api,
+	containerApi,
+	group,
 	isGroupActive,
 }: IDockviewHeaderActionsProps) {
-	const { tabsById, writingWindowControls } = useWorkspace();
+	const { tabsById, windowControls } = useWorkspace();
+	const topRight = useGroupAtCorner(
+		group,
+		containerApi,
+		"right",
+		Boolean(windowControls),
+	);
 	const panelId = activePanel?.id;
-	if (!isGroupActive || !panelId || !tabsById.get(panelId)?.writingRoot)
-		return null;
+	const writing = Boolean(
+		isGroupActive && panelId && tabsById.get(panelId)?.writingRoot,
+	);
+	const controls = topRight ? windowControls : null;
+	if (!writing && !controls) return null;
 	return (
 		<div
 			className="flex h-full min-w-0 items-center"
-			data-writing-navigation
-			data-titlebar={writingWindowControls ? "" : undefined}
+			data-writing-navigation={writing ? "" : undefined}
+			data-titlebar={controls ? "" : undefined}
 		>
-			<WritingToolbarMount api={api} panelId={panelId} />
-			{writingWindowControls}
+			{writing && panelId ? (
+				<WritingToolbarMount api={api} panelId={panelId} />
+			) : null}
+			{controls}
 		</div>
 	);
+}
+
+function WorkspacePrefixActions({
+	containerApi,
+	group,
+}: IDockviewHeaderActionsProps) {
+	const { sidebarControls } = useWorkspace();
+	const topLeft = useGroupAtCorner(
+		group,
+		containerApi,
+		"left",
+		Boolean(sidebarControls),
+	);
+	return topLeft ? sidebarControls : null;
 }
 
 const WRITING_HEADER_MIN_WIDTH = 760;
@@ -486,7 +565,8 @@ function onWorkspaceTabCloseKey(event: KeyboardEvent): void {
 }
 
 type DockWorkspaceProps = {
-	writingWindowControls?: ReactNode;
+	windowControls?: ReactNode;
+	sidebarControls?: ReactNode;
 	tabs: DocTab[];
 	activePanelId: string | null;
 	/** Global dockview layout snapshot (null = rebuild from panel list). */
@@ -524,7 +604,8 @@ export const DockWorkspace = memo(
 			layout,
 			keepMountedIds,
 			centerProps,
-			writingWindowControls,
+			windowControls,
+			sidebarControls,
 			onActivePanelChange,
 			onVisiblePanelIdsChange,
 			onClosePanel,
@@ -708,7 +789,8 @@ export const DockWorkspace = memo(
 			() => ({
 				tabsById,
 				activePanelId,
-				writingWindowControls,
+				windowControls,
+				sidebarControls,
 				writingToolbarHost,
 				setWritingToolbarHost,
 				centerProps,
@@ -721,7 +803,8 @@ export const DockWorkspace = memo(
 				activePanelId,
 				centerProps,
 				keepSet,
-				writingWindowControls,
+				windowControls,
+				sidebarControls,
 				writingToolbarHost,
 			],
 		);
@@ -1343,7 +1426,8 @@ export const DockWorkspace = memo(
 						theme={agenteroDockTheme}
 						components={components}
 						tabComponents={tabComponents}
-						rightHeaderActionsComponent={WritingHeaderActions}
+						prefixHeaderActionsComponent={WorkspacePrefixActions}
+						rightHeaderActionsComponent={WorkspaceHeaderActions}
 						defaultTabComponent={WorkspaceTab}
 						disableFloatingGroups
 						// Tauri WKWebView: HTML5 DnD is unreliable; pointer covers mouse+touch.

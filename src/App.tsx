@@ -17,6 +17,7 @@ import { ErrorBoundary } from "@/components/shell/error-boundary";
 import { fileTreeHandle } from "@/components/shell/file-tree-registry";
 import { HintModeProvider } from "@/components/shell/hint-mode-provider";
 import { RightSidebar } from "@/components/shell/right-sidebar";
+import { SidebarNavigation } from "@/components/shell/sidebar-navigation";
 import { TitleBar } from "@/components/shell/title-bar";
 import { VaultSidebar } from "@/components/shell/vault-sidebar";
 import { VaultWelcome } from "@/components/shell/vault-welcome";
@@ -193,14 +194,23 @@ function toggleImmersiveReading(): void {
 
 /**
  * Frameless Windows shell: caption buttons sit at the far right of the top
- * row. With the writing header merged into the Dock row, an open Agent rail
- * owns that corner; otherwise the title bar does.
+ * row. With the title merged into the Dock row, an open Agent rail owns
+ * that corner; otherwise the top-right Dock group does.
  */
-function useCaptionInRail(): boolean {
+/**
+ * Windows / Linux with a Vault and an open tab: no separate title row. The
+ * left rail's top row holds the sidebar toggle and mode switch, and the Dock
+ * tab row carries the remaining window controls (Claude-desktop style). macOS
+ * keeps its traffic-light title row.
+ */
+function useUnifiedChrome(): boolean {
 	const hasVault = useVaultStore((s) => s.vaultPath !== null);
-	const mergeWritingHeader = useWorkspaceStore(({ tabs, activeTabId }) =>
-		tabs.some((tab) => tab.id === activeTabId && Boolean(tab.writingRoot)),
-	);
+	const hasTabs = useWorkspaceStore(({ tabs }) => tabs.length > 0);
+	return !isMacDesktop && hasVault && hasTabs;
+}
+
+function useCaptionInRail(): boolean {
+	const unifiedChrome = useUnifiedChrome();
 	const agentRailOnTop = useUiStore(
 		(s) =>
 			!s.immersiveReading &&
@@ -208,7 +218,7 @@ function useCaptionInRail(): boolean {
 			s.rightSidebarTab === "agent" &&
 			!s.featurePoppedOut.agent,
 	);
-	return hasWindowCaption && hasVault && mergeWritingHeader && agentRailOnTop;
+	return hasWindowCaption && unifiedChrome && agentRailOnTop;
 }
 
 /** Title bar wrapper: subscribes to tabs/ui itself so the shell stays still. */
@@ -307,9 +317,7 @@ export default function App() {
 	// Vault backfill prompt: lib decides when, this window renders the toast.
 	usePaperBackfillPrompt();
 	const vaultPath = useVaultStore((s) => s.vaultPath);
-	const mergeWritingHeader = useWorkspaceStore(({ tabs, activeTabId }) =>
-		tabs.some((tab) => tab.id === activeTabId && Boolean(tab.writingRoot)),
-	);
+	const unifiedChrome = useUnifiedChrome();
 	const captionInRail = useCaptionInRail();
 	useTopEdgeWindowDrag(hasWindowCaption);
 	const {
@@ -610,10 +618,7 @@ export default function App() {
 				  macOS title bar (traffic lights row): Tauri Overlay + hiddenTitle.
 				  Height must match trafficLightPosition math in tao (≈32px → h-8).
 				*/}
-					{!immersiveReading &&
-						(!mergeWritingHeader || !vaultPath || isMacDesktop) && (
-							<AppTitleBar />
-						)}
+					{!immersiveReading && !unifiedChrome && <AppTitleBar />}
 
 					<ErrorBoundary label="workspace">
 						<ResizableGroup
@@ -678,6 +683,9 @@ export default function App() {
 											data-vault-sidebar
 											className="flex h-full min-h-0 flex-col overflow-hidden bg-sidebar isolate"
 										>
+											{unifiedChrome ? (
+												<SidebarNavigation variant="rail" />
+											) : null}
 											<VaultSidebar />
 										</aside>
 									</ResizablePanel>
@@ -724,11 +732,16 @@ export default function App() {
 									) : (
 										<div className="relative h-full min-h-0 flex-1 overflow-hidden">
 											<WorkspaceHost
-												writingWindowControls={
-													!immersiveReading &&
-													mergeWritingHeader &&
-													!isMacDesktop ? (
+												windowControls={
+													!immersiveReading && unifiedChrome ? (
 														<AppTitleBar embedded />
+													) : undefined
+												}
+												sidebarControls={
+													!immersiveReading &&
+													unifiedChrome &&
+													sidebarCollapsed ? (
+														<SidebarNavigation variant="dock" />
 													) : undefined
 												}
 											/>

@@ -1,9 +1,10 @@
-import { Maximize2, PanelLeft, Settings } from "lucide-react";
+import { Maximize2, Settings } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentLogo } from "@/components/agent/agent-logo";
 import { ChatGPTIcon } from "@/components/agent/open-in-chat";
 import { LayoutMenu } from "@/components/shell/layout-menu";
+import { SidebarToggleButton } from "@/components/shell/sidebar-navigation";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
 import { UpdateIndicator } from "@/components/shell/update-indicator";
 import { WindowCaptionButtons } from "@/components/shell/window-caption-buttons";
@@ -74,7 +75,6 @@ export const TitleBar = memo(function TitleBar({
 	onOpenSettings,
 }: TitleBarProps) {
 	const { t } = useTranslation(["app"]);
-	const SIDEBAR_SHORTCUT = useShortcutLabel("toggleSidebar");
 	const CHAT_SHORTCUT = useShortcutLabel("toggleChat");
 	const SETTINGS_SHORTCUT = useShortcutLabel("settings");
 	const QUICK_OPEN_SHORTCUT = useShortcutLabel("quickOpen");
@@ -97,48 +97,26 @@ export const TitleBar = memo(function TitleBar({
 			{/* Collapses in native fullscreen, where macOS hides the lights. */}
 			{isMacDesktop ? (
 				<TrafficLightSpacer />
-			) : (
+			) : embedded ? null : (
 				<div className="w-2 shrink-0 self-stretch" data-tauri-drag-region />
 			)}
 			<TooltipProvider delayDuration={250}>
-				<div className="flex shrink-0 items-center gap-0.5 pr-1">
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<Button
-								variant="ghost"
-								size="icon-sm"
-								data-tb-sidebar
-								data-hint
-								data-hint-priority="1"
-								aria-label={
-									sidebarCollapsed
-										? t("titlebar.showLeftSidebar")
-										: t("titlebar.hideLeftSidebar")
-								}
-								aria-pressed={!sidebarCollapsed}
-								onClick={onToggleSidebar}
-							>
-								<PanelLeft className="size-3.5" />
-							</Button>
-						</TooltipTrigger>
-						<TooltipContent side="bottom">
-							{sidebarCollapsed
-								? t("titlebar.showSidebarHint", {
-										shortcut: SIDEBAR_SHORTCUT,
-									})
-								: t("titlebar.hideSidebarHint", {
-										shortcut: SIDEBAR_SHORTCUT,
-									})}
-						</TooltipContent>
-					</Tooltip>
-					{workspaceMode ? (
-						<WorkspaceModeSwitch
-							value={workspaceMode}
-							onChange={onChangeWorkspaceMode}
-							compact
+				{/* Embedded in the Dock row: the left rail owns these controls. */}
+				{embedded ? null : (
+					<div className="flex shrink-0 items-center gap-0.5 pr-1">
+						<SidebarToggleButton
+							collapsed={sidebarCollapsed}
+							onToggle={onToggleSidebar}
 						/>
-					) : null}
-				</div>
+						{workspaceMode ? (
+							<WorkspaceModeSwitch
+								value={workspaceMode}
+								onChange={onChangeWorkspaceMode}
+								compact
+							/>
+						) : null}
+					</div>
+				)}
 				{/* Drag region fills the middle — document tabs are in dockview. */}
 				<div className="min-w-0 flex-1 self-stretch" data-tauri-drag-region />
 				<div
