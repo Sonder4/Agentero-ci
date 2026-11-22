@@ -1,9 +1,10 @@
 /**
  * Writing review (Papilot M1): the Agent edits a copy of the project, the
- * author reviews its line hunks against a build of the copy, and applies the
- * accepted ones. The Host owns the copies and the hunks
- * (`features/writing/review`); this store mirrors one task per window and
- * builds both copies with the project's engine.
+ * author reviews each change as typeset strips of the base and work copies,
+ * and applies the accepted ones. The Host owns the copies and the hunks
+ * (`features/writing/review`); this store mirrors one task per window,
+ * builds both copies with the project's engine and keeps the author's notes
+ * until the next message carries them to the Agent.
  */
 
 import { createStore } from "zustand/vanilla";
@@ -31,31 +32,29 @@ import {
 	texBuildStore,
 } from "@/lib/tex/build-state";
 import { texBuildOptions } from "@/lib/tex/config";
-import { syncTexForward } from "@/lib/tex/host";
-import { jumpReviewPdf } from "@/lib/tex/synctex";
-import { validSyncTexLocation } from "@/lib/tex/synctex-geometry";
 import { getVaultPath, vaultStore } from "@/lib/vault/store";
-import {
-	engineChoiceForRoot,
-	resolveTexPdfPath,
-} from "@/lib/workspace/tex-compile";
+import { engineChoiceForRoot } from "@/lib/workspace/tex-compile";
 import { flushAllTextEditors } from "@/lib/workspace/text-editor-flush";
+import { clearReviewStrips } from "@/lib/writing/review-strips";
 
 export type ReviewSide = "base" | "work";
 export type ReviewBuild = "idle" | "running" | "succeeded" | "failed";
+/** The project panel shows the manuscript PDF or the review's changes. */
+export type ProjectView = "pdf" | "changes";
 
 type ReviewState = {
 	task: ReviewSnapshot | null;
 	/** Finished-turn count when this window last sent a review turn. */
 	pendingTurn: number | null;
 	builds: Record<ReviewSide, ReviewBuild>;
+	/** Bumped by every successful build of a copy; strips follow it. */
+	revisions: Record<ReviewSide, number>;
 	/** Round the work copy was last built for. */
 	builtRound: number | null;
 	selectedHunkId: string | null;
-	/** Author notes per hunk id; ids belong to one round. */
+	/** Notes per hunk id, sent with the next message; ids belong to one round. */
 	comments: Record<string, string>;
-	/** Preview shows the project PDF; review shows the hunks and both copies. */
-	view: "preview" | "review";
+	view: ProjectView;
 	starting: boolean;
 };
 
@@ -63,10 +62,11 @@ const initialState: ReviewState = {
 	task: null,
 	pendingTurn: null,
 	builds: { base: "idle", work: "idle" },
+	revisions: { base: 0, work: 0 },
 	builtRound: null,
 	selectedHunkId: null,
 	comments: {},
-	view: "preview",
+	view: "pdf",
 	starting: false,
 };
 
@@ -76,12 +76,17 @@ const CALL = { fallback: "writing review failed" };
 
 let unlisten: Promise<() => void> | null = null;
 
+function reset(): void {
+	clearReviewStrips();
+	reviewStore.setState(initialState);
+}
+
 function ensureReviewEvents(): void {
 	if (unlisten) return;
 	// The Host drops this window's tasks when it leaves the Vault.
 	vaultStore.subscribe((state, previous) => {
 		if (state.vaultPath !== previous.vaultPath && reviewStore.getState().task)
-			reviewStore.setState(initialState);
+			reset();
 	});
 	unlisten = events.writingReviewChanged
 		.listen((event) => receive(event.payload))
@@ -106,6 +111,8 @@ function receive(next: ReviewSnapshot): void {
 		task: next,
 		...(turnEnded ? { pendingTurn: null } : {}),
 		...(roundChanged ? { comments: {}, selectedHunkId: null } : {}),
+		// A finished round opens on its changes, as Papilot does.
+		...(turnEnded && next.hunks.length ? { view: "changes" as const } : {}),
 	});
 	if (turnEnded) {
 		logger.info("writing review: turn ended", {
@@ -119,10 +126,6 @@ function receive(next: ReviewSnapshot): void {
 		void buildReviewCopy("work");
 }
 
-export function activeReview(): ReviewSnapshot | null {
-	return reviewStore.getState().task;
-}
-
 /** Task id for the next Agent turn, when a review is open in this window. */
 export function reviewTurnTaskId(): string | undefined {
 	return reviewStore.getState().task?.taskId;
@@ -132,10 +135,10 @@ export function reviewTurnTaskId(): string | undefined {
 export function noteReviewTurnStarted(taskId: string): void {
 	const task = reviewStore.getState().task;
 	if (task?.taskId !== taskId) return;
-	reviewStore.setState({ pendingTurn: task.turns });
+	reviewStore.setState({ pendingTurn: task.turns, comments: {} });
 }
 
-export function setReviewView(view: ReviewState["view"]): void {
+export function setProjectView(view: ProjectView): void {
 	reviewStore.setState({ view });
 }
 
@@ -149,15 +152,12 @@ export async function startWritingReview(sourcePath: string): Promise<void> {
 		await flushAllTextEditors();
 		const previous = reviewStore.getState().task;
 		if (previous) await cancelQuietly(previous.taskId);
+		clearReviewStrips();
 		const task = await callApi(
 			() => commands.writingReviewStart(vault, sourcePath),
 			CALL,
 		);
-		reviewStore.setState({
-			...initialState,
-			task,
-			view: "review",
-		});
+		reviewStore.setState({ ...initialState, task });
 		logger.info("writing review: started", { round: task.round });
 		presentAgentComposer();
 		await buildReviewCopy("base");
@@ -203,6 +203,19 @@ export async function decideReviewHunk(
 	}
 }
 
+/** Accept or reject every change of this round that differs. */
+export async function decideAllReviewHunks(
+	decision: ReviewDecision,
+): Promise<void> {
+	const task = reviewStore.getState().task;
+	if (!task) return;
+	for (const hunk of task.hunks) {
+		if (hunk.decision === decision) continue;
+		await decideReviewHunk(hunk.id, decision);
+		if (reviewStore.getState().task?.round !== task.round) return;
+	}
+}
+
 /** Write the accepted hunks into the Vault. Editors are saved first. */
 export async function applyWritingReview(): Promise<boolean> {
 	const task = reviewStore.getState().task;
@@ -220,6 +233,7 @@ export async function applyWritingReview(): Promise<boolean> {
 		});
 		notifySuccess(i18n.t("sidebar:writing.review.applied"));
 		receive(next);
+		if (!next.hunks.length) setProjectView("pdf");
 		// The base copy now holds the applied text.
 		void buildReviewCopy("base");
 		return true;
@@ -241,7 +255,7 @@ async function cancelQuietly(taskId: string): Promise<void> {
 export async function cancelWritingReview(): Promise<void> {
 	const task = reviewStore.getState().task;
 	if (!task) return;
-	reviewStore.setState(initialState);
+	reset();
 	await cancelQuietly(task.taskId);
 	logger.info("writing review: cancelled");
 }
@@ -252,7 +266,7 @@ export function reviewRoot(task: ReviewSnapshot, side: ReviewSide): string {
 }
 
 /** Project folder of one copy. */
-function copyDir(task: ReviewSnapshot, side: ReviewSide): string {
+export function reviewCopyDir(task: ReviewSnapshot, side: ReviewSide): string {
 	return side === "work"
 		? task.workDir
 		: joinPath(dirnameOf(task.workDir), "base");
@@ -268,11 +282,20 @@ export async function buildReviewCopy(side: ReviewSide): Promise<boolean> {
 	if (!task || !vault) return false;
 	const root = reviewRoot(task, side);
 	const round = task.round;
+	const current = () => reviewStore.getState().task?.taskId === task.taskId;
 	const setBuild = (status: ReviewBuild) => {
-		if (reviewStore.getState().task?.taskId !== task.taskId) return;
+		if (!current()) return;
 		reviewStore.setState((state) => ({
 			builds: { ...state.builds, [side]: status },
 			...(side === "work" && status === "running" ? { builtRound: round } : {}),
+			...(status === "succeeded"
+				? {
+						revisions: {
+							...state.revisions,
+							[side]: state.revisions[side] + 1,
+						},
+					}
+				: {}),
 		}));
 	};
 	setBuild("running");
@@ -314,44 +337,65 @@ export async function buildReviewCopy(side: ReviewSide): Promise<boolean> {
 	return ok;
 }
 
-function hunkLine(hunk: ReviewHunk, side: ReviewSide): number {
-	return Math.max(1, side === "base" ? hunk.beforeStart : hunk.afterStart);
-}
-
-/** Forward SyncTeX from a hunk into the PDF of one copy. */
-export async function locateReviewHunk(
-	hunk: ReviewHunk,
+/** PDF of one copy's last build. */
+export function reviewPdfPath(
+	task: ReviewSnapshot,
 	side: ReviewSide,
-): Promise<void> {
-	const task = reviewStore.getState().task;
-	if (!task || (side === "base" && hunk.created)) return;
-	reviewStore.setState({ selectedHunkId: hunk.id });
-	try {
-		const root = reviewRoot(task, side);
-		const pdf =
-			texBuildStore.getState().byRoot[normalizePath(root)]?.result?.pdfPath ??
-			(await resolveTexPdfPath(root));
-		const source = joinPath(copyDir(task, side), hunk.path);
-		const matches = await syncTexForward(pdf, source, hunkLine(hunk, side), 1);
-		const target = matches.find(validSyncTexLocation);
-		if (!target) {
-			notifyError(i18n.t("latexPdf:noMatch"));
-			return;
-		}
-		jumpReviewPdf(pdf, target);
-	} catch (error) {
-		notifyError(errorText(error) || i18n.t("latexPdf:syncFailed"));
-	}
+): string | null {
+	return (
+		texBuildStore.getState().byRoot[normalizePath(reviewRoot(task, side))]
+			?.result?.pdfPath ?? null
+	);
 }
 
 export function setReviewComment(hunkId: string, text: string): void {
-	reviewStore.setState((state) => ({
-		comments: { ...state.comments, [hunkId]: text },
-	}));
+	reviewStore.setState((state) => {
+		const comments = { ...state.comments };
+		if (text) comments[hunkId] = text;
+		else delete comments[hunkId];
+		return { comments };
+	});
 }
 
 export function selectReviewHunk(hunkId: string | null): void {
 	reviewStore.setState({ selectedHunkId: hunkId });
+}
+
+/** "main.tex:29" with the section when the Host found one. */
+export function reviewHunkPlace(hunk: ReviewHunk): string {
+	const line = `${hunk.path}:${Math.max(1, hunk.afterStart)}`;
+	return hunk.section ? `§ ${hunk.section} · ${line}` : line;
+}
+
+/** Notes that the next message carries, in change order. */
+export function reviewNotes(): {
+	hunkId: string;
+	index: number;
+	text: string;
+}[] {
+	const { task, comments } = reviewStore.getState();
+	if (!task) return [];
+	return task.hunks.flatMap((hunk, index) => {
+		const text = comments[hunk.id]?.trim();
+		return text ? [{ hunkId: hunk.id, index: index + 1, text }] : [];
+	});
+}
+
+/** The notes block appended to a review turn's prompt, or "" without notes. */
+export function reviewNotesPrompt(): string {
+	const task = reviewStore.getState().task;
+	const notes = reviewNotes();
+	if (!task || !notes.length) return "";
+	const byId = new Map(task.hunks.map((hunk) => [hunk.id, hunk]));
+	return [
+		`Review notes on your changes in round ${task.round}. Revise those changes accordingly and keep the others as they are:`,
+		...notes.map((note) => {
+			const hunk = byId.get(note.hunkId);
+			const where = hunk ? reviewHunkPlace(hunk) : "";
+			const verdict = hunk?.decision === "rejected" ? ", rejected" : "";
+			return `- Change ${note.index} (${where}${verdict}): ${note.text}`;
+		}),
+	].join("\n");
 }
 
 /** Errors of the last work-copy build, as project-relative lines. */
@@ -386,27 +430,4 @@ export function draftReviewFix(): void {
 		].join("\n"),
 	);
 	presentAgentComposer();
-}
-
-/** Put the author's notes on this round's hunks into the composer. */
-export function draftReviewFeedback(): boolean {
-	const { task, comments } = reviewStore.getState();
-	if (!task) return false;
-	const notes = task.hunks.flatMap((hunk) => {
-		const note = comments[hunk.id]?.trim();
-		if (!note && hunk.decision !== "rejected") return [];
-		const verdict = hunk.decision === "rejected" ? " (rejected)" : "";
-		return [
-			`- ${hunk.path}:${hunk.afterStart}${verdict}: ${note || "Undo this change."}`,
-		];
-	});
-	if (!notes.length) return false;
-	setPendingAgentComposerPrompt(
-		[
-			"Revise your changes in the working copy according to these notes. Keep the other changes as they are:",
-			...notes,
-		].join("\n"),
-	);
-	presentAgentComposer();
-	return true;
 }

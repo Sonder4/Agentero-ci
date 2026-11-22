@@ -69,7 +69,7 @@ SyncTeX command 调用本机 `synctex`，返回页码、PDF 点坐标或源码�
 
 `features/writing/review` 是 Papilot 审阅的 Host 部分。`writing_review_start(vaultPath, texPath)` 从一个 `.tex` 解析根文件和项目目录，把项目复制两份到 `<vault>/.agentero/review/<taskId>/{base,work}`（跳过符号链接和 `.git`，上限 5000 个文件 / 512 MB）。副本放在 Vault 的 `.agentero` 里，文件树、监听、同步和 LaTeX 反向扫描都不会看到它，但窗口的文件权限和编译队列可以直接编译、读取两份副本。启动时清掉本进程不再持有的旧任务目录。任务只在内存里，窗口关闭或离开 Vault 时回收。
 
-快照（`ReviewSnapshot`）列出 `work` 相对 `base` 改动或新增的每个文本文件（`tex`、`bib`、`sty`、`cls`、`bst`、`md`、`txt` 等，单文件 4 MB 以内）的行级 hunks，每个 hunk 带项目相对路径和 `created`；`work` 里删除的文件 M1 不审阅。`work` 的文本变化时 `round` 加一、hunk id 重新编号；`seq` 每次变化都递增，前端只保留最大的。`writing_review_decide` 只接受当前轮次。`writing_review_apply(taskId, round, baseRevision)` 先预检所有涉及的文件：已有文件必须仍与 `base` 副本逐字节相同，新建文件在 Vault 里必须还不存在；全部通过才逐个原子写入 Vault 和 `base` 副本，剩下的差异成为下一轮。
+快照（`ReviewSnapshot`）列出 `work` 相对 `base` 改动或新增的每个文本文件（`tex`、`bib`、`sty`、`cls`、`bst`、`md`、`txt` 等，单文件 4 MB 以内）的行级 hunks，每个 hunk 带项目相对路径、`created`，以及它上方最近的 `\section` / `\subsection` 等命令的标题 `section`（从工作副本的文本里读）；`work` 里删除的文件 M1 不审阅。`work` 的文本变化时 `round` 加一、hunk id 重新编号；`seq` 每次变化都递增，前端只保留最大的。`writing_review_decide` 只接受当前轮次。`writing_review_apply(taskId, round, baseRevision)` 先预检所有涉及的文件：已有文件必须仍与 `base` 副本逐字节相同，新建文件在 Vault 里必须还不存在；全部通过才逐个原子写入 Vault 和 `base` 副本，剩下的差异成为下一轮。
 
 `agent_run_once` 带 `reviewTaskId` 时是审阅回合：Host 用该任务的 `work` 目录作为 ACP cwd，去掉上下文和协作者，给提示词加上审阅说明，不接 Host 终端，也不复用预热连接。权限策略是 `PermissionPolicy::Review`：权限请求的所有位置都在 cwd 内时放行，没有位置或有位置在外时拒绝。只靠 Agent 发起的权限请求约束，Agent 自己的全自动模式不在这层隔离之内。回合结束后 Host 重读副本，`turns` 加一并发出 `writing:review-changed`，前端据此编译 `work` 副本。
 

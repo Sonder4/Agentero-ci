@@ -11,6 +11,7 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
 import { ComposerAddMenu } from "@/components/agent/composer/composer-add-menu";
 import {
 	ComposerAnnotations,
@@ -83,6 +84,7 @@ import { registerAgentHandoffReaders } from "@/lib/shell/workspace-broadcast";
 import { texBuildStore } from "@/lib/tex/build-state";
 import { editorLintStore } from "@/lib/tex/editor-lint-bridge";
 import { parseLatexLog, resolveLogProblemPath } from "@/lib/tex/log-problems";
+import { reviewStore } from "@/lib/writing/review";
 
 /**
  * The first error of the Writing problems badge for this project, so the
@@ -268,6 +270,7 @@ export function AgentComposer(props: AgentComposerProps) {
 	const writingRoot = useActiveWritingRoot();
 	const texRoot = useTexRoot(texPath ? (writingRoot ?? texPath) : null);
 	const { t: tSidebar } = useTranslation("sidebar");
+	const reviewing = useStore(reviewStore, (state) => state.task !== null);
 	const hasComposerText = Boolean(composerText.trim());
 	const selections = extractSelectionTokens(composerText);
 	const hasVisualDrafts = extractVisualIds(composerText).some((id) =>
@@ -641,7 +644,11 @@ export function AgentComposer(props: AgentComposerProps) {
 															: undefined
 											}
 											placeholder={
-												activeTabIsRunning ? "" : t("composer.placeholder")
+												activeTabIsRunning
+													? ""
+													: reviewing
+														? tSidebar("writing.review.placeholder")
+														: t("composer.placeholder")
 											}
 										/>
 									</ComposerDropTarget>

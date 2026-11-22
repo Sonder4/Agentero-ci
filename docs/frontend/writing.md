@@ -12,7 +12,7 @@
 
 点击当前编译配置生成的 PDF（包括 `main.pdf` 和自定义输出目录、文件名）恢复所属项目面板并显示该项目最近编辑的源码和预览，不另开普通 PDF 标签。其他素材 PDF 在左侧查看。各项目独立解析主文件，不会根据相同文件名跳到其他项目。
 
-项目面板是一个普通 dock 面板，但一个项目只有一个：源码（`tab.path`，可原位替换）与编译预览在面板内部左右分栏。同一项目的另一个源文件——文件树、左侧大纲、PDF 的 ← SyncTeX 跳转、问题列表或 Agent 回复引用——只替换面板里的源码：不新增 dock 标签，右侧编译 PDF（按项目主文件缓存的 `ProjectPdf`）、页码/缩放/滚动和源码/PDF 分栏比例都保持原样，也不重新编译或重载 PDF；目标源文件已在别处打开时只聚焦那个标签。打开另一个项目则打开并激活它自己的面板。替换前先 flush 未保存编辑（被磁盘冲突拒绝时保持原文件不动），纯文本编辑器换文件后重挂载。面板的 `path` 与 `writingRoot` 一起写入 dockview params，恢复会话时重开上次的源文件。打开或切换项目不会最大化/隐藏其它分栏，也不改变论文与 NOTES 的并列关系。预览顶部沿用编译、引擎、诊断、历史和上传工具栏；分栏比例与工具排版不变。源码定位 PDF 优先使用当前项目内嵌预览。
+项目面板是一个普通 dock 面板，但一个项目只有一个：源码（`tab.path`，可原位替换）是左侧可收起的一栏，编译预览占主体（见下方「Agent 审阅」开头）。同一项目的另一个源文件——文件树、左侧大纲、PDF 的 ← SyncTeX 跳转、问题列表或 Agent 回复引用——只替换面板里的源码：不新增 dock 标签，右侧编译 PDF（按项目主文件缓存的 `ProjectPdf`）、页码/缩放/滚动和源码/PDF 分栏比例都保持原样，也不重新编译或重载 PDF；目标源文件已在别处打开时只聚焦那个标签。打开另一个项目则打开并激活它自己的面板。替换前先 flush 未保存编辑（被磁盘冲突拒绝时保持原文件不动），纯文本编辑器换文件后重挂载。面板的 `path` 与 `writingRoot` 一起写入 dockview params，恢复会话时重开上次的源文件。打开或切换项目不会最大化/隐藏其它分栏，也不改变论文与 NOTES 的并列关系。预览顶部沿用编译、引擎、诊断、历史和上传工具栏；分栏比例与工具排版不变。源码定位 PDF 优先使用当前项目内嵌预览。
 
 源码与 PDF 分隔条约三分之一高度处的按钮使用随主题切换的浮层配色，悬停时显示手形光标；按钮独立于拖拽区域，点击不会调整分栏宽度。→ 按源码光标定位 PDF，不读取或同步源码选区；在源码或 PDF 中开始选择时，另一侧的选区会收起，同一时间只保留一侧的选区。在 PDF 中划选、单击或双击只选择/记录 PDF 位置，不会移动源码光标，也不会在源码编辑器里带出原生选区；反向定位只由 ← 按钮或 ⌘/Ctrl + 点击触发。← 优先使用当前 PDF 最近一次点击的页内位置。⌘/Ctrl + 点击 PDF 定位对应源码。悬停或键盘聚焦箭头时，在右侧显示跳转方向提示；← 额外提示用 ⌘/Ctrl + 点击可更准确地定位，→ 显示定位快捷键。缩放或滚动不会改变已记录的 PDF 坐标。尚未点击时，← 使用当前页可见区域中心；重新加载 PDF 后清除旧位置。此同步能力适用于编译后的 PDF，实时预览尚未接入。
 
@@ -28,11 +28,15 @@ PDF 上方一行的左边是编译按钮和黄色叹号入口。编译中按钮�
 
 ## Agent 审阅
 
-预览栏的「审阅」（`writing.review.start`）先保存打开的编辑器，再让 Host 把项目复制成修改前（base）和工作副本（work），右侧切到审阅视图，Agent 输入框获得焦点。审阅进行中，输入框上方显示「正在修改审阅副本 · 第 n 轮」（`agent.review.show`），这时发出的每条消息都在工作副本里运行，不带论文或选区上下文，也不带协作者。回合结束后自动编译工作副本，改动按文件和行列出。
+项目面板按 Papilot 的方式以 PDF 为主：顶部一行左边是「源码」开关（`writing.source.toggle`，在左侧展开或收起 LaTeX 编辑器，开关状态记在 `agentero.writingSourceOpen.v1`；收起时编辑器仍挂载，自动保存照常），审阅进行中再加一个「PDF | 改动 n」切换（`writing.view.pdf` / `writing.view.changes`），右边是编译工具或审阅工具。主体是整页 PDF 或改动列表。
 
-审阅视图顶部是返回预览（`writing.review.toggle`，预览栏同一位置的按钮再切回来）、轮次、上一处 / 下一处（`writing.review.previousHunk` / `nextHunk`）、发送意见（`writing.review.sendFeedback`）、应用（`writing.review.apply`，弹出确认 `writing.review.apply.confirm` / `apply.dismiss`）和结束审阅（`writing.review.cancel`）。工作副本编译失败时出现「让 Agent 修复」（`writing.review.retry`），把错误位置和信息填进输入框。中间是改动列表，点一条（`writing.review.select.<hunkId>`）展开它的操作：接受 / 拒绝（`writing.review.accept` / `reject`，再点一次取消）、在修改前 / 修改后 PDF 中定位（`writing.review.locateBefore` / `locateAfter`，按 SyncTeX 正向定位）和意见框（`writing.review.comment`）。发送意见把拒绝项和意见整理成一条消息填进输入框，由作者发出，形成下一轮。下面并排显示两份副本的 PDF；它们只接收定位，⌘/Ctrl + 点击不会打开副本里的源码。
+预览栏的「审阅」（`writing.review.start`）先保存打开的编辑器，再让 Host 把项目复制成修改前（base）和工作副本（work），并编译修改前副本，Agent 输入框获得焦点，提示变为「接下来要修改什么？」。审阅进行中，输入框上方显示「正在修改审阅副本 · 第 n 轮」（`agent.review.show`，点击切到改动）。这时发出的每条消息都在工作副本里运行，不带论文或选区上下文，也不带协作者。回合结束后自动编译工作副本；有改动时面板切到「改动」。
 
-应用前先保存编辑器。Host 发现 Vault 里的文件在审阅期间被改过时拒绝应用并提示，需要重新开始审阅。应用后修改前副本随之更新并重新编译，剩下没处理的改动成为下一轮。实现：`src/lib/writing/review.ts`、`src/components/writing/writing-change-review.tsx`，Host 部分见 [LaTeX 编译与项目服务](../backend/latex.md#写作审阅)。
+「改动」视图每处改动一张卡片。卡片头是「改动 n」、所在章节和 `文件:行`（`writing.review.select.<hunkId>`），右边是接受、拒绝（`writing.review.accept` / `reject`，再点一次取消）、评论（`writing.review.comment`）和 LaTeX（`writing.review.source`）。卡片里是修改前和修改后两条排好版的 PDF 片段：按 SyncTeX 找到这几行在页面上的位置，用共享的 headless PDFium 引擎裁出整宽的一条，并标出页码（`src/lib/writing/review-strips.ts`）；新文件没有修改前片段，导言区和注释没有页面位置时给出说明。LaTeX 展开后按词标出删去和新增的文字。评论写在卡片下方的输入框（`writing.review.note`），汇总在 Agent 输入框上方的「审阅意见」里（`agent.review.note.<hunkId>` 跳到该改动，`agent.review.removeNote.<hunkId>` 删除），随下一条消息一起发给 Agent，发出后清空。
+
+改动视图的工具栏是轮次和已接受数量、上一处 / 下一处（`writing.review.previousHunk` / `nextHunk`）、全部接受 / 全部拒绝（`writing.review.acceptAll` / `rejectAll`）、应用（`writing.review.apply`，确认 `writing.review.apply.confirm` / `apply.dismiss`）和结束审阅（`writing.review.cancel`）。工作副本编译失败时，列表顶部出现提示和「让 Agent 修复」（`writing.review.retry`），把错误位置和信息填进输入框。
+
+应用前先保存编辑器。Host 发现 Vault 里的文件在审阅期间被改过时拒绝应用并提示，需要重新开始审阅。应用后修改前副本随之更新并重新编译，剩下没处理的改动成为下一轮；全部处理完回到 PDF。实现：`src/lib/writing/review.ts`、`src/components/writing/writing-change-review.tsx`，Host 部分见 [LaTeX 编译与项目服务](../backend/latex.md#写作审阅)。
 
 诊断共享类型定义在 `src/lib/tex/editor-diagnostic.ts`，编辑器 UI 和 lint bridge 均依赖该契约，避免 lib 层反向依赖组件。
 

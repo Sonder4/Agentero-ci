@@ -104,7 +104,11 @@ import {
 import { bindAskThreadsForTurn } from "@/lib/pdf/ask";
 import { nextLineId } from "@/lib/pdf-visual/ids";
 import { loadSettings } from "@/lib/settings";
-import { noteReviewTurnStarted, reviewTurnTaskId } from "@/lib/writing/review";
+import {
+	noteReviewTurnStarted,
+	reviewNotesPrompt,
+	reviewTurnTaskId,
+} from "@/lib/writing/review";
 
 export type SendOptions = {
 	baseLines?: ChatLine[];
@@ -470,12 +474,14 @@ export function useAgentSend({
 		// An open writing review takes the turn into its work copy; the Host
 		// refuses context and collaborators there.
 		const reviewTaskId = turn.isAcpCommand ? undefined : reviewTurnTaskId();
+		// The author's notes on this round's changes go with the message.
+		const notes = reviewTaskId ? reviewNotesPrompt() : "";
 		return runOnce({
 			teamId: reviewTaskId ? undefined : teamId,
 			reviewTaskId,
 			agentId: turn.agentId,
 			sessionId: turn.resumeSessionId,
-			prompt: turn.prompt,
+			prompt: notes ? `${turn.prompt}\n\n${notes}` : turn.prompt,
 			isAcpCommand: turn.isAcpCommand,
 			images: turn.images,
 			vaultPath: vaultPath ?? undefined,
