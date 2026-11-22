@@ -17,6 +17,8 @@ import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { getWorkspaceMode } from "@/lib/workspace/mode";
 
 const STORAGE_KEY = "agentero.writingTasks.v1";
+/** Archived writing projects (manifest project ids), per Vault. */
+const ARCHIVE_KEY = "agentero.writingArchivedProjects.v1";
 
 export type WritingTask = {
 	projectId: string;
@@ -35,6 +37,8 @@ type WritingTaskState = {
 	currentProjectId: string | null;
 	/** Project for the conversation started from "New task". */
 	pendingProjectId: string | null;
+	/** Projects hidden from the paper list; their files stay where they are. */
+	archivedProjectIds: string[];
 };
 
 export const writingTaskStore = createStore<WritingTaskState>(() => ({
@@ -42,6 +46,7 @@ export const writingTaskStore = createStore<WritingTaskState>(() => ({
 	tasks: [],
 	currentProjectId: null,
 	pendingProjectId: null,
+	archivedProjectIds: [],
 }));
 
 type Saved = Record<string, WritingTask[]>;
@@ -57,11 +62,29 @@ function save(tasks: WritingTask[]): void {
 export function bindWritingTasks(vault: string | null): void {
 	if (writingTaskStore.getState().vault === vault) return;
 	const saved = vault ? readJsonStorage<Saved>(STORAGE_KEY, {})[vault] : [];
+	const archived = vault
+		? readJsonStorage<Record<string, string[]>>(ARCHIVE_KEY, {})[vault]
+		: [];
 	writingTaskStore.setState({
 		vault,
 		tasks: Array.isArray(saved) ? saved : [],
 		pendingProjectId: null,
+		archivedProjectIds: Array.isArray(archived) ? archived : [],
 	});
+}
+
+export function setWritingProjectArchived(
+	projectId: string,
+	archived: boolean,
+): void {
+	const { vault, archivedProjectIds } = writingTaskStore.getState();
+	const next = archived
+		? [...new Set([...archivedProjectIds, projectId])]
+		: archivedProjectIds.filter((id) => id !== projectId);
+	writingTaskStore.setState({ archivedProjectIds: next });
+	if (!vault) return;
+	const all = readJsonStorage<Record<string, string[]>>(ARCHIVE_KEY, {});
+	writeJsonStorage(ARCHIVE_KEY, { ...all, [vault]: next });
 }
 
 export function setCurrentWritingProject(projectId: string | null): void {

@@ -8,6 +8,7 @@
 import {
 	Archive,
 	ArchiveRestore,
+	Check,
 	ChevronDown,
 	ChevronRight,
 	Ellipsis,
@@ -36,6 +37,7 @@ import {
 	deleteHistorySession,
 	renameHistorySessionTitle,
 } from "@/components/agent/hooks/use-agent-history";
+import { TreeRowActionButton } from "@/components/sidebar/tree-row-action-button";
 import {
 	FILE_TREE_ROW_SELECTED_STATE,
 	FILE_TREE_ROW_STATE,
@@ -58,7 +60,13 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/ui/popover";
 import { NewProjectButton } from "@/components/writing/new-project-button";
+import { NewProjectForm } from "@/components/writing/new-project-form";
 import { ProjectSettingsButton } from "@/components/writing/project-settings-button";
 import {
 	useVaultStore,
@@ -102,6 +110,7 @@ import {
 	removeWritingTask,
 	renameWritingTask,
 	setCurrentWritingProject,
+	setWritingProjectArchived,
 	setWritingTaskArchived,
 	taskForSession,
 	toggleWritingTaskPin,
@@ -109,6 +118,7 @@ import {
 	watchWritingTaskSessions,
 	writingTaskStore,
 } from "@/lib/writing/tasks";
+import { trashWritingProject } from "@/lib/writing/trash";
 import { writingTreeStore } from "@/lib/writing/tree-target";
 
 const ROW = cn(
@@ -159,11 +169,16 @@ export function useWritingProjects(vaultPath: string): {
 		(s) => s.tabs.find((tab) => tab.id === s.activeTabId)?.writingRoot ?? null,
 	);
 	const chosenId = useStore(writingTaskStore, (s) => s.currentProjectId);
+	const archivedIds = useStore(writingTaskStore, (s) => s.archivedProjectIds);
+	const listed = projects.filter(
+		(project) => !archivedIds.includes(project.manifest.projectId),
+	);
+	// The open tab wins, even for an archived paper; otherwise skip archives.
 	const current =
 		(activeRoot &&
 			projects.find((project) => contains(project.directory, activeRoot))) ||
-		projects.find((project) => project.manifest.projectId === chosenId) ||
-		projects[0] ||
+		listed.find((project) => project.manifest.projectId === chosenId) ||
+		listed[0] ||
 		null;
 	const currentId = current?.manifest.projectId ?? null;
 	useEffect(() => {
@@ -178,6 +193,84 @@ function openProject(project: ExplicitWritingProject): void {
 }
 
 /** Paper switcher row: current project, settings, new project. */
+function PaperRow({
+	vaultPath,
+	project,
+	current,
+	archived,
+	onOpen,
+	onDelete,
+}: {
+	vaultPath: string;
+	project: ExplicitWritingProject;
+	current: boolean;
+	archived: boolean;
+	onOpen: () => void;
+	onDelete: () => void;
+}) {
+	const { t } = useTranslation("sidebar");
+	const id = project.manifest.projectId;
+	return (
+		<div
+			className={cn(
+				"group flex h-8 items-center gap-0.5 rounded-md pr-1 hover:bg-accent",
+				current && "bg-accent/60",
+			)}
+		>
+			<button
+				type="button"
+				aria-current={current ? "true" : undefined}
+				className="flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-sm outline-none focus-visible:ring-1 focus-visible:ring-brand/80"
+				onClick={onOpen}
+			>
+				<ScrollText
+					className="size-3.5 shrink-0 text-muted-foreground"
+					aria-hidden
+				/>
+				<span className={cn("truncate", archived && "text-muted-foreground")}>
+					{project.manifest.name}
+				</span>
+				{current ? (
+					<Check
+						className="size-3.5 shrink-0 text-muted-foreground"
+						aria-hidden
+					/>
+				) : null}
+			</button>
+			{archived ? null : (
+				<ProjectSettingsButton vault={vaultPath} project={project} />
+			)}
+			<TreeRowActionButton
+				label={
+					archived ? t("writing.papers.unarchive") : t("writing.papers.archive")
+				}
+				data-ui-action={
+					archived ? "writing.paper.unarchive" : "writing.paper.archive"
+				}
+				onClick={() => setWritingProjectArchived(id, !archived)}
+			>
+				{archived ? (
+					<ArchiveRestore className="size-3.5" aria-hidden />
+				) : (
+					<Archive className="size-3.5" aria-hidden />
+				)}
+			</TreeRowActionButton>
+			<TreeRowActionButton
+				label={t("writing.papers.delete")}
+				data-ui-action="writing.paper.delete"
+				className="hover:text-destructive"
+				onClick={onDelete}
+			>
+				<Trash2 className="size-3.5" aria-hidden />
+			</TreeRowActionButton>
+		</div>
+	);
+}
+
+/**
+ * Paper switcher and manager (Papilot's paper menu): open, configure,
+ * archive or delete a paper, and create a new one.
+ */
 export function WritingProjectHeader({
 	vaultPath,
 	projects,
@@ -187,11 +280,57 @@ export function WritingProjectHeader({
 	projects: ExplicitWritingProject[];
 	current: ExplicitWritingProject | null;
 }) {
-	const { t } = useTranslation("sidebar");
+	const { t } = useTranslation(["sidebar", "common"]);
+	const archivedIds = useStore(writingTaskStore, (s) => s.archivedProjectIds);
+	const [open, setOpen] = useState(false);
+	const [creating, setCreating] = useState(false);
+	const [archivedOpen, setArchivedOpen] = useState(false);
+	const [deleting, setDeleting] = useState<ExplicitWritingProject | null>(null);
+	const active = projects.filter(
+		(project) => !archivedIds.includes(project.manifest.projectId),
+	);
+	const archived = projects.filter((project) =>
+		archivedIds.includes(project.manifest.projectId),
+	);
+	const ArchivedDisclosure = archivedOpen ? ChevronDown : ChevronRight;
+	const row = (project: ExplicitWritingProject, isArchived: boolean) => (
+		<PaperRow
+			key={project.manifest.projectId}
+			vaultPath={vaultPath}
+			project={project}
+			current={project === current}
+			archived={isArchived}
+			onOpen={() => {
+				setOpen(false);
+				openProject(project);
+			}}
+			onDelete={() => {
+				setOpen(false);
+				setDeleting(project);
+			}}
+		/>
+	);
+	const confirmDelete = async (project: ExplicitWritingProject) => {
+		setDeleting(null);
+		try {
+			if (!(await trashWritingProject(vaultPath, project.root))) return;
+			setWritingProjectArchived(project.manifest.projectId, false);
+			const next = active.find((item) => item !== project);
+			if (project === current && next) openProject(next);
+		} catch (error) {
+			notifyError(errorText(error));
+		}
+	};
 	return (
 		<div className="flex h-9 shrink-0 items-center gap-1 pr-2 pl-1.5">
-			<DropdownMenu>
-				<DropdownMenuTrigger asChild>
+			<Popover
+				open={open}
+				onOpenChange={(next) => {
+					setOpen(next);
+					if (!next) setCreating(false);
+				}}
+			>
+				<PopoverTrigger asChild>
 					<button
 						type="button"
 						data-ui-action="writing.project.switch"
@@ -211,34 +350,67 @@ export function WritingProjectHeader({
 							aria-hidden
 						/>
 					</button>
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="start" className="min-w-56">
-					<DropdownMenuLabel className="text-muted-foreground text-xs">
+				</PopoverTrigger>
+				<PopoverContent align="start" className="w-72 gap-0 p-1">
+					<div className="px-2 pt-1 pb-1.5 text-muted-foreground text-xs">
 						{t("writing.yourProjects")}
-					</DropdownMenuLabel>
-					{projects.length ? (
-						projects.map((project) => (
-							<DropdownMenuItem
-								key={project.manifest.projectId}
-								onSelect={() => openProject(project)}
-								aria-current={
-									project === current ? ("true" as const) : undefined
-								}
+					</div>
+					<div className="flex max-h-72 flex-col gap-px overflow-y-auto">
+						{active.length ? (
+							active.map((project) => row(project, false))
+						) : (
+							<div className="px-2 py-1.5 text-muted-foreground text-sm">
+								{t("writing.noProjects")}
+							</div>
+						)}
+						{archived.length ? (
+							<>
+								<button
+									type="button"
+									data-ui-action="writing.paper.archived"
+									aria-expanded={archivedOpen}
+									className="mt-1 flex h-7 items-center gap-1.5 rounded-md px-2 text-muted-foreground text-xs outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-brand/80"
+									onClick={() => setArchivedOpen(!archivedOpen)}
+								>
+									<ArchivedDisclosure className="size-3" aria-hidden />
+									<span className="flex-1 text-left">
+										{t("writing.papers.archived")}
+									</span>
+									<span className="tabular-nums">{archived.length}</span>
+								</button>
+								{archivedOpen
+									? archived.map((project) => row(project, true))
+									: null}
+							</>
+						) : null}
+					</div>
+					<div className="mt-1 border-border border-t pt-1">
+						{creating ? (
+							<div className="p-1">
+								<NewProjectForm
+									vaultPath={vaultPath}
+									parent={joinVaultPath(vaultPath, "thesis")}
+									startOpen
+									onCreated={() => {
+										setCreating(false);
+										setOpen(false);
+									}}
+								/>
+							</div>
+						) : (
+							<button
+								type="button"
+								data-ui-action="writing.paper.new"
+								className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-sm outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-brand/80"
+								onClick={() => setCreating(true)}
 							>
-								<ScrollText className="size-3.5" aria-hidden />
-								<span className="flex-1 truncate">{project.manifest.name}</span>
-								{project === current ? (
-									<span className="text-muted-foreground text-xs">✓</span>
-								) : null}
-							</DropdownMenuItem>
-						))
-					) : (
-						<DropdownMenuItem disabled>
-							{t("writing.noProjects")}
-						</DropdownMenuItem>
-					)}
-				</DropdownMenuContent>
-			</DropdownMenu>
+								<Plus className="size-3.5 text-muted-foreground" aria-hidden />
+								{t("writing.papers.new")}
+							</button>
+						)}
+					</div>
+				</PopoverContent>
+			</Popover>
 			{current ? (
 				<ProjectSettingsButton vault={vaultPath} project={current} />
 			) : null}
@@ -246,6 +418,42 @@ export function WritingProjectHeader({
 				vaultPath={vaultPath}
 				parent={joinVaultPath(vaultPath, "thesis")}
 			/>
+			<Dialog
+				open={deleting !== null}
+				onOpenChange={(next) => {
+					if (!next) setDeleting(null);
+				}}
+			>
+				<DialogContent className="max-w-sm">
+					<DialogHeader>
+						<DialogTitle>{t("writing.papers.deleteConfirmTitle")}</DialogTitle>
+						<DialogDescription>
+							{t("writing.papers.deleteConfirmBody", {
+								name: deleting?.manifest.name ?? "",
+							})}
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="ghost"
+							onClick={() => setDeleting(null)}
+						>
+							{t("common:cancel")}
+						</Button>
+						<Button
+							type="button"
+							variant="destructive"
+							data-ui-action="writing.paper.delete.confirm"
+							onClick={() => {
+								if (deleting) void confirmDelete(deleting);
+							}}
+						>
+							{t("writing.papers.delete")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</div>
 	);
 }
@@ -311,7 +519,7 @@ export function WritingProjectNav({
 				}}
 			>
 				<History className="size-3.5 shrink-0" aria-hidden />
-				<span className="truncate">{t("writing.history")}</span>
+				<span className="truncate">{t("writing.versions")}</span>
 			</button>
 			<button
 				type="button"

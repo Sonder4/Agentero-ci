@@ -728,6 +728,16 @@
 			"delete": "Delete",
 			"deleteConfirmTitle": "Delete this task?",
 			"deleteConfirmBody": "“{{title}}” and its Agent conversation will be deleted."
+		},
+		"versions": "Versions",
+		"papers": {
+			"archive": "Archive paper",
+			"unarchive": "Restore paper",
+			"archived": "Archived papers",
+			"delete": "Delete paper",
+			"new": "New paper",
+			"deleteConfirmTitle": "Delete this paper?",
+			"deleteConfirmBody": "The whole “{{name}}” folder moves to the Recycle Bin. You can restore it from the Recycle Bin in Read mode."
 		}
 	}
 }

@@ -6,9 +6,9 @@
 
 写作模式的左栏参照 Papilot，只围绕当前论文，不显示回收站、广场和「写作」书架（`src/components/writing/writing-sidebar.tsx`）。从上到下：
 
-- **论文切换**（`writing.project.switch`）：列出 Vault 里所有写作项目，选一篇即打开它的项目面板；右侧是项目设置和新建项目。当前论文跟随活动的写作标签，没有时用上次选的或第一篇。
+- **论文管理**（`writing.project.switch`）：点当前论文名打开论文菜单，列出 Vault 里 `thesis/` 下所有写作项目，选一篇即打开它的项目面板，当前论文带勾。每行有项目设置、归档（`writing.paper.archive`）和删除（`writing.paper.delete`）。归档只把论文收进菜单里折叠的「已归档论文」（`writing.paper.archived`），文件夹不动，可随时取消归档（`writing.paper.unarchive`）；归档状态按 Vault 记在 `agentero.writingArchivedProjects.v1`。删除需确认（`writing.paper.delete.confirm`），整个项目文件夹移到 Vault 回收站并关闭它的标签，可在阅读模式的回收站恢复；删的是当前论文时自动切到另一篇未归档的论文。菜单底部「新建论文」（`writing.paper.new`）就地展开新建表单。菜单旁仍保留当前论文的项目设置和新建项目按钮。当前论文跟随活动的写作标签（即使已归档），没有时用上次选的或第一篇未归档的论文。
 - **原稿**（`writing.manuscript.open`）打开主文件；左侧箭头（`writing.manuscript.files`）在原稿下方展开这篇论文的文件，沿用文件树的重命名、移动、删除。展开状态记在 `agentero.writingFilesOpen.v1`。
-- **历史**（`writing.sidebar.history`）和 **审阅改动**（`writing.sidebar.review`）与工具栏的同名按钮相同。
+- **版本管理**（`writing.sidebar.history`）打开与工具栏「历史」相同的修改历史：每篇论文是独立的 Git 仓库，可查看每一版的改动并回退；工具栏「上传」提交这篇论文并推送到它自己的远端（见下文）。**审阅改动**（`writing.sidebar.review`）与工具栏同名按钮相同。
 - **任务**：「新建任务」（`writing.task.new`）在右侧 Agent 栏开一个新对话，第一条消息发出后它成为这篇论文的任务；写作模式下从 Agent 栏直接开始的对话也记到当前论文。每行显示对话标题和所用 Agent，进行中时带转圈。任务可搜索（`writing.task.search`），每行的 ⋯（`writing.task.more`）可重命名、置顶、归档和删除（`writing.task.delete`，确认后连同 Agent 对话一起删除，与会话历史里的删除相同），双击也可重命名；重命名改的就是该 Agent 会话的名称，与会话历史里的重命名相同。列表操作（`writing.task.listActions`）可全部归档，也可从会话历史把已有对话加入当前论文的任务，归档的任务折叠在「已归档任务」里。对话内容仍存在 Agent 会话历史中，左栏只按 Vault 在 `agentero.writingTasks.v1` 记录所属论文、置顶和归档（`src/lib/writing/tasks.ts`）；点任务通过 `src/lib/agent/panel-requests.ts` 让 Agent 栏打开对应会话。
 - 底部保留「结构」大纲。
 
