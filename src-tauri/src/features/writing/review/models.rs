@@ -38,6 +38,8 @@ pub struct ReviewSnapshot {
     pub seq: u32,
     /// Increases whenever the work copy's text changes; hunk ids reset with it.
     pub round: u32,
+    /// Agent turns that finished in the work copy.
+    pub turns: u32,
     /// The project folder in the Vault.
     pub project_dir: String,
     /// The project's root file in the Vault.

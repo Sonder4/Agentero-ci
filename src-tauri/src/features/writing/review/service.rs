@@ -46,6 +46,7 @@ struct Task {
     work_hash: String,
     round: u32,
     seq: u32,
+    turns: u32,
     hunks: Vec<Hunk>,
 }
 
@@ -133,6 +134,7 @@ impl ReviewService {
             base_hash,
             round: 1,
             seq: 1,
+            turns: 0,
             hunks: Vec::new(),
         };
         let snapshot = task.snapshot(&id);
@@ -256,6 +258,23 @@ impl ReviewService {
         Ok(snapshot)
     }
 
+    /// An Agent turn in the work copy ended: re-read the copy and tell the window.
+    pub fn finish_turn(&self, app: &AppHandle, window: &str, id: &str) {
+        let snapshot = {
+            let mut tasks = self.lock();
+            let Ok(task) = owned(&mut tasks, window, id) else {
+                return;
+            };
+            if let Err(error) = task.refresh() {
+                log::warn!(target: "agentero::writing", "review refresh after turn failed: {error}");
+            }
+            task.turns += 1;
+            task.seq += 1;
+            task.snapshot(id)
+        };
+        publish(app, window, &snapshot);
+    }
+
     pub fn cancel(&self, window: &str, id: &str) -> Result<(), AppError> {
         let mut tasks = self.lock();
         owned(&mut tasks, window, id)?;
@@ -328,6 +347,7 @@ impl Task {
             task_id: id.into(),
             seq: self.seq,
             round: self.round,
+            turns: self.turns,
             project_dir: self.shown(&self.project),
             root_path: self.shown(&self.root),
             source_path: self.shown(&self.source),

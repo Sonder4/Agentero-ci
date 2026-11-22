@@ -5539,6 +5539,8 @@ export type ReviewSnapshot = {
 	seq: number,
 	/**  Increases whenever the work copy's text changes; hunk ids reset with it. */
 	round: number,
+	/**  Agent turns that finished in the work copy. */
+	turns: number,
 	/**  The project folder in the Vault. */
 	projectDir: string,
 	/**  The project's root file in the Vault. */

@@ -280,6 +280,7 @@ pub async fn accept_run_once(
     };
 
     let app_handle = window.app_handle().clone();
+    let window_label = window.label().to_string();
     let events = AgentEventEmitter::new(app_handle.clone(), window.label());
     // `starting` lands before the accepted ids return, so the webview can paint
     // a loading state for the placeholder line at t=0 (before any stream event).
@@ -409,6 +410,11 @@ pub async fn accept_run_once(
             app_handle
                 .state::<Arc<crate::features::agent::team::TeamService>>()
                 .finish_lead(&team_id, &session_id);
+        }
+        if let Some(task_id) = request.review_task_id.as_deref() {
+            app_handle
+                .state::<Arc<crate::features::writing::review::ReviewService>>()
+                .finish_turn(&app_handle, &window_label, task_id);
         }
         if run_result.is_ok() {
             app_handle.state::<AgentWarmGate>().clear(&session_agent_id);
