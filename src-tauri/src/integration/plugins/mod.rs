@@ -1,6 +1,7 @@
 //! Local plugin packages, per-Vault grants and bounded invocation processes.
 
 mod broker;
+pub mod online;
 mod packages;
 pub use packages::*;
 

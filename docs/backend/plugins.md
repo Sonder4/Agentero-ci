@@ -2,9 +2,18 @@
 
 桌面应用支持从本机目录安装 JavaScript 插件，在每个本地 Vault 单独启用、授权和配置。插件代码不进入 React Webview，不自动执行 Vault 内代码。iOS、Android 与远程 Vault 不提供本地插件宿主。
 
-前端入口暂时隐藏：设置页「插件」、命令面板的开发插件加载，以及 Vault 打开后的自动激活都由 `src/lib/plugins/visibility.ts` 的 `pluginsSurfaceEnabled` 关掉。Host 命令与插件运行时未删除；该常量为 `false` 时前端不会调用 `plugin_activate`。
+设置页「插件」、命令面板的开发插件加载，以及 Vault 打开后的自动激活由 `src/lib/plugins/visibility.ts` 的 `pluginsSurfaceEnabled` 控制。当前桌面配置启用了该入口。
 
 操作教程见 [使用本地插件](../usage/plugins.md)。
+
+## 内置联网插件
+
+打开本地 Vault 后，在「设置 → 插件」中启用 **ChatGPT 生图**或 **DeepSeek 搜索**。两者随应用提供，按 Vault 保存启用状态和凭据。从 Agent 输入框的「＋」菜单使用。
+
+- **ChatGPT 生图**默认提供 Magpie 订阅连接。在本机 Magpie 登录 ChatGPT，并将「网关」页的密钥填入 Agentero。Host 请求固定的本机 Magpie 网关 `127.0.0.1:3425` 和 `codex/gpt-image-2.5`。也可以显式选择 OpenAI API 并填写该服务的 API Key。两条连接独立，切换连接需要重新输入对应密钥。每次生成一张 PNG，预览确认后可保存到 `assets/generated/`，不覆盖已有文件。参见 [Magpie Image](https://usemagpie.ai/docs/zh/images) 和 [OpenAI Images API](https://developers.openai.com/api/docs/guides/image-generation)。
+- **DeepSeek 搜索**使用官方 API Key。网页搜索使用独立 Search/Fetch，分别返回网页列表与网页正文；普通和深度服务端搜索用 Responses API 的 `deepseek_web_search`，返回回答及来源。独立请求按厂商规则按次计费，服务端搜索按模型 token 计费。参见 [Search/Fetch](https://api-docs.deepseek.com/zh-cn/guides/search/) 和 [联网工具](https://api-docs.deepseek.com/zh-cn/guides/web_tools/)。
+
+密钥保存于应用配置目录，使用与 Host 设置相同的 owner-only 文件选项，从未通过插件状态或 UI 自动化返回。配置页入口为 `settings.plugins.image.configure` 与 `settings.plugins.search.configure`；Agent 菜单入口为 `agent.composer.add.generateImage` 与 `agent.composer.add.deepseek.<mode>`。取消会停止本机请求；供应商收到的请求可能继续处理。当前入口由用户手动操作，Agent 的 MCP 自动调用及参考图编辑见 [后续设计](../development/agent-image-search-plugins.md)。
 
 ## 使用
 

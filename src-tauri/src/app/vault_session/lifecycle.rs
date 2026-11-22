@@ -64,6 +64,10 @@ pub async fn vault_release(
     let last_holder = window.state::<VaultHolders>().release(&key, window.label());
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     window
+        .state::<crate::integration::plugins::online::OnlinePlugins>()
+        .release_vault(window.label(), std::path::Path::new(&key));
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    window
         .state::<crate::integration::plugins::PluginManager>()
         .unload(window.label(), None, Some(std::path::Path::new(&key)));
     window

@@ -1,0 +1,83 @@
+{
+	"provider": {
+		"image": "ChatGPT image generation",
+		"search": "DeepSeek search"
+	},
+	"description": {
+		"image": "Generate and save GPT Image illustrations",
+		"search": "Find web sources or get a cited answer"
+	},
+	"credential": {
+		"openAi": "Enter an OpenAI API key. Image generation uses your API account.",
+		"magpie": "Sign in to ChatGPT in Magpie, then enter the key from its local Gateway page.",
+		"search": "Enter a DeepSeek API key to enable web and server-side search."
+	},
+	"route": {
+		"label": "Image provider",
+		"magpie": "ChatGPT subscription via Magpie",
+		"openAi": "OpenAI API"
+	},
+	"configure": "Configure {{name}}",
+	"enable": "Enable {{name}}",
+	"apiKey": "API key",
+	"keyStored": "Key saved. Leave blank to keep it.",
+	"disconnect": "Remove key",
+	"saveAndEnable": "Save and enable",
+	"mode": {
+		"image": "Generate image",
+		"search": "DeepSeek web search",
+		"fetch": "Read web page",
+		"research": "DeepSeek server-side search",
+		"deepResearch": "DeepSeek deep search"
+	},
+	"input": {
+		"image": "Describe the image",
+		"search": "Search query",
+		"fetch": "Public web page URL",
+		"research": "Research question",
+		"deepResearch": "Research question"
+	},
+	"cost": {
+		"openAi": "Generates one PNG. OpenAI API charges apply.",
+		"magpie": "Generates one PNG through Magpie using your connected ChatGPT plan.",
+		"search": "DeepSeek charges per successful request with results.",
+		"fetch": "DeepSeek charges for a successful page fetch.",
+		"research": "DeepSeek chooses when to search. Model token charges apply.",
+		"deepResearch": "DeepSeek may search and read several sources. Model token charges apply."
+	},
+	"run": "Run",
+	"working": "Working…",
+	"cancel": "Cancel",
+	"preview": "Generated image preview",
+	"saveImage": "Save to Vault",
+	"copyPath": "Copy Vault path",
+	"copied": "Vault path copied",
+	"notSearched": "DeepSeek did not search this time.",
+	"empty": "No results found.",
+	"failed": "Plugin operation failed",
+	"unknownError": "The operation could not be completed.",
+	"errors": {
+		"balance": "The provider account has insufficient balance.",
+		"busy": "Another operation is running in this window.",
+		"cancelled": "The operation was cancelled.",
+		"disabled": "Enable and connect this plugin in Settings.",
+		"incomplete": "DeepSeek did not finish its answer.",
+		"invalid_input": "Check the input length and try again.",
+		"invalid_key": "Check the API key for formatting errors.",
+		"invalid_result": "The provider returned a result that could not be read.",
+		"invalid_url": "Enter a public HTTP or HTTPS URL.",
+		"local_only": "Open a local Vault to use this plugin.",
+		"missing_key": "Enter an API key first.",
+		"network": "The provider could not be reached.",
+		"provider_error": "The provider service returned an error.",
+		"rate_limit": "The provider rate limit was reached. Try again later.",
+		"request_rejected": "The provider rejected the request.",
+		"result_expired": "Generate the image again before saving.",
+		"result_too_large": "The result exceeded the size limit.",
+		"save_failed": "The image could not be saved to the Vault.",
+		"settings_failed": "Plugin settings could not be read or saved.",
+		"timeout": "The provider did not respond in time.",
+		"unauthorized": "Check the API key and account access.",
+		"vault_changed": "The Vault changed while the plugin was running."
+	}
+}

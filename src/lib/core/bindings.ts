@@ -656,6 +656,11 @@ export const commands = {
 	setMenuShortcutRecording: (recording: boolean) => typedError<null, string>(__TAURI_INVOKE("set_menu_shortcut_recording", { recording })),
 	pluginEditorState: (vaultPath: string, paths: string[]) => typedError<null, string>(__TAURI_INVOKE("plugin_editor_state", { vaultPath, paths })),
 	pluginList: (vaultPath: string) => typedError<Json, string>(__TAURI_INVOKE("plugin_list", { vaultPath })),
+	pluginOnlineStatus: (vaultPath: string, provider: OnlineProvider) => typedError<OnlineStatus, string>(__TAURI_INVOKE("plugin_online_status", { vaultPath, provider })),
+	pluginOnlineConfigure: (vaultPath: string, provider: OnlineProvider, enabled: boolean, apiKey: string | null, imageRoute: "openAi" | "magpie" | null) => typedError<OnlineStatus, string>(__TAURI_INVOKE("plugin_online_configure", { vaultPath, provider, enabled, apiKey, imageRoute })),
+	pluginOnlineRun: (vaultPath: string, mode: OnlineMode, jobId: string, input: string) => typedError<OnlineResult, string>(__TAURI_INVOKE("plugin_online_run", { vaultPath, mode, jobId, input })),
+	pluginOnlineCancel: (provider: OnlineProvider, jobId: string) => typedError<null, string>(__TAURI_INVOKE("plugin_online_cancel", { provider, jobId })),
+	pluginOnlineSave: (vaultPath: string, jobId: string) => typedError<string, string>(__TAURI_INVOKE("plugin_online_save", { vaultPath, jobId })),
 	pluginInspect: (directory: string) => typedError<Json, string>(__TAURI_INVOKE("plugin_inspect", { directory })),
 	pluginInstall: (directory: string) => typedError<null, string>(__TAURI_INVOKE("plugin_install", { directory })),
 	pluginConfigure: (id: string, vaultPath: string, enabled: boolean, grants: string[], settings: Json) => typedError<null, string>(__TAURI_INVOKE("plugin_configure", { id, vaultPath, enabled, grants, settings })),
@@ -3683,6 +3688,8 @@ export type HtmlPreviewGrantArgs = {
 	path: string,
 };
 
+export type ImageRoute = "openAi" | "magpie";
+
 export type ImportLocalPdfArgs = {
 	vaultPath: string,
 	/**  Vault-relative parent, e.g. `papers` or `papers/nlp`. */
@@ -4593,6 +4600,29 @@ export type NodeInstallResult_Serialize = {
 
 export type NotesTemplateSeedResult = {
 	created: boolean,
+};
+
+export type OnlineMode = "image" | "search" | "fetch" | "research" | "deepResearch";
+
+export type OnlineProvider = "image" | "search";
+
+export type OnlineResult = {
+	text: string,
+	sources: OnlineSource[],
+	searched: boolean,
+	image: string | null,
+};
+
+export type OnlineSource = {
+	title: string,
+	url: string,
+	snippet: string,
+};
+
+export type OnlineStatus = {
+	enabled: boolean,
+	configured: boolean,
+	imageRoute: ImageRoute,
 };
 
 export type OpenInTerminalResult = {

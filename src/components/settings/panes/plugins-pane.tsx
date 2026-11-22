@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { FolderPlus, Loader2, Settings2, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { OnlinePluginsSettings } from "@/components/settings/panes/online-plugins";
 import {
 	PageTitle,
 	SettingsGroup,
@@ -112,11 +113,9 @@ export function PluginsPane({ vaultPath }: { vaultPath: string | null }) {
 					{t("plugins.localOnly")}
 				</p>
 			)}
-			{available && plugins.length === 0 && (
-				<p className="py-8 text-center text-sm text-muted-foreground">
-					{t("plugins.empty")}
-				</p>
-			)}
+			{available && vaultPath ? (
+				<OnlinePluginsSettings key={vaultPath} vault={vaultPath} />
+			) : null}
 			<SettingsGroup>
 				{plugins.map((plugin) => {
 					const manifest = plugin.manifest;

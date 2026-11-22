@@ -58,7 +58,7 @@ export function registerDesktopShortcuts(actions: ShortcutActions): () => void {
 }
 
 const TEXT_INPUT_SELECTOR =
-	"input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email], input[type=number], input[type=tel]";
+	"input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email], input[type=number], input[type=tel], input[type=password]";
 
 const CONTROL_SELECTOR = [
 	"[data-ui-action]",
@@ -167,7 +167,11 @@ function controlState(element: HTMLElement): ControlState | undefined {
 		element instanceof HTMLTextAreaElement ||
 		element instanceof HTMLSelectElement
 	) {
-		if (!element.matches("input[type=checkbox], input[type=radio]"))
+		if (
+			!element.matches(
+				"input[type=checkbox], input[type=radio], input[type=password]",
+			)
+		)
 			state.value = element.value.slice(0, 200);
 	} else if (
 		element.isContentEditable ||

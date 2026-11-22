@@ -11,6 +11,7 @@ import enLatexLanguage from "./locales/en/latexLanguage.json";
 import enLatexPdf from "./locales/en/latexPdf.json";
 import enMobile from "./locales/en/mobile.json";
 import enOnboarding from "./locales/en/onboarding.json";
+import enOnlinePlugins from "./locales/en/onlinePlugins.json";
 import enSettings from "./locales/en/settings.json";
 import enShortcuts from "./locales/en/shortcuts.json";
 import enSidebar from "./locales/en/sidebar.json";
@@ -25,6 +26,7 @@ import zhLatexLanguage from "./locales/zh-CN/latexLanguage.json";
 import zhLatexPdf from "./locales/zh-CN/latexPdf.json";
 import zhMobile from "./locales/zh-CN/mobile.json";
 import zhOnboarding from "./locales/zh-CN/onboarding.json";
+import zhOnlinePlugins from "./locales/zh-CN/onlinePlugins.json";
 import zhSettings from "./locales/zh-CN/settings.json";
 import zhShortcuts from "./locales/zh-CN/shortcuts.json";
 import zhSidebar from "./locales/zh-CN/sidebar.json";
@@ -51,6 +53,7 @@ export const resources = {
 		aiElements: enAiElements,
 		mobile: enMobile,
 		onboarding: enOnboarding,
+		onlinePlugins: enOnlinePlugins,
 	},
 	"zh-CN": {
 		common: zhCommon,
@@ -67,6 +70,7 @@ export const resources = {
 		aiElements: zhAiElements,
 		mobile: zhMobile,
 		onboarding: zhOnboarding,
+		onlinePlugins: zhOnlinePlugins,
 	},
 } as const;
 

@@ -185,6 +185,16 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::plugin_list,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::online::plugin_online_status,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::online::plugin_online_configure,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::online::plugin_online_run,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::online::plugin_online_cancel,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::online::plugin_online_save,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::plugin_inspect,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::plugin_install,

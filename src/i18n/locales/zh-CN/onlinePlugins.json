@@ -1,0 +1,80 @@
+{
+	"provider": { "image": "ChatGPT 生图", "search": "DeepSeek 搜索" },
+	"description": {
+		"image": "用 GPT Image 生成插图并保存",
+		"search": "查找网页来源或生成带引用的回答"
+	},
+	"credential": {
+		"openAi": "填写 OpenAI API 密钥。生图使用你的 API 账户。",
+		"magpie": "在 Magpie 登录 ChatGPT，再填写 Magpie「网关」页的本机网关密钥。",
+		"search": "填写 DeepSeek API 密钥以启用网页搜索和服务端搜索。"
+	},
+	"route": {
+		"label": "生图供应商",
+		"magpie": "ChatGPT 订阅（通过 Magpie）",
+		"openAi": "OpenAI API"
+	},
+	"configure": "配置{{name}}",
+	"enable": "启用{{name}}",
+	"apiKey": "API 密钥",
+	"keyStored": "已保存密钥，留空即可保留",
+	"disconnect": "移除密钥",
+	"saveAndEnable": "保存并启用",
+	"mode": {
+		"image": "生成图片",
+		"search": "DeepSeek 网页搜索",
+		"fetch": "阅读网页",
+		"research": "DeepSeek 服务端搜索",
+		"deepResearch": "DeepSeek 深度搜索"
+	},
+	"input": {
+		"image": "描述要生成的图片",
+		"search": "搜索词",
+		"fetch": "公开网页链接",
+		"research": "研究问题",
+		"deepResearch": "研究问题"
+	},
+	"cost": {
+		"openAi": "生成一张 PNG，使用 OpenAI API 计费。",
+		"magpie": "通过 Magpie 使用已连接的 ChatGPT 套餐生成一张 PNG。",
+		"search": "DeepSeek 对成功返回结果的请求按次计费。",
+		"fetch": "成功抓取网页时，DeepSeek 按次计费。",
+		"research": "由 DeepSeek 判断何时搜索，按模型 Token 用量计费。",
+		"deepResearch": "DeepSeek 可搜索并阅读多条来源，按模型 Token 用量计费。"
+	},
+	"run": "开始",
+	"working": "进行中…",
+	"cancel": "取消",
+	"preview": "生成图片预览",
+	"saveImage": "保存到 Vault",
+	"copyPath": "复制 Vault 相对路径",
+	"copied": "已复制 Vault 相对路径",
+	"notSearched": "DeepSeek 本轮未搜索。",
+	"empty": "没有找到结果。",
+	"failed": "插件操作失败",
+	"unknownError": "操作未完成。",
+	"errors": {
+		"balance": "供应商账户余额不足。",
+		"busy": "此窗口已有操作在进行。",
+		"cancelled": "操作已取消。",
+		"disabled": "请先在设置中配置并启用插件。",
+		"incomplete": "DeepSeek 未完成回答。",
+		"invalid_input": "请检查输入长度后重试。",
+		"invalid_key": "请检查 API 密钥格式。",
+		"invalid_result": "无法读取供应商返回的结果。",
+		"invalid_url": "请输入公开的 HTTP 或 HTTPS 链接。",
+		"local_only": "请打开本地 Vault 使用此插件。",
+		"missing_key": "请先填写 API 密钥。",
+		"network": "无法连接供应商。",
+		"provider_error": "供应商服务返回错误。",
+		"rate_limit": "已达供应商速率上限，请稍后重试。",
+		"request_rejected": "供应商拒绝了请求。",
+		"result_expired": "请重新生成图片后保存。",
+		"result_too_large": "结果超过大小上限。",
+		"save_failed": "图片无法保存到 Vault。",
+		"settings_failed": "无法读写插件设置。",
+		"timeout": "供应商响应超时。",
+		"unauthorized": "请检查 API 密钥及账户访问权限。",
+		"vault_changed": "操作期间 Vault 已切换。"
+	}
+}

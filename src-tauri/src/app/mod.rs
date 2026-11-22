@@ -321,7 +321,9 @@ pub fn run() {
 
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
-        builder = builder.manage(crate::integration::plugins::PluginManager::default());
+        builder = builder
+            .manage(crate::integration::plugins::PluginManager::default())
+            .manage(crate::integration::plugins::online::OnlinePlugins::default());
     }
 
     builder = builder.setup(|app| {
@@ -640,6 +642,10 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 menu::release_window(window.app_handle(), window.label());
                 window.state::<FsWatchController>().stop(window.label());
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                window
+                    .state::<crate::integration::plugins::online::OnlinePlugins>()
+                    .release(window.label());
                 window
                     .state::<Arc<crate::features::agent::team::TeamService>>()
                     .release_closed_window(window.label());
