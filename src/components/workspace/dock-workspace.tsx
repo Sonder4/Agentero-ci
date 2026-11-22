@@ -21,7 +21,7 @@ import {
 	type IDockviewHeaderActionsProps,
 	type IDockviewPanelProps,
 } from "dockview-react";
-import { FileCode2 } from "lucide-react";
+import { Ellipsis, FileCode2 } from "lucide-react";
 import {
 	type ComponentProps,
 	createContext,
@@ -40,6 +40,12 @@ import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { MathText } from "@/components/paper/math-text";
 import { PaperTitle } from "@/components/paper/paper-title";
+import { Button } from "@/components/ui/button";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/ui/popover";
 import {
 	Tooltip,
 	TooltipContent,
@@ -240,17 +246,11 @@ function WorkspacePane(props: IDockviewPanelProps<{ panelId: string }>) {
 
 function WritingHeaderActions({
 	activePanel,
+	api,
 	isGroupActive,
 }: IDockviewHeaderActionsProps) {
-	const { t } = useTranslation("sidebar");
-	const { tabsById, writingWindowControls, setWritingToolbarHost } =
-		useWorkspace();
+	const { tabsById, writingWindowControls } = useWorkspace();
 	const panelId = activePanel?.id;
-	const setHost = useCallback(
-		(element: HTMLDivElement | null) =>
-			setWritingToolbarHost(element && panelId ? { panelId, element } : null),
-		[panelId, setWritingToolbarHost],
-	);
 	if (!isGroupActive || !panelId || !tabsById.get(panelId)?.writingRoot)
 		return null;
 	return (
@@ -259,16 +259,83 @@ function WritingHeaderActions({
 			data-writing-navigation
 			data-titlebar={writingWindowControls ? "" : undefined}
 		>
-			<section
-				aria-label={t("writing.toolbar")}
-				// biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users can scroll this overflow region.
-				tabIndex={0}
-				className="h-full min-w-0 max-w-[min(42vw,32rem)] overflow-x-auto overflow-y-hidden outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring [scrollbar-width:thin]"
-			>
-				<div ref={setHost} className="flex h-full w-max items-stretch" />
-			</section>
+			<WritingToolbarMount api={api} panelId={panelId} />
 			{writingWindowControls}
 		</div>
+	);
+}
+
+const WRITING_HEADER_MIN_WIDTH = 760;
+
+function WritingToolbarMount({
+	api,
+	panelId,
+}: {
+	api: IDockviewHeaderActionsProps["api"];
+	panelId: string;
+}) {
+	const { t } = useTranslation("sidebar");
+	const { setWritingToolbarHost } = useWorkspace();
+	const [compact, setCompact] = useState(
+		() => api.width < WRITING_HEADER_MIN_WIDTH,
+	);
+	const [host] = useState(() => {
+		const element = document.createElement("div");
+		element.className = "h-full";
+		return element;
+	});
+	const parked = useRef<HTMLDivElement>(null);
+	const placeHost = useCallback(
+		(container: HTMLDivElement | null) => {
+			(container ?? parked.current)?.appendChild(host);
+		},
+		[host],
+	);
+	useEffect(() => {
+		const update = () => setCompact(api.width < WRITING_HEADER_MIN_WIDTH);
+		update();
+		const subscription = api.onDidDimensionsChange(update);
+		return () => subscription.dispose();
+	}, [api]);
+	useEffect(() => {
+		setWritingToolbarHost({ panelId, element: host });
+		return () => setWritingToolbarHost(null);
+	}, [host, panelId, setWritingToolbarHost]);
+	useEffect(() => {
+		// Keep compile and sync subscriptions mounted between menu openings.
+		if (compact && !host.isConnected) parked.current?.appendChild(host);
+	}, [compact, host]);
+
+	if (!compact)
+		return (
+			<div ref={placeHost} className="flex h-full min-w-0 items-stretch" />
+		);
+	return (
+		<Popover>
+			<div ref={parked} hidden />
+			<PopoverTrigger asChild>
+				<Button
+					type="button"
+					size="icon-sm"
+					variant="ghost"
+					aria-label={t("writing.toolbar")}
+					title={t("writing.toolbar")}
+					data-ui-action="writing.tools.toggle"
+				>
+					<Ellipsis className="size-4" aria-hidden />
+				</Button>
+			</PopoverTrigger>
+			<PopoverContent
+				align="end"
+				className="w-max max-w-[calc(100vw-1rem)] overflow-x-auto p-1"
+				onInteractOutside={(event) => {
+					if (event.target instanceof Node && host.contains(event.target))
+						event.preventDefault();
+				}}
+			>
+				<div ref={placeHost} className="h-9 w-max" />
+			</PopoverContent>
+		</Popover>
 	);
 }
 

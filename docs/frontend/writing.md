@@ -36,7 +36,7 @@ PDF 上方一行的左边是编译按钮和黄色叹号入口。编译中按钮�
 
 ## Agent 审阅
 
-项目面板以 PDF 为主。活动项目把写作工具放进文件标签所在的一行，依次是「源码」开关（`writing.source.toggle`，在左侧展开或收起 LaTeX 编辑器，开关状态记在 `agentero.writingSourceOpen.v1`；收起时编辑器仍挂载，自动保存照常），审阅进行中再加一个「PDF | 改动 n」切换（`writing.view.pdf` / `writing.view.changes`），右边是编译工具或审阅工具。Windows 和 Linux 的窗口控件也在这一行，布局按钮旁有全屏入口（`writing.fullscreen`，与 Shift+F11 相同）。窄窗口里，写作工具可横向滚动，也可按 Tab 聚焦滚动区域后用方向键查看。主体是整页 PDF 或改动列表。
+项目面板以 PDF 为主。活动项目把写作工具放进文件标签所在的一行，依次是「源码」开关（`writing.source.toggle`，在左侧展开或收起 LaTeX 编辑器，开关状态记在 `agentero.writingSourceOpen.v1`；收起时编辑器仍挂载，自动保存照常），审阅进行中再加一个「PDF | 改动 n」切换（`writing.view.pdf` / `writing.view.changes`），右边是编译工具或审阅工具。Windows 和 Linux 的窗口控件也在这一行，布局按钮旁有全屏入口（`writing.fullscreen`，与 Shift+F11 相同）。空间不足时，同一行的「写作工具」按钮（`writing.tools.toggle`）打开包含源码、编译、问题、历史等操作的浮层。主体是整页 PDF 或改动列表。
 
 全屏阅读复用 PDF 的沉浸模式（见 [壳](shell.md)）：收起左右栏、最大化当前项目面板并进入窗口全屏。写作工具改为浮在页面顶部，正常阅读时隐藏；指针在面板里移动、按下或键盘聚焦时出现，空闲约 1.8 秒后淡出。指针停在工具栏上、焦点在工具栏里或有弹出菜单 / 浮层（如编译下拉、应用确认）打开时不隐藏。隐藏时工具栏不接收指针，源码与 PDF 之间的同步箭头也一起隐藏；右键菜单和设置弹窗照常可用。按 Esc 或 Shift+F11 退出，也可在 PDF 底栏显现时点击退出。
 
