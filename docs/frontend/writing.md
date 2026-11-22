@@ -26,6 +26,14 @@ PDF 上方一行的左边是编译按钮和黄色叹号入口。编译中按钮�
 
 文件树上不再提供编译。写作时 Agent 的默认上下文是当前打开的稿件，不再沿用阅读里的论文。空对话提供续写、收紧文字、检查论证，以及从文库起草带引用的下一段。源码和编译后的 PDF 都可以划词后加入对话或快速提问。编译问题列表里可以把这一条交给 Agent，并带上所在文件和行。Agent 回复里指向 `thesis/` 源文件的链接会在所属项目面板里原位打开对应源码。同步不会替你创建 GitHub 仓库，也不会在应用里保存密码。
 
+## Agent 审阅
+
+预览栏的「审阅」（`writing.review.start`）先保存打开的编辑器，再让 Host 把项目复制成修改前（base）和工作副本（work），右侧切到审阅视图，Agent 输入框获得焦点。审阅进行中，输入框上方显示「正在修改审阅副本 · 第 n 轮」（`agent.review.show`），这时发出的每条消息都在工作副本里运行，不带论文或选区上下文，也不带协作者。回合结束后自动编译工作副本，改动按文件和行列出。
+
+审阅视图顶部是返回预览（`writing.review.toggle`，预览栏同一位置的按钮再切回来）、轮次、上一处 / 下一处（`writing.review.previousHunk` / `nextHunk`）、发送意见（`writing.review.sendFeedback`）、应用（`writing.review.apply`，弹出确认 `writing.review.apply.confirm` / `apply.dismiss`）和结束审阅（`writing.review.cancel`）。工作副本编译失败时出现「让 Agent 修复」（`writing.review.retry`），把错误位置和信息填进输入框。中间是改动列表，点一条（`writing.review.select.<hunkId>`）展开它的操作：接受 / 拒绝（`writing.review.accept` / `reject`，再点一次取消）、在修改前 / 修改后 PDF 中定位（`writing.review.locateBefore` / `locateAfter`，按 SyncTeX 正向定位）和意见框（`writing.review.comment`）。发送意见把拒绝项和意见整理成一条消息填进输入框，由作者发出，形成下一轮。下面并排显示两份副本的 PDF；它们只接收定位，⌘/Ctrl + 点击不会打开副本里的源码。
+
+应用前先保存编辑器。Host 发现 Vault 里的文件在审阅期间被改过时拒绝应用并提示，需要重新开始审阅。应用后修改前副本随之更新并重新编译，剩下没处理的改动成为下一轮。实现：`src/lib/writing/review.ts`、`src/components/writing/writing-change-review.tsx`，Host 部分见 [LaTeX 编译与项目服务](../backend/latex.md#写作审阅)。
+
 诊断共享类型定义在 `src/lib/tex/editor-diagnostic.ts`，编辑器 UI 和 lint bridge 均依赖该契约，避免 lib 层反向依赖组件。
 
 文件或目录移动后，Writing 会话与 TeX 编译根设置共用 `lib/core/path.ts` 的 `createPathRemapper` 更新路径；保留按顺序首个匹配、忽略大小写与目录边界匹配语义，未命中路径保持原样。

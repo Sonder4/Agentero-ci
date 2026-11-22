@@ -17,11 +17,16 @@ import { findCanonicalTab, isCanonicalView } from "@/lib/workspace/tabs";
 
 type SyncTexTarget = SyncTexLocation;
 
+/**
+ * `writing`: the project preview, so a jump does not land on a hidden reading
+ * tab. `review`: a review copy's PDF, which only receives forward jumps.
+ */
+export type TexPdfScope = "writing" | "review";
+
 type TexPdfPeer = {
 	tabId?: string;
 	documentId?: string;
-	/** Writing preview, so a jump does not land on a hidden reading tab. */
-	scope?: "writing";
+	scope?: TexPdfScope;
 	navigate(location: SyncTexTarget): void;
 	isActive(): boolean;
 	/** Writing split: map the current viewport back to the .tex cursor. */
@@ -34,7 +39,7 @@ const pending = new Map<
 		location: SyncTexTarget;
 		documentId?: string;
 		tabId?: string;
-		scope?: "writing";
+		scope?: TexPdfScope;
 	}
 >();
 let forwardRequest = 0;
@@ -82,7 +87,7 @@ function deliver(
 	queue: boolean,
 	documentId?: string,
 	tabId?: string,
-	scope?: "writing",
+	scope?: TexPdfScope,
 ): void {
 	const key = normalizePath(pdfPath);
 	const peers = [...(viewers.get(key) ?? [])].filter(
@@ -105,6 +110,14 @@ export function jumpWritingPdf(
 	location: SyncTexLocation,
 ): void {
 	deliver(pdfPath, location, true, undefined, undefined, "writing");
+}
+
+/** Forward jump into a review copy's PDF. */
+export function jumpReviewPdf(
+	pdfPath: string,
+	location: SyncTexLocation,
+): void {
+	deliver(pdfPath, location, true, undefined, undefined, "review");
 }
 
 export async function syncTexToPdf(

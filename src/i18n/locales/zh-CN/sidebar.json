@@ -655,6 +655,37 @@
 		"syncAuth": "登录 GitHub 后再试。地址正确时，系统会打开登录窗口。",
 		"syncConflict": "项目和 GitHub 上都有对不上的改动，这次没有覆盖任何一边。",
 		"syncMissing": "找不到这个写作项目",
-		"syncFailed": "同步失败"
+		"syncFailed": "同步失败",
+		"review": {
+			"title": "审阅",
+			"startHint": "让 Agent 修改项目副本，再审阅它的改动",
+			"preview": "返回预览",
+			"round": "第 {{n}} 轮",
+			"waiting": "Agent 正在修改副本…",
+			"empty": "在对话里告诉 Agent 要改什么，改动会显示在这里。",
+			"noChanges": "Agent 没有做任何改动",
+			"before": "修改前",
+			"after": "修改后",
+			"created": "新文件",
+			"accept": "接受",
+			"reject": "拒绝",
+			"apply": "应用 {{count}} 处",
+			"applyConfirm": "把 {{count}} 处已接受的改动写入项目？",
+			"applyAction": "应用",
+			"dismiss": "取消",
+			"applied": "改动已应用",
+			"buildFailed": "编译失败",
+			"fix": "让 Agent 修复",
+			"previousHunk": "上一处改动",
+			"nextHunk": "下一处改动",
+			"locateBefore": "在修改前 PDF 中定位",
+			"locateAfter": "在修改后 PDF 中定位",
+			"comment": "给 Agent 的意见",
+			"sendFeedback": "把意见发给 Agent",
+			"noFeedback": "先写意见或拒绝某处改动",
+			"cancel": "结束审阅",
+			"chip": "正在修改审阅副本 · 第 {{n}} 轮",
+			"chipHint": "消息会发到审阅副本。打开审阅"
+		}
 	}
 }

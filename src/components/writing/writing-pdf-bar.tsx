@@ -6,6 +6,7 @@ import {
 	Check,
 	ChevronDown,
 	CloudUpload,
+	GitCompareArrows,
 	History,
 	Loader2,
 	MonitorPlay,
@@ -56,6 +57,11 @@ import {
 	readWritingGitHub,
 	type WritingGitHubLink,
 } from "@/lib/writing/github";
+import {
+	reviewStore,
+	setReviewView,
+	startWritingReview,
+} from "@/lib/writing/review";
 import {
 	closeWritingHistory,
 	openWritingHistory,
@@ -118,6 +124,12 @@ export function WritingPdfBar({
 	const project = useWritingProjectRelative(vault, rootFile);
 	const manifest = useWritingProject(vault, rootFile);
 	const historyActive = useStore(writingStore, (state) => state.historyActive);
+	const reviewing = useStore(
+		reviewStore,
+		(state) =>
+			state.task !== null && normalizePath(state.task.rootPath) === key,
+	);
+	const reviewStarting = useStore(reviewStore, (state) => state.starting);
 	const [engineChoice, setEngineChoice] = useState<TexEngineChoice | null>(
 		null,
 	);
@@ -401,6 +413,31 @@ export function WritingPdfBar({
 			</div>
 			<WritingProblems rootFile={rootFile} />
 			<span className="min-w-0 flex-1" />
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				className="shrink-0 text-muted-foreground"
+				data-ui-action={
+					reviewing ? "writing.review.toggle" : "writing.review.start"
+				}
+				title={t("writing.review.startHint")}
+				disabled={reviewStarting}
+				onClick={() => {
+					if (reviewing) setReviewView("review");
+					else void startWritingReview(rootFile);
+				}}
+			>
+				{reviewStarting ? (
+					<Loader2
+						className="animate-spin motion-reduce:animate-none"
+						aria-hidden
+					/>
+				) : (
+					<GitCompareArrows aria-hidden />
+				)}
+				{t("writing.review.title")}
+			</Button>
 			<Button
 				type="button"
 				variant="ghost"

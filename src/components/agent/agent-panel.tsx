@@ -11,6 +11,7 @@ import {
 import { AgentComposer } from "@/components/agent/agent-composer";
 import { SidebarHistoryTrailing } from "@/components/agent/agent-history";
 import { AgentPinnedPlan } from "@/components/agent/agent-pinned-plan";
+import { AgentReviewRow } from "@/components/agent/agent-review-row";
 import {
 	AgentTeamActivity,
 	AgentTeamRow,
@@ -473,6 +474,7 @@ export const AgentPanel = memo(function AgentPanel({
 					/>
 
 					<AgentTeamActivity controller={team} />
+					<AgentReviewRow />
 					<AgentPinnedPlan key={activeTabId} />
 
 					{/* Questionnaire replaces the composer until submit/cancel. */}

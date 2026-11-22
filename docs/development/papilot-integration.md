@@ -1,6 +1,6 @@
 # Papilot 排版审阅融合设计
 
-> 状态：**M1 进行中**。已完成第 1 步 Host 审阅任务（`src-tauri/src/features/writing/review/`）：复制项目为 `base` / `work` 两份、按行比较单个 TeX 文件得出 hunks、按轮次记录接受与拒绝、核对哈希后把已接受项原子写回 Vault、取消与切库回收。命令为 `writing_review_start/get/decide/apply/cancel`，事件为 `writing:review-changed`。尚未实现：双构建与 PDF 读取（第 2 步）、在副本里运行的 Agent 回合（第 3 步）、审阅界面（第 4 步）。对应 [讨论 #24](https://github.com/Sonder4/Agentero-ci/issues/24)。目标是在同一个 Agentero 应用里完成 LaTeX 实时编译、Agent 修改和排版审阅。此前的独立应用交接方案已被取代。个人使用场景下，许可证不作为路线选择条件。
+> 状态：**M1 已实现，待桌面验收**。写作是独立的工作区模式（左栏「阅读 / 写作」）。审阅的用法见 [写作 · Agent 审阅](../frontend/writing.md#agent-审阅)，Host 契约见 [LaTeX · 写作审阅](../backend/latex.md#写作审阅)。与下方 M1 计划的差异：副本放在 Vault 的 `.agentero/review/`，直接复用现有编译队列和 PDF 读取，没有新增 `writing_review_read_artifact`；hunks 覆盖项目里所有改动和新增的文本文件，不止一个 TeX 文件；删除文件不审阅；Agent 隔离靠审阅权限策略，没有新增任务专用的 stdio 工具；修复和反馈填进输入框，由作者发出，不自动开新回合。M2 的排版差异归因、M3 的性能与三平台验收尚未开始。对应 [讨论 #24](https://github.com/Sonder4/Agentero-ci/issues/24)。目标是在同一个 Agentero 应用里完成 LaTeX 实时编译、Agent 修改和排版审阅。此前的独立应用交接方案已被取代。个人使用场景下，许可证不作为路线选择条件。
 
 ## 源码与归属
 

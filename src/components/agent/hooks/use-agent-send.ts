@@ -104,6 +104,7 @@ import {
 import { bindAskThreadsForTurn } from "@/lib/pdf/ask";
 import { nextLineId } from "@/lib/pdf-visual/ids";
 import { loadSettings } from "@/lib/settings";
+import { noteReviewTurnStarted, reviewTurnTaskId } from "@/lib/writing/review";
 
 export type SendOptions = {
 	baseLines?: ChatLine[];
@@ -465,9 +466,13 @@ export function useAgentSend({
 		skillIds: string[];
 		context: ReturnType<typeof sidebarContextRequest>;
 		resumeTranscript?: string;
-	}) =>
-		runOnce({
-			teamId,
+	}) => {
+		// An open writing review takes the turn into its work copy; the Host
+		// refuses context and collaborators there.
+		const reviewTaskId = turn.isAcpCommand ? undefined : reviewTurnTaskId();
+		return runOnce({
+			teamId: reviewTaskId ? undefined : teamId,
+			reviewTaskId,
 			agentId: turn.agentId,
 			sessionId: turn.resumeSessionId,
 			prompt: turn.prompt,
@@ -492,9 +497,13 @@ export function useAgentSend({
 			fastMode: fastAvailable ? fastEnabled : undefined,
 			skillIds: turn.skillIds,
 			permissionMode: loadSettings().agentPermissionMode,
-			context: turn.context ?? undefined,
+			context: reviewTaskId ? undefined : (turn.context ?? undefined),
 			resumeTranscript: turn.resumeTranscript,
+		}).then((accepted) => {
+			if (reviewTaskId) noteReviewTurnStarted(reviewTaskId);
+			return accepted;
 		});
+	};
 
 	/**
 	 * Pin binding for a session opened from a visual mark. Composer reference

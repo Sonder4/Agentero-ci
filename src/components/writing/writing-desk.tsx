@@ -219,12 +219,15 @@ export function ProjectPdf({
 	livePreview,
 	active = true,
 	instanceId = "writing",
+	syncTexScope = "writing",
 }: {
 	rootFile: string;
 	vaultPath: string;
 	livePreview: boolean;
 	active?: boolean;
 	instanceId?: string;
+	/** `review` shows a review copy: forward jumps only. */
+	syncTexScope?: "writing" | "review";
 }) {
 	const { t } = useTranslation("sidebar");
 	const buildToken = useStore(texBuildStore, (state) => {
@@ -322,7 +325,7 @@ export function ProjectPdf({
 					showBottomBar
 					texRootPath={rootFile}
 					pdfPath={pdf.path}
-					syncTexScope="writing"
+					syncTexScope={syncTexScope}
 					className="h-full w-full"
 				/>
 			</Suspense>

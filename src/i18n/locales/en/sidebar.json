@@ -656,6 +656,37 @@
 		"syncAuth": "Sign in to GitHub and try again. If the address is right, the system login window opens.",
 		"syncConflict": "A project and GitHub both have changes that do not match. Nothing was overwritten.",
 		"syncMissing": "This writing project is missing",
-		"syncFailed": "Sync failed"
+		"syncFailed": "Sync failed",
+		"review": {
+			"title": "Review",
+			"startHint": "Let the Agent edit a copy of this project and review its changes",
+			"preview": "Back to preview",
+			"round": "Round {{n}}",
+			"waiting": "The Agent is editing the copy…",
+			"empty": "Tell the Agent what to change in the chat. Its changes appear here.",
+			"noChanges": "The Agent changed nothing",
+			"before": "Before",
+			"after": "After",
+			"created": "New file",
+			"accept": "Accept",
+			"reject": "Reject",
+			"apply": "Apply {{count}}",
+			"applyConfirm": "Write {{count}} accepted changes into the project?",
+			"applyAction": "Apply",
+			"dismiss": "Cancel",
+			"applied": "Changes applied",
+			"buildFailed": "Build failed",
+			"fix": "Ask to fix",
+			"previousHunk": "Previous change",
+			"nextHunk": "Next change",
+			"locateBefore": "Show in the before PDF",
+			"locateAfter": "Show in the after PDF",
+			"comment": "Note for the Agent",
+			"sendFeedback": "Send notes to the Agent",
+			"noFeedback": "Write a note or reject a change first",
+			"cancel": "End review",
+			"chip": "Editing the review copy · round {{n}}",
+			"chipHint": "Messages go to the review copy. Open the review"
+		}
 	}
 }

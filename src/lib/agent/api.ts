@@ -655,6 +655,11 @@ export async function runOnce(request: {
 	 * Omit when `prompt` already starts with that transcript.
 	 */
 	resumeTranscript?: string;
+	/**
+	 * Writing review task this turn edits. The Host runs it in the task's work
+	 * copy without context or collaborators.
+	 */
+	reviewTaskId?: string;
 }): Promise<RunOnceAccepted> {
 	const settings = loadSettings();
 	const language = request.responseLanguage ?? settings.aiResponseLanguage;
@@ -675,6 +680,7 @@ export async function runOnce(request: {
 		() =>
 			commands.agentRunOnce({
 				teamId: request.teamId,
+				reviewTaskId: request.reviewTaskId,
 				agentId: request.agentId,
 				sessionId: request.sessionId,
 				prompt: request.prompt,
