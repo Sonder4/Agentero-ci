@@ -35,7 +35,7 @@ import {
 } from "@/lib/shell/window-fullscreen";
 import { setNotesSplit, toggleNotesSplit } from "@/lib/workspace/actions";
 import { dockHandle } from "@/lib/workspace/dock-registry";
-import { getActiveTabId, getTabs } from "@/lib/workspace/store";
+import { getActiveTab, getActiveTabId, getTabs } from "@/lib/workspace/store";
 import { tabHasNotesSplit, tabNotesEligible } from "@/lib/workspace/tabs";
 import { resolveActivePdfTabId } from "@/lib/workspace/viewer/pdf-viewer-registry";
 
@@ -422,7 +422,11 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			setLeftCollapsed(true);
 			setRightCollapsed(true);
 			if (!immersiveSnapshot.maximized)
-				dockHandle()?.maximizeActivePanel(resolveActivePdfTabId() ?? undefined);
+				dockHandle()?.maximizeActivePanel(
+					getActiveTab()?.writingRoot
+						? (immersiveSnapshot.activePanelId ?? undefined)
+						: (resolveActivePdfTabId() ?? undefined),
+				);
 			try {
 				if (await setBorderlessFullscreen(true)) await armFullscreenWatch();
 				else exitAfterEnter = true;
@@ -454,9 +458,7 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			if (snapshot) {
 				// The OS may already have left fullscreen (macOS Esc). Don't
 				// push the window back into it on the way out.
-				if (restoreFullscreen) {
-					await setBorderlessFullscreen(snapshot.fullscreen);
-				}
+				await setBorderlessFullscreen(restoreFullscreen && snapshot.fullscreen);
 				if (!snapshot.maximized) {
 					dockHandle()?.exitMaximizedPanel();
 					if (snapshot.activePanelId)

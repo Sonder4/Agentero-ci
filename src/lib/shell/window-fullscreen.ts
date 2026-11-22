@@ -7,6 +7,9 @@ import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri, isWindows } from "@/lib/core/tauri";
 
+// Each webview runs in its own window. Only restore decorations we removed.
+let restoreDecorations = false;
+
 /** Toggle Tauri `setFullscreen` on the focused window (no-op off Windows). */
 export async function toggleBorderlessFullscreen(): Promise<void> {
 	if (!isTauri() || !isWindows()) return;
@@ -37,10 +40,25 @@ export async function setBorderlessFullscreen(next: boolean): Promise<boolean> {
 	try {
 		const { getCurrentWindow } = await import("@tauri-apps/api/window");
 		const win = getCurrentWindow();
-		if ((await win.isFullscreen()) === next) return true;
-		await win.setFullscreen(next);
-		if ((await win.isFullscreen()) !== next) {
-			throw new Error(`fullscreen state did not change to ${next}`);
+		const current = await win.isFullscreen();
+		if (next && isWindows() && (await win.isDecorated())) {
+			await win.setDecorations(false);
+			restoreDecorations = true;
+		}
+		try {
+			if (current !== next) await win.setFullscreen(next);
+		} catch (error) {
+			if (next && restoreDecorations) {
+				await win.setDecorations(true);
+				restoreDecorations = false;
+			}
+			throw error;
+		}
+		// On macOS the native fullscreen transition completes asynchronously.
+		// The resize listener observes its eventual state.
+		if (!next && restoreDecorations) {
+			await win.setDecorations(true);
+			restoreDecorations = false;
 		}
 		return true;
 	} catch (error) {
