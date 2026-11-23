@@ -1101,6 +1101,31 @@
 			"openSettings": "Open network settings"
 		},
 		"update": {
+			"channel": "Update channel",
+			"stable": "Stable",
+			"beta": "Beta (includes prereleases)",
+			"automatically": "Check automatically",
+			"restartInstall": "Restart to install",
+			"later": "Later",
+			"status": {
+				"idle": "Updates",
+				"unconfigured": "A fork signing key is required",
+				"checking": "Checking for updates…",
+				"up-to-date": "You’re up to date",
+				"no-release": "No release published yet",
+				"downloading": "Downloading update…",
+				"verifying": "Verifying update…",
+				"ready": "Verified update ready",
+				"installing": "Installing update…",
+				"error": "Update failed",
+				"unsupported": "Updates are available in installed desktop builds"
+			},
+			"errors": {
+				"check": "Could not check for updates",
+				"download": "Could not download the update",
+				"verify": "Update verification failed. The package was rejected",
+				"install": "Could not install the update"
+			},
 			"available": "Version {{version}} is ready",
 			"downloading": "Downloading update...",
 			"downloadingProgress": "Downloading update: {{progress}}%",

@@ -263,6 +263,11 @@ pub struct ConnectorErrorEvent {
 #[tauri_specta(event_name = "mcp:status")]
 pub struct McpStatusEvent(pub crate::integration::mcp::McpStatus);
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[derive(specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "updater:status")]
+pub struct UpdaterStatusEvent(pub crate::features::system::updater::UpdateStatus);
+
 #[derive(specta::Type, tauri_specta::Event)]
 #[tauri_specta(event_name = "mcp:tunnel-status")]
 pub struct McpTunnelStatusEvent(pub crate::integration::mcp::tunnel::McpTunnelStatus);
@@ -510,6 +515,8 @@ fn registered_event_names() -> BTreeSet<String> {
         ConnectorProgressEvent::NAME,
         ConnectorErrorEvent::NAME,
         McpStatusEvent::NAME,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        UpdaterStatusEvent::NAME,
         McpTunnelStatusEvent::NAME,
         PluginsChangedEvent::NAME,
         PluginsDataChangedEvent::NAME,

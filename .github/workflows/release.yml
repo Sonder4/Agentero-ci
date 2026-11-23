@@ -21,6 +21,10 @@ jobs:
     needs: checks
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Require the fork signing identity
+        run: node scripts/verify-updater-config.mjs
       - name: Verify updater signing configuration
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -201,6 +205,9 @@ jobs:
       - name: Build Tauri installers
         uses: tauri-apps/tauri-action@v1
         env:
+          # Future Authenticode hook: configure bundle.windows.signCommand and
+          # scoped certificate credentials here before tauri-action signs the
+          # final installer for updater delivery. Keep minisign signing enabled.
           # macos-latest runners have 7GB RAM, so Node's default ~2GB heap
           # limit is not enough for `vite build` on this bundle.
           NODE_OPTIONS: --max-old-space-size=6144

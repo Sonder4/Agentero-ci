@@ -2,6 +2,10 @@
 
 ## 设置窗口
 
+「关于」中的应用更新支持稳定版和测试版通道，默认自动检查。主窗口启动约 20 秒后检查，然后每 24 小时检查。找到新版本后后台下载、验证，提示版本与发布说明；点击「重启并安装」后进入安装。状态与下载进度在所有设置窗口同步。
+
+自动更新使用分支仓库 Sonder4/Agentero-ci。维护者配置分支签名公钥后启用。测试通道也包含预发布，切回稳定版只接受更新的正式版本。签名验证失败会拒绝安装并通知。控件 ID 为 `settings.about.update.channel`、`automatic`、`check`、`install`，主窗口提示为 `update.prompt.install` 和 `update.prompt.later`。[维护与密钥](../development/auto-update.md)
+
 - 独立原生单例：`settings_window_open` + `?window=settings` → `SettingsNativeRoot`。
 - macOS Overlay 标题栏 + 交通灯；Windows/Linux 系统原生边框。标题栏与侧栏共用 `--sidebar` 材质（macOS 标题栏 `backdrop-blur`；`prefers-reduced-transparency` 下实色）。
 - 开/关：`⌘,`、菜单、齿轮；已打开时再次触发不会重复建窗，而是还原最小化并置前；`Esc` / 标题栏 X 关闭。

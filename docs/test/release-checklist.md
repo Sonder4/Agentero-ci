@@ -62,6 +62,10 @@ cargo test -p agentero-core -p agentero-cli
 | 0.2.1 | 终端 | 跑上列命令 | 全部通过 | ☐ |
 | 0.2.2 | GitHub Actions | Release job 的 updater secret 校验 | `TAURI_SIGNING_PRIVATE_KEY` 和密码缺失时在创建 Draft 前失败 | ☐ |
 | 0.2.3 | Draft Release | 检查 updater 资产 | 有 `latest.json`、各平台 updater 包与对应 `.sig`；`latest.json` 包含每个平台（含 `windows-x86_64` / `windows-aarch64`）的 URL 和签名，且 URL 为 `github.com/.../releases/download/...`（不是 `api.github.com/.../releases/assets/...`，匿名下载会被 60 次/小时限流） | ☐ |
+| 0.2.3c | 分支签名 | 确认嵌入的 fork 公钥与 Agentero-ci 私钥匹配 | 上游公钥、错误密钥和缺少版本的签名被拒绝，正常新包验签成功；私钥在 Secrets 和离线备份中 | ☐ |
+| 0.2.3d | 稳定 / 测试通道 | 发布稳定和预发布后刷新 `updater-beta` | 固定 beta 清单指向最高 SemVer 的已公开发布；稳定 latest 不被滚动预发布覆盖；客户端请求无需 GitHub API | ☐ |
+| 0.2.3e | 更新安全 | 篡改安装包、修改清单版本、切 beta → stable | 篡改与不匹配的签名版本被拒绝，旧包不能冒充新版本；更低稳定版和只改变 build metadata 的版本不被提供 | ☐ |
+| 0.2.3f | 桌面更新 | 启动并观察日志，然后手动检查 | 20 秒后才有 `updater_check`，下载验签后出现提示；「稍后」保留可安装状态，只有点击安装才触发 NSIS passive；验收前后 CLI-ready 启动耗时 | ☐ |
 | 0.2.3a | GitHub Actions / AtomGit | 配置 `ATOMGIT_TOKEN`，发布 Release 后检查自动触发的同步 job（或按 tag 手动 Run workflow） | 「Publish the release tag on AtomGit」步骤不因 push 被拒而失败：镜像仓库会告警 `pull-mirror (image) repository` 后继续；同名 tag 提交一致；说明和全部上传附件同步；每个附件回读 SHA-256 一致；重跑不重复附件；最新稳定版发布后标记 `latest`；预发布与补传旧稳定版为 `pre` 且不抢占现有 `latest`；缺令牌或附件失败时 job 报错 | ☐ |
 | 0.2.3b | GitHub Actions / AtomGit | 检查同步 job 的「Pin AtomGit to its overseas edge」步骤日志 | 四个域名全部 `Pinned <host> -> <IP>`；`getent hosts` 显示该 IP；上传日志的 `via <host>` 为 `file.gitcode.com`（已在固定列表内，若变成别的 OBS 域名需补进列表）；120 MB 级 AppImage 在数十秒内 `Uploaded and verified`，无 `HTTP 502`、无 `Retry n/2` | ☐ |
 | 0.2.4 | GitHub Actions / 应用·设置 | 确认 `AGENTERO_BUILTIN_API_KEY` secret 已配且本次构建注入了它 | 缺 secret **不会**让构建失败（`option_env!` 当未设置处理），只会静默产出没有内置 provider 的包。信号：Host `builtin_provider_status.available` 为 `true`。新装正文引擎始终默认「本地」，设置页不再提供内置正文选项，不能用该下拉判断 key 是否注入。见 [release.md](release.md) §内置 Provider 构建期注入 | ☐ |

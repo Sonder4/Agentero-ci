@@ -427,7 +427,7 @@ Ghostty `-e`），失败回退系统默认。
 
 #### `app_update_check`（桌面）
 
-使用 Tauri Updater 查询当前平台的更新，返回 `Result<AppUpdate | null, String>`。请求超时为 30 秒，`retryOnTimeout` 为 `true` 时仅在网络超时后重试一次。返回的 `rid` 是当前 Webview 持有的 updater 资源，供 Tauri Updater 插件下载、安装和释放。
+使用 Tauri Updater 查询、下载并验证当前平台的更新，参数 `automatic` 决定是否尊重自动检查开关以及对超时重试一次。返回 `Result<UpdateStatus, String>`。Host 持有已验证的安装字节。`app_update_status` 取得当前快照，`updater:status` 广播带递增 revision 的进度。`app_update_install` 只安装所选通道中已经验证且严格更新的包。原始 updater 插件 IPC 权限未向 webview 开放，更新安装经过应用的签名版本、源仓库与主机检查。
 
 Updater 模块与命令注册均排除 Android / iOS，与 Cargo 的 updater 插件依赖门控一致。`desktop` feature 在移动端构建中也会启用，不能单独用它判断桌面平台。
 

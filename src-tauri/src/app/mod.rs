@@ -303,6 +303,7 @@ pub fn run() {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         builder = builder
+            .manage(crate::features::system::updater::UpdateState::default())
             .manage(Arc::new(crate::core::telemetry::Telemetry::new()))
             .manage(crate::features::rtex::RtexSessions::new());
     }

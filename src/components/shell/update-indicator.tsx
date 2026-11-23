@@ -1,6 +1,7 @@
 import { Download, ExternalLink, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
 import {
 	Tooltip,
@@ -9,6 +10,7 @@ import {
 } from "@/components/ui/tooltip";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { cn } from "@/lib/core/utils";
+import { settingsStore } from "@/lib/settings/react-store";
 import {
 	getUpdateReleaseUrl,
 	getUpdateSnapshot,
@@ -25,18 +27,21 @@ import {
 export function UpdateIndicator() {
 	const { t } = useTranslation("settings");
 	const [update, setUpdate] = useState<UpdateSnapshot>(getUpdateSnapshot);
+	const channel = useStore(settingsStore, (state) => state.updateChannel);
 
 	useEffect(() => subscribeUpdate(setUpdate), []);
 
 	if (
-		update.phase !== "available" &&
-		update.phase !== "downloading" &&
-		update.phase !== "installing"
+		update.channel !== channel ||
+		(update.phase !== "ready" &&
+			update.phase !== "downloading" &&
+			update.phase !== "verifying" &&
+			update.phase !== "installing")
 	) {
 		return null;
 	}
 
-	const busy = update.phase !== "available";
+	const busy = update.phase !== "ready";
 	const progress =
 		update.totalBytes && update.downloadedBytes !== undefined
 			? Math.min(
@@ -47,10 +52,12 @@ export function UpdateIndicator() {
 
 	const tooltip = (() => {
 		switch (update.phase) {
-			case "available":
+			case "ready":
 				return t("about.update.available", {
-					version: update.availableVersion,
+					version: update.version,
 				});
+			case "verifying":
+				return t("about.update.status.verifying");
 			case "downloading":
 				return progress !== undefined
 					? t("about.update.downloadingProgress", { progress })
@@ -61,8 +68,10 @@ export function UpdateIndicator() {
 	})();
 	const tagText = (() => {
 		switch (update.phase) {
-			case "available":
+			case "ready":
 				return t("about.update.tagNew");
+			case "verifying":
+				return t("about.update.tagUpdating");
 			case "downloading":
 				return progress !== undefined
 					? t("about.update.tagDownloading", { progress })
@@ -84,6 +93,8 @@ export function UpdateIndicator() {
 					<button
 						type="button"
 						aria-label={busy ? tooltip : t("about.update.downloadInstall")}
+						data-ui-action="update.indicator.install"
+						disabled={busy}
 						className={cn(
 							"inline-flex h-5 items-center gap-1 rounded-4xl border px-2 text-xs font-medium whitespace-nowrap transition-colors",
 							"[&_svg]:pointer-events-none [&_svg]:size-3",
@@ -103,7 +114,8 @@ export function UpdateIndicator() {
 				<TooltipTrigger asChild>
 					<Button variant="ghost" size="icon-xs" asChild>
 						<a
-							href={getUpdateReleaseUrl(update.availableVersion)}
+							href={getUpdateReleaseUrl(update.version ?? undefined)}
+							data-ui-action="update.indicator.notes"
 							aria-label={t("about.update.releaseNotes")}
 							onClick={(event) => {
 								event.preventDefault();

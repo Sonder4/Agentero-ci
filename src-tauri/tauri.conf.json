@@ -33,8 +33,10 @@
       "requireLiteralLeadingDot": false
     },
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc4Q0VGREIxQjk3OTBDQkQKUldTOURIbTVzZjNPZUwzVW9OcExLS0VxUTVyOExrTEJ1VmZQcVdmVTBqaUZ0WW8zak53MnpNQ0oK",
-      "endpoints": []
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI1QzQwN0YwMjc0N0YxOEQKUldTTjhVY244QWZFdFMyZmxyWXJGUXRzWnRiWnA1YWxzNFJpYk1lMFBMaUhVR3hIV2kwMlpWMmoK",
+      "endpoints": ["https://github.com/Sonder4/Agentero-ci/releases/latest/download/latest.json"],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
     },
     "deep-link": {
       "desktop": {
@@ -52,7 +54,7 @@
   },
   "bundle": {
     "active": true,
-    "createUpdaterArtifacts": false,
+    "createUpdaterArtifacts": true,
     "targets": "all",
     "category": "Productivity",
     "externalBin": ["binaries/agentero-plugin-host"],

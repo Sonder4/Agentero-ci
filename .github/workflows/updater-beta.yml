@@ -1,0 +1,30 @@
+name: Publish beta updater channel
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: updater-beta
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'Sonder4/Agentero-ci'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Refresh rolling prerelease manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: node scripts/publish-updater-beta.mjs
