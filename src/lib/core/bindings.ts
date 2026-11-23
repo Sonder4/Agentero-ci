@@ -14,6 +14,8 @@ export const commands = {
 	 *  (see `app/mod.rs`), fired inside `store.set` with the redacted snapshot.
 	 */
 	settingsSet: (settings: AppSettings_Deserialize, base: ({
+	updateChannel?: UpdateChannel,
+	updateAutomatically?: boolean,
 	/**
 	 *  Preferences formerly stored only in the desktop WebView. Values are
 	 *  JSON objects or arrays owned by the corresponding frontend feature.
@@ -904,12 +906,9 @@ export const commands = {
 	uiRequestTakePending: () => __TAURI_INVOKE<ApiResult<UiRequestPayload_Serialize | null>>("ui_request_take_pending"),
 	uiActionComplete: (id: string, response: string) => typedError<null, string>(__TAURI_INVOKE("ui_action_complete", { id, response })),
 	uiActionTakePending: () => __TAURI_INVOKE<UiRequestPayload_Serialize[]>("ui_action_take_pending"),
-	appUpdateCheck: (proxy: string | null, retryOnTimeout: boolean) => typedError<{
-	rid: number,
-	currentVersion: string,
-	version: string,
-	body: string | null,
-} | null, string>(__TAURI_INVOKE("app_update_check", { proxy, retryOnTimeout })),
+	appUpdateCheck: (automatic: boolean) => typedError<UpdateStatus, string>(__TAURI_INVOKE("app_update_check", { automatic })),
+	appUpdateStatus: () => __TAURI_INVOKE<UpdateStatus>("app_update_status"),
+	appUpdateInstall: () => typedError<UpdateStatus, string>(__TAURI_INVOKE("app_update_install")),
 	cliInstallStatus: () => __TAURI_INVOKE<ApiResult<CliInstallStatus>>("cli_install_status"),
 	cliInstallCommand: (automatic: boolean | null) => __TAURI_INVOKE<ApiResult<CliInstallResult>>("cli_install_command", { automatic }),
 	cliUninstallCommand: () => __TAURI_INVOKE<ApiResult<CliInstallResult>>("cli_uninstall_command"),
@@ -1074,6 +1073,7 @@ export const events = {
 	syncProgress: makeEvent<SyncProgressEvent>("sync:progress"),
 	syncState: makeEvent<SyncStateEvent_Deserialize>("sync:state"),
 	uiRequest: makeEvent<UiRequestEvent_Deserialize>("ui:request"),
+	updaterStatus: makeEvent<UpdaterStatusEvent>("updater:status"),
 	vaultFileChanged: makeEvent<VaultFileChangedEvent_Deserialize>("vault:file-changed"),
 	vaultOpenError: makeEvent<VaultOpenErrorEvent>("vault:open-error"),
 	vaultOpenRequest: makeEvent<VaultOpenRequestEvent>("vault:open-request"),
@@ -1908,6 +1908,8 @@ export type ApiResult<T> = {
 export type AppSettings = AppSettings_Serialize | AppSettings_Deserialize;
 
 export type AppSettings_Deserialize = {
+	updateChannel?: UpdateChannel,
+	updateAutomatically?: boolean,
 	/**
 	 *  Preferences formerly stored only in the desktop WebView. Values are
 	 *  JSON objects or arrays owned by the corresponding frontend feature.
@@ -2068,6 +2070,8 @@ export type AppSettings_Deserialize = {
 };
 
 export type AppSettings_Serialize = {
+	updateChannel: UpdateChannel,
+	updateAutomatically: boolean,
 	/**
 	 *  Preferences formerly stored only in the desktop WebView. Values are
 	 *  JSON objects or arrays owned by the corresponding frontend feature.
@@ -2216,13 +2220,6 @@ export type AppSettings_Serialize = {
 	 *  (`layout-local-model` | `network-proxy`). Unknown ids are dropped on save.
 	 */
 	dismissedReminders: string[],
-};
-
-export type AppUpdate = {
-	rid: number,
-	currentVersion: string,
-	version: string,
-	body: string | null,
 };
 
 export type AskUserOptionDto = AskUserOptionDto_Serialize | AskUserOptionDto_Deserialize;
@@ -6441,6 +6438,25 @@ export type UninstallScopeInfo = {
 	npmCommands: string[],
 	dirs: string[],
 };
+
+export type UpdateChannel = "stable" | "beta";
+
+export type UpdateFailure = "check" | "download" | "verify" | "install";
+
+export type UpdatePhase = "idle" | "unconfigured" | "checking" | "up-to-date" | "downloading" | "verifying" | "ready" | "installing" | "error";
+
+export type UpdateStatus = {
+	revision: number,
+	channel: UpdateChannel,
+	phase: UpdatePhase,
+	version: string | null,
+	notes: string | null,
+	downloadedBytes: number,
+	totalBytes: number | null,
+	error: UpdateFailure | null,
+};
+
+export type UpdaterStatusEvent = UpdateStatus;
 
 export type UpsertAgentRequest = UpsertAgentRequest_Serialize | UpsertAgentRequest_Deserialize;
 

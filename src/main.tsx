@@ -3,12 +3,12 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { HintModeProvider } from "@/components/shell/hint-mode-provider";
+import { UpdatePrompt } from "@/components/shell/update-prompt";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { errorText } from "@/lib/core/error";
 import { initLogger, logger } from "@/lib/core/logger";
-import { notifyError, notifyReminder } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
+import { notifyError } from "@/lib/core/notify";
 import { initPaintOptimizations } from "@/lib/core/paint-perf";
 import { perfActive, perfEmit } from "@/lib/core/perf";
 import { initAutoHideScrollbars } from "@/lib/core/scrollbars";
@@ -26,11 +26,7 @@ import { DesktopUiActionListener } from "@/lib/shell/commands/desktop-ui-actions
 import { applyNativeWindowTheme } from "@/lib/shell/native-window-theme";
 import { initShellLayoutFromPrefs } from "@/lib/shell/ui-store";
 import { applyUiTheme } from "@/lib/ui/theme";
-import {
-	checkForUpdate,
-	getUpdateReleaseUrl,
-	installAvailableUpdate,
-} from "@/lib/update";
+import { startAutomaticUpdates } from "@/lib/update";
 import { initVaultStore } from "@/lib/vault/store";
 import { initWorkspaceStore } from "@/lib/workspace/store";
 import i18n, { applyLocale } from "./i18n";
@@ -266,6 +262,7 @@ async function boot() {
 								<SelectionChatPopover />
 								{/* Global error / notice stack (top-right); use notifyError from @/lib/notify */}
 								<Toaster />
+								<UpdatePrompt />
 							</TooltipProvider>
 						</ThemeProvider>
 					</I18nextProvider>
@@ -285,35 +282,11 @@ async function boot() {
 	// `useLayoutModelPrefetch` to surface it in the tasks panel.
 }
 
-/** A single main window owns the background update notification. */
+/** The main window owns the delayed background update schedule. */
 async function checkForStartupUpdate(): Promise<void> {
-	if (!isTauri()) return;
-	try {
-		const { getCurrentWindow } = await import("@tauri-apps/api/window");
-		if (getCurrentWindow().label !== "main") return;
-		const update = await checkForUpdate({ retryOnTimeout: true });
-		if (update.phase !== "available" || !update.availableVersion) return;
-		notifyReminder(
-			i18n.t("settings:about.update.toastTitle", {
-				version: update.availableVersion,
-			}),
-			{
-				id: "app-update-available",
-				description: i18n.t("settings:about.update.toastDescription"),
-				dismissLabel: i18n.t("settings:about.update.releaseNotes"),
-				onDismiss: () =>
-					openExternalUrl(getUpdateReleaseUrl(update.availableVersion)),
-				actionLabel: i18n.t("settings:about.update.downloadInstall"),
-				onAction: () => {
-					void installAvailableUpdate();
-				},
-			},
-		);
-	} catch (error) {
-		logger.warn("op end updater_startup_check ok=false", {
-			error: errorText(error),
-		});
-	}
+	if (!isTauri() || isMobileApp()) return;
+	const { getCurrentWindow } = await import("@tauri-apps/api/window");
+	if (getCurrentWindow().label === "main") startAutomaticUpdates();
 }
 
 /**

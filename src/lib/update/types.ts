@@ -1,21 +1,6 @@
-export type UpdatePhase =
-	| "unsupported"
-	| "idle"
-	| "checking"
-	| "up-to-date"
-	| "available"
-	| "downloading"
-	| "installing"
-	| "error";
+import type { UpdateStatus } from "@/lib/core/bindings";
 
-export type UpdateOperation = "check" | "install";
-
-export type UpdateSnapshot = {
+export type UpdatePhase = UpdateStatus["phase"] | "unsupported";
+export type UpdateSnapshot = Omit<UpdateStatus, "phase"> & {
 	phase: UpdatePhase;
-	currentVersion?: string;
-	availableVersion?: string;
-	notes?: string;
-	downloadedBytes?: number;
-	totalBytes?: number;
-	errorOperation?: UpdateOperation;
 };

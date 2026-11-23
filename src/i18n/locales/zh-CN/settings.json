@@ -1101,6 +1101,30 @@
 			"openSettings": "打开网络设置"
 		},
 		"update": {
+			"channel": "更新通道",
+			"stable": "稳定版",
+			"beta": "测试版（含预发布）",
+			"automatically": "自动检查更新",
+			"restartInstall": "重启并安装",
+			"later": "稍后",
+			"status": {
+				"idle": "应用更新",
+				"unconfigured": "需要配置分支的签名公钥",
+				"checking": "正在检查更新…",
+				"up-to-date": "已是最新版本",
+				"downloading": "正在下载更新…",
+				"verifying": "正在验证更新…",
+				"ready": "更新已验证，可以安装",
+				"installing": "正在安装更新…",
+				"error": "更新失败",
+				"unsupported": "请在已安装的桌面版本中更新"
+			},
+			"errors": {
+				"check": "无法检查更新",
+				"download": "无法下载更新",
+				"verify": "更新验证失败，已拒绝此安装包",
+				"install": "无法安装更新"
+			},
 			"available": "版本 {{version}} 已可用",
 			"downloading": "正在下载更新...",
 			"downloadingProgress": "正在下载更新：{{progress}}%",

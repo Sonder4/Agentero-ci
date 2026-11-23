@@ -1,267 +1,174 @@
-import type { Update } from "@tauri-apps/plugin-updater";
 import i18n from "@/i18n";
-import { errorText } from "@/lib/core/error";
+import { commands, events, type UpdateStatus } from "@/lib/core/bindings";
+import { callResult } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
-import { notifyReleaseDownloadError } from "@/lib/settings/download-error";
-import { ensureSettingsLoaded } from "@/lib/settings/store";
-import type { UpdateSnapshot } from "@/lib/update/types";
+import { isMobileApp, isTauri } from "@/lib/core/tauri";
+import { listenEventSafe } from "@/lib/core/tauri-events";
+import { ensureSettingsLoaded, subscribeSettings } from "@/lib/settings/store";
+import type { UpdateSnapshot } from "./types";
 
-const UNSUPPORTED: UpdateSnapshot = { phase: "unsupported" };
+const supported = () => isTauri() && !isMobileApp() && !import.meta.env.DEV;
+let snapshot: UpdateSnapshot = {
+	revision: 0,
+	channel: "stable",
+	phase: supported() ? "idle" : "unsupported",
+	version: null,
+	notes: null,
+	downloadedBytes: 0,
+	totalBytes: null,
+	error: null,
+};
+const listeners = new Set<(value: UpdateSnapshot) => void>();
+let initialized = false;
+let schedulerStarted = false;
+let notifyBackgroundErrors = false;
 
-let snapshot: UpdateSnapshot = isUpdaterSupported()
-	? { phase: "idle" }
-	: UNSUPPORTED;
-let availableUpdate: Update | null = null;
-let checkPromise: Promise<UpdateSnapshot> | null = null;
-let installPromise: Promise<UpdateSnapshot> | null = null;
-const listeners = new Set<(next: UpdateSnapshot) => void>();
-
-function isUpdaterSupported(): boolean {
-	return isTauri() && !import.meta.env.DEV;
-}
-
-/**
- * Settings → General → network proxy, which the updater plugin would otherwise
- * ignore: it ships its own reqwest client instead of Host `network::client_builder`.
- * When the app proxy is off, fall back to the OS system proxy detected by the
- * Host (Windows "Internet Settings") — same fallback Host requests use.
- */
-async function resolveProxyUrl(): Promise<string | undefined> {
-	const settings = await ensureSettingsLoaded();
-	let url: string | undefined;
-	if (settings.networkProxyEnabled) {
-		url = settings.networkProxyUrl.trim() || undefined;
-	} else {
-		try {
-			const { callApi } = await import("@/lib/core/ipc");
-			const { commands } = await import("@/lib/core/bindings");
-			url = (await callApi(() => commands.networkSystemProxy())) ?? undefined;
-		} catch {
-			url = undefined;
-		}
-	}
-	if (!url) return undefined;
-	// The plugin's client has no SOCKS support, so forwarding such a URL would
-	// fail every check — even where a direct connection still works.
-	if (!/^https?:\/\//i.test(url)) {
-		logger.warn(`updater_check proxy_unsupported scheme=${url.split(":")[0]}`);
-		return undefined;
-	}
-	return url;
-}
-
-async function requestUpdate(
-	proxy: string | undefined,
-	retryOnTimeout = false,
-): Promise<Update | null> {
-	const { callResult } = await import("@/lib/core/ipc");
-	const { commands } = await import("@/lib/core/bindings");
-	const { Update } = await import("@tauri-apps/plugin-updater");
-	const metadata = await callResult(() =>
-		commands.appUpdateCheck(proxy ?? null, retryOnTimeout),
-	);
-	if (!metadata) return null;
-
-	return new Update({
-		...metadata,
-		body: metadata.body ?? undefined,
-		// The complete manifest is held by the native updater resource.
-		rawJson: {},
-	});
-}
-
-function emit(next: UpdateSnapshot): UpdateSnapshot {
+function accept(next: UpdateStatus) {
+	if (next.revision < snapshot.revision) return;
+	const changed = next.revision > snapshot.revision;
 	snapshot = next;
 	for (const listener of listeners) listener(snapshot);
-	return snapshot;
-}
-
-async function closeUpdate(update: Update): Promise<void> {
-	try {
-		await update.close();
-	} catch {
-		// The native resource may already have been released by a failed download.
+	if (changed && next.phase === "error" && notifyBackgroundErrors) {
+		notifyError(
+			i18n.t(`settings:about.update.errors.${next.error ?? "check"}`),
+			{
+				id: "app-update-error",
+			},
+		);
 	}
 }
 
-async function closeAvailableUpdate(): Promise<void> {
-	const update = availableUpdate;
-	availableUpdate = null;
-	if (!update) return;
-	await closeUpdate(update);
-}
-
-function compareVersions(a: string, b: string): number {
-	const left = a.split(".").map((part) => Number.parseInt(part, 10) || 0);
-	const right = b.split(".").map((part) => Number.parseInt(part, 10) || 0);
-	for (let i = 0; i < Math.max(left.length, right.length); i++) {
-		const diff = (left[i] ?? 0) - (right[i] ?? 0);
-		if (diff !== 0) return diff;
-	}
-	return 0;
-}
-
-async function refreshStaleUpdate(cached: Update): Promise<Update> {
-	let latest: Update | null = null;
-	try {
-		latest = await requestUpdate(await resolveProxyUrl());
-	} catch {
-		return cached;
-	}
-	if (!latest || compareVersions(latest.version, cached.version) <= 0) {
-		if (latest) await closeUpdate(latest);
-		return cached;
-	}
-	availableUpdate = latest;
-	await closeUpdate(cached);
-	logger.info("updater_install refresh", {
-		from: cached.version,
-		to: latest.version,
-	});
-	return latest;
+function initialize() {
+	if (initialized || !supported()) return;
+	initialized = true;
+	const stop = listenEventSafe(events.updaterStatus, accept);
+	window.addEventListener("pagehide", stop, { once: true });
+	void commands
+		.appUpdateStatus()
+		.then(accept)
+		.catch((error: unknown) => {
+			logger.warn("updater_status request failed", { error: String(error) });
+		});
 }
 
 export function getUpdateSnapshot(): UpdateSnapshot {
-	return { ...snapshot };
+	return snapshot;
 }
 
-export function subscribeUpdate(
-	listener: (next: UpdateSnapshot) => void,
-): () => void {
+export function subscribeUpdate(listener: (value: UpdateSnapshot) => void) {
+	initialize();
 	listeners.add(listener);
-	return () => listeners.delete(listener);
+	listener(snapshot);
+	return () => {
+		listeners.delete(listener);
+	};
 }
 
-/**
- * Queries the signed updater endpoint. It never throws so a background check
- * cannot affect application startup; callers render the returned state instead.
- */
 export async function checkForUpdate({
-	retryOnTimeout = false,
-}: {
-	retryOnTimeout?: boolean;
+	automatic = false,
 } = {}): Promise<UpdateSnapshot> {
-	if (!isUpdaterSupported()) return emit(UNSUPPORTED);
-	if (checkPromise) return checkPromise;
-
-	checkPromise = (async () => {
-		await closeAvailableUpdate();
-		emit({ phase: "checking" });
-		try {
-			const proxy = await resolveProxyUrl();
-			logger.info(`op start updater_check proxy=${proxy ? "on" : "off"}`);
-			// The returned Update carries this proxy into the later download.
-			const update = await requestUpdate(proxy, retryOnTimeout);
-			if (!update) {
-				logger.info("op end updater_check ok=true available=false");
-				return emit({ phase: "up-to-date" });
-			}
-			availableUpdate = update;
-			logger.info("op end updater_check ok=true available=true", {
-				version: update.version,
-			});
-			return emit({
-				phase: "available",
-				currentVersion: update.currentVersion,
-				availableVersion: update.version,
-				notes: update.body,
-			});
-		} catch (error) {
-			logger.warn("op end updater_check ok=false", {
-				error: errorText(error),
-			});
-			return emit({ phase: "error", errorOperation: "check" });
-		} finally {
-			checkPromise = null;
-		}
-	})();
-
-	return checkPromise;
+	if (!supported()) return snapshot;
+	initialize();
+	try {
+		accept(await callResult(() => commands.appUpdateCheck(automatic)));
+	} catch (error) {
+		logger.warn("updater_check request failed", { error: String(error) });
+		notifyError(i18n.t("settings:about.update.errors.check"), {
+			id: "app-update-error",
+		});
+	}
+	if (!automatic && snapshot.phase === "error" && !notifyBackgroundErrors) {
+		notifyError(
+			i18n.t(`settings:about.update.errors.${snapshot.error ?? "check"}`),
+			{
+				id: "app-update-error",
+			},
+		);
+	}
+	return snapshot;
 }
 
-/** Downloads the verified updater package, installs it, then restarts the app. */
 export async function installAvailableUpdate(): Promise<UpdateSnapshot> {
-	if (!isUpdaterSupported()) return emit(UNSUPPORTED);
-	if (installPromise) return installPromise;
-	if (!availableUpdate) {
-		notifyError(i18n.t("settings:about.update.installFailed"));
-		return emit({ phase: "error", errorOperation: "install" });
-	}
-
-	const cached = availableUpdate;
-	installPromise = (async () => {
-		emit({
-			phase: "downloading",
-			currentVersion: cached.currentVersion,
-			availableVersion: cached.version,
-			notes: cached.body,
-			downloadedBytes: 0,
+	if (!supported()) return snapshot;
+	try {
+		accept(await callResult(() => commands.appUpdateInstall()));
+	} catch (error) {
+		logger.warn("updater_install request failed", { error: String(error) });
+		notifyError(i18n.t("settings:about.update.errors.install"), {
+			id: "app-update-error",
 		});
-		// The cached manifest can be days old when the app stayed open across
-		// releases (#481); re-check so users always install the latest version.
-		const update = await refreshStaleUpdate(cached);
-		logger.info("op start updater_install", { version: update.version });
-		let downloadedBytes = 0;
-		let totalBytes: number | undefined;
-		if (update !== cached) {
-			emit({
-				phase: "downloading",
-				currentVersion: update.currentVersion,
-				availableVersion: update.version,
-				notes: update.body,
-				downloadedBytes,
-			});
-		}
-		let downloading = true;
-		try {
-			await update.download((event) => {
-				if (event.event === "Started") {
-					totalBytes = event.data.contentLength;
-				} else if (event.event === "Progress") {
-					downloadedBytes += event.data.chunkLength;
-				}
-				emit({
-					phase: "downloading",
-					currentVersion: update.currentVersion,
-					availableVersion: update.version,
-					notes: update.body,
-					downloadedBytes,
-					totalBytes,
-				});
-			});
-			downloading = false;
-			emit({
-				phase: "installing",
-				currentVersion: update.currentVersion,
-				availableVersion: update.version,
-				notes: update.body,
-			});
-			await update.install();
-			logger.info("op end updater_install ok=true", {
-				version: update.version,
-			});
-			const { relaunch } = await import("@tauri-apps/plugin-process");
-			await relaunch();
-			return getUpdateSnapshot();
-		} catch (error) {
-			logger.error("op end updater_install ok=false", {
-				version: update.version,
-				error: errorText(error),
-			});
-			const message = i18n.t("settings:about.update.installFailed");
-			if (downloading) {
-				notifyReleaseDownloadError(message, error);
-			} else {
-				notifyError(message);
-			}
-			await closeAvailableUpdate();
-			return emit({ phase: "error", errorOperation: "install" });
-		} finally {
-			installPromise = null;
-		}
-	})();
+	}
+	if (snapshot.phase === "error" && !notifyBackgroundErrors) {
+		notifyError(i18n.t("settings:about.update.errors.install"), {
+			id: "app-update-error",
+		});
+	}
+	return snapshot;
+}
 
-	return installPromise;
+/** Called after the main window boot. The first request waits twenty seconds. */
+export function startAutomaticUpdates() {
+	if (schedulerStarted || !supported()) return;
+	schedulerStarted = true;
+	notifyBackgroundErrors = true;
+	let stopped = false;
+	let timer: ReturnType<typeof setTimeout>;
+	let selected: "stable" | "beta" = "stable";
+	let enabled = true;
+	const firstCheckAt = Date.now() + 20_000;
+	const schedule = (delay: number) => {
+		clearTimeout(timer);
+		timer = setTimeout(
+			() => void run(),
+			Math.max(delay, firstCheckAt - Date.now()),
+		);
+	};
+	const run = async () => {
+		if (stopped) return;
+		const settings = await ensureSettingsLoaded();
+		const requested = settings.updateChannel;
+		selected = settings.updateChannel;
+		enabled = settings.updateAutomatically;
+		if (settings.updateAutomatically) await checkForUpdate({ automatic: true });
+		if (!stopped) {
+			const latest = await ensureSettingsLoaded();
+			schedule(
+				latest.updateAutomatically && latest.updateChannel !== requested
+					? 1000
+					: 24 * 60 * 60 * 1000,
+			);
+		}
+	};
+	const stopSettings = subscribeSettings((settings) => {
+		if (
+			selected !== settings.updateChannel ||
+			enabled !== settings.updateAutomatically
+		) {
+			selected = settings.updateChannel;
+			enabled = settings.updateAutomatically;
+			if (settings.updateAutomatically) schedule(1000);
+		}
+	});
+	const stopStatus = subscribeUpdate((status) => {
+		if (
+			enabled &&
+			status.revision > 0 &&
+			status.phase === "idle" &&
+			status.channel === selected
+		) {
+			schedule(1000);
+		}
+	});
+	schedule(20_000);
+	window.addEventListener(
+		"pagehide",
+		() => {
+			stopped = true;
+			clearTimeout(timer);
+			stopSettings();
+			stopStatus();
+		},
+		{ once: true },
+	);
 }

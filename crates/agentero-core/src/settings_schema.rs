@@ -60,9 +60,30 @@ fn find_unknown_field(
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Beta,
+}
+
+impl UpdateChannel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Beta => "beta",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
+    #[serde(default)]
+    pub update_channel: UpdateChannel,
+    #[serde(default = "default_true")]
+    pub update_automatically: bool,
     /// Preferences formerly stored only in the desktop WebView. Values are
     /// JSON objects or arrays owned by the corresponding frontend feature.
     #[serde(default)]
@@ -565,6 +586,8 @@ impl Default for AppSettings {
             shortcut_overrides: HashMap::new(),
             easy_scholar_key: String::new(),
             zhihu_access_secret: String::new(),
+            update_channel: UpdateChannel::Stable,
+            update_automatically: true,
             network_proxy_enabled: false,
             network_proxy_url: default_network_proxy_url(),
             institution_proxy_prefix: String::new(),
