@@ -1,5 +1,6 @@
 //! Tauri log plugin configuration and log-folder maintenance.
 
+mod query;
 mod timeline;
 
 use crate::core::blocking::run_blocking;
@@ -73,6 +74,38 @@ pub(super) fn init_error_timeline(app: &AppHandle) {
     if let Ok(dir) = app.path().app_log_dir() {
         timeline::init(dir);
     }
+}
+
+pub(crate) fn diagnostics_log_dir() -> Option<&'static Path> {
+    timeline::directory()
+}
+
+/// Private subprocess entry point used by the managed Pi extension.
+pub(crate) fn try_run_diagnostics_query() -> Option<i32> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() != Some(std::ffi::OsStr::new("--agentero-diagnostics-query")) {
+        return None;
+    }
+    let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+        let payload = args
+            .next()
+            .and_then(|arg| arg.into_string().ok())
+            .filter(|arg| arg.len() <= 4096 && args.next().is_none())
+            .ok_or("invalid diagnostics query")?;
+        let dir = std::env::var_os("AGENTERO_MANAGED_PI_LOG_DIR")
+            .filter(|path| Path::new(path).is_absolute())
+            .ok_or("diagnostics log directory is not configured")?;
+        let result = query::query(Path::new(&dir), &serde_json::from_str(&payload)?)?;
+        serde_json::to_writer(std::io::stdout().lock(), &result)?;
+        Ok(())
+    })();
+    Some(match result {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("Diagnostic query failed: {error}");
+            1
+        }
+    })
 }
 
 pub(crate) fn agent_process_error(

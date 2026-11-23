@@ -21,6 +21,11 @@ pub mod integration;
 #[cfg(feature = "desktop")]
 pub use app::run;
 
+#[cfg(feature = "desktop")]
+pub fn try_run_diagnostics_query() -> Option<i32> {
+    app::logging::try_run_diagnostics_query()
+}
+
 /// Point the unit-test binary's XDG config/data/cache/state homes at a fresh
 /// temporary directory before any test runs, so tests never read or write the
 /// developer's real `agents.json`, `usage.sqlite` or caches.

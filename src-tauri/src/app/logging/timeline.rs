@@ -53,6 +53,10 @@ impl Detail {
     }
 }
 
+pub(super) fn directory() -> Option<&'static Path> {
+    LOG_DIR.get().map(PathBuf::as_path)
+}
+
 pub(super) fn init(dir: PathBuf) {
     if LOG_DIR.set(dir).is_err() {
         return;

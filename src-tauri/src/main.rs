@@ -20,5 +20,8 @@ fn main() {
     if let Some(status) = agentero_lib::integration::team_mcp::try_run_team_mcp() {
         std::process::exit(status);
     }
+    if let Some(status) = agentero_lib::try_run_diagnostics_query() {
+        std::process::exit(status);
+    }
     agentero_lib::run()
 }

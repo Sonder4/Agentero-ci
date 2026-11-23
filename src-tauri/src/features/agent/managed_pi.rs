@@ -450,7 +450,28 @@ pub fn launch(env: &mut HashMap<String, String>) -> Result<(PathBuf, PathBuf), A
     managed_skills::sync_pi_home(&home(), &managed_skills::user_root())?;
     use agentero_core::features::managed_mcp;
     managed_mcp::sync_pi(&home(), managed_mcp::configured_loopback().as_deref())?;
-    write_launch_config(&home(), &value)?;
+    let pi_home = home();
+    write_launch_config(&pi_home, &value)?;
+    if let Some(log_dir) = crate::app::logging::diagnostics_log_dir() {
+        let extensions = pi_home.join("extensions");
+        fs::create_dir_all(&extensions)?;
+        let script = include_bytes!("managed_pi_diagnostics.mjs");
+        let path = extensions.join("agentero-diagnostics.ts");
+        if fs::read(&path).ok().as_deref() != Some(script) {
+            app_fs::atomic_write_with(&path, script, &app_fs::AtomicOpts::OWNER_ONLY)?;
+        }
+        let executable = std::env::current_exe()?;
+        env.insert(
+            "AGENTERO_MANAGED_PI_HOST".into(),
+            crate::core::process::windows_shell_path(&executable)
+                .to_string_lossy()
+                .into_owned(),
+        );
+        env.insert(
+            "AGENTERO_MANAGED_PI_LOG_DIR".into(),
+            log_dir.to_string_lossy().into_owned(),
+        );
+    }
     env.insert(KEY_ENV.into(), value.api_key.unwrap_or_default());
     env.insert(
         "AGENTERO_MANAGED_PI_BINARY".into(),
