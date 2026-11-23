@@ -673,6 +673,9 @@ export const commands = {
 	githubAuthStatus: () => __TAURI_INVOKE<ApiResult<GitHubAuthStatus>>("github_auth_status"),
 	githubAuthTest: () => __TAURI_INVOKE<ApiResult<ForgeAccount>>("github_auth_test"),
 	githubAuthImportGh: () => __TAURI_INVOKE<ApiResult<ForgeAccount>>("github_auth_import_gh"),
+	githubListRepositories: (query: string | null, page: number | null, perPage: number | null) => __TAURI_INVOKE<ApiResult<ForgeRepositoryPage>>("github_list_repositories", { query, page, perPage }),
+	/**  The caller previews and confirms its draft before invoking this write. */
+	githubCreateIssue: (owner: string, repo: string, title: string, body: string, labels: string[]) => __TAURI_INVOKE<ApiResult<ForgeIssue>>("github_create_issue", { owner, repo, title, body, labels }),
 	gdriveAccounts: () => typedError<DriveAccount[], string>(__TAURI_INVOKE("gdrive_accounts")),
 	gdriveConnect: (clientId: string, clientSecret: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_connect", { clientId, clientSecret })),
 	gdriveRename: (accountId: string, nickname: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_rename", { accountId, nickname })),
@@ -3698,6 +3701,28 @@ export type ForgeAccount = {
 	id: string,
 	login: string,
 	name: string | null,
+};
+
+export type ForgeIssue = {
+	number: number,
+	url: string,
+};
+
+export type ForgeRepository = {
+	id: string,
+	path: string,
+	url: string,
+	cloneUrl: string,
+	private: boolean,
+	defaultBranch: string | null,
+	canPush: boolean | null,
+};
+
+export type ForgeRepositoryPage = {
+	items: ForgeRepository[],
+	nextPage: number | null,
+	total: number | null,
+	incomplete: boolean,
 };
 
 /**

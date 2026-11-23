@@ -1,8 +1,10 @@
 //! Git hosting IPC. Raw credentials are resolved and imported only in Host.
 
+pub mod github_commands;
+
 use crate::core::error::{ApiResult, AppError};
 use crate::features::system::settings::AppSettingsStore;
-use agentero_core::features::forge::{github, ForgeAccount};
+use agentero_core::features::forge::{gh, github::GitHub, ForgeAccount, GitHostingProvider};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -53,11 +55,11 @@ pub async fn github_auth_status(app: AppHandle) -> ApiResult<GitHubAuthStatus> {
     let (account, gh_cli_authenticated) = tokio::join!(
         async {
             match token.as_deref() {
-                Some(token) => github::current_user(token).await.map(Some),
+                Some(token) => async { GitHub::new(token)?.current_user().await.map(Some) }.await,
                 None => Ok(None),
             }
         },
-        async { github::read_gh_token().await.is_ok() }
+        async { gh::read_token().await.is_ok() }
     );
     if token != store.github_token() {
         return report(
@@ -91,7 +93,7 @@ pub async fn github_auth_test(app: AppHandle) -> ApiResult<ForgeAccount> {
         "github.auth.test",
         async {
             let token = configured_token(&store)?;
-            let account = github::current_user(&token).await?;
+            let account = GitHub::new(&token)?.current_user().await?;
             ensure_current(&store, &token)?;
             Ok(account)
         }
@@ -107,8 +109,8 @@ pub async fn github_auth_import_gh(app: AppHandle) -> ApiResult<ForgeAccount> {
         "github.auth.import_gh",
         async {
             let expected = store.github_token();
-            let token = github::read_gh_token().await?;
-            let account = github::current_user(&token).await?;
+            let token = gh::read_token().await?;
+            let account = GitHub::new(&token)?.current_user().await?;
             let redacted = store.import_github_token(token, expected.as_deref())?;
             let _ = app.emit("settings:changed", &redacted);
             Ok(account)

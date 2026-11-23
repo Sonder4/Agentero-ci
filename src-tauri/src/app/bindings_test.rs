@@ -198,6 +198,8 @@ pub(crate) fn export_typescript_bindings() {
             crate::integration::forge::github_auth_status,
             crate::integration::forge::github_auth_test,
             crate::integration::forge::github_auth_import_gh,
+            crate::integration::forge::github_commands::github_list_repositories,
+            crate::integration::forge::github_commands::github_create_issue,
             crate::integration::plugins::google_drive::gdrive_accounts,
             crate::integration::plugins::google_drive::gdrive_connect,
             crate::integration::plugins::google_drive::gdrive_rename,
