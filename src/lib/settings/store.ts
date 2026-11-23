@@ -72,6 +72,7 @@ import {
 	type TranslateTargetLang,
 	type TranslationDisplayMode,
 } from "@/lib/translate/types";
+import { isNightModeTime } from "@/lib/ui/night-mode";
 import { isKnownUiTheme } from "@/lib/ui/theme";
 
 /** Legacy browser key — only used once to migrate into Host `settings.json`. */
@@ -521,6 +522,15 @@ function normalizePartial(
 		merged.theme !== "dark"
 	) {
 		merged.theme = DEFAULT_SETTINGS.theme;
+	}
+	if (typeof merged.nightModeEnabled !== "boolean") {
+		merged.nightModeEnabled = DEFAULT_SETTINGS.nightModeEnabled;
+	}
+	if (!isNightModeTime(merged.nightModeStart)) {
+		merged.nightModeStart = DEFAULT_SETTINGS.nightModeStart;
+	}
+	if (!isNightModeTime(merged.nightModeEnd)) {
+		merged.nightModeEnd = DEFAULT_SETTINGS.nightModeEnd;
 	}
 	if (!isKnownUiTheme(merged.uiTheme)) {
 		merged.uiTheme = DEFAULT_SETTINGS.uiTheme;

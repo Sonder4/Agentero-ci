@@ -1,7 +1,7 @@
-import { ThemeProvider } from "next-themes";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
+import { AppThemeProvider } from "@/components/shell/app-theme-provider";
 import { HintModeProvider } from "@/components/shell/hint-mode-provider";
 import { UpdatePrompt } from "@/components/shell/update-prompt";
 import { Toaster } from "@/components/ui/sonner";
@@ -23,7 +23,6 @@ import {
 import { initFrontendPreferences } from "@/lib/settings/frontend-preferences";
 import { initSettingsStore } from "@/lib/settings/react-store";
 import { DesktopUiActionListener } from "@/lib/shell/commands/desktop-ui-actions";
-import { applyNativeWindowTheme } from "@/lib/shell/native-window-theme";
 import { initShellLayoutFromPrefs } from "@/lib/shell/ui-store";
 import { initDesignVariant } from "@/lib/ui/design";
 import { applyUiTheme } from "@/lib/ui/theme";
@@ -85,9 +84,6 @@ async function boot() {
 	bootStage("settings");
 	initSettingsSync();
 	const initialSettings = loadSettings();
-	// Native caption (Windows / Linux) follows the stored preference from the
-	// first frame; the subscription below keeps later changes in sync.
-	applyNativeWindowTheme(initialSettings.theme);
 	// Apply scale + interface/mono fonts before first paint so settings/main
 	// windows do not flash the stylesheet default then switch.
 	applyDocumentChrome({
@@ -102,7 +98,6 @@ async function boot() {
 	bootStage("theme");
 	subscribeSettings((s) => {
 		void applyUiTheme(s.uiTheme);
-		applyNativeWindowTheme(s.theme);
 		applyDocumentChrome({
 			uiScale: s.uiScale,
 			interfaceFontFamily: s.interfaceFontFamily,
@@ -138,7 +133,7 @@ async function boot() {
 		ReactDOM.createRoot(root).render(
 			<React.StrictMode>
 				<I18nextProvider i18n={i18n}>
-					<ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+					<AppThemeProvider>
 						<TooltipProvider delayDuration={300}>
 							<HintModeProvider>
 								<SettingsNativeRoot />
@@ -147,7 +142,7 @@ async function boot() {
 							{/* Global error / notice stack (top-right); use notifyError from @/lib/notify */}
 							<Toaster />
 						</TooltipProvider>
-					</ThemeProvider>
+					</AppThemeProvider>
 				</I18nextProvider>
 			</React.StrictMode>,
 		);
@@ -172,7 +167,7 @@ async function boot() {
 		ReactDOM.createRoot(root).render(
 			<React.StrictMode>
 				<I18nextProvider i18n={i18n}>
-					<ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+					<AppThemeProvider>
 						<TooltipProvider delayDuration={300}>
 							<HintModeProvider>
 								<FeatureWindowRoot />
@@ -181,7 +176,7 @@ async function boot() {
 							<SelectionChatPopover />
 							<Toaster />
 						</TooltipProvider>
-					</ThemeProvider>
+					</AppThemeProvider>
 				</I18nextProvider>
 			</React.StrictMode>,
 		);
@@ -209,11 +204,7 @@ async function boot() {
 				<EditorDndProvider>
 					<React.StrictMode>
 						<I18nextProvider i18n={i18n}>
-							<ThemeProvider
-								attribute="class"
-								defaultTheme="system"
-								enableSystem
-							>
+							<AppThemeProvider>
 								<TooltipProvider delayDuration={300}>
 									<HintModeProvider>
 										<DocWindowRoot />
@@ -222,7 +213,7 @@ async function boot() {
 									<SelectionChatPopover />
 									<Toaster />
 								</TooltipProvider>
-							</ThemeProvider>
+							</AppThemeProvider>
 						</I18nextProvider>
 					</React.StrictMode>
 				</EditorDndProvider>
@@ -257,7 +248,7 @@ async function boot() {
 			<EditorDndProvider>
 				<React.StrictMode>
 					<I18nextProvider i18n={i18n}>
-						<ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+						<AppThemeProvider>
 							<TooltipProvider delayDuration={300}>
 								<App />
 								<DesktopUiActionListener />
@@ -266,7 +257,7 @@ async function boot() {
 								<Toaster />
 								<UpdatePrompt />
 							</TooltipProvider>
-						</ThemeProvider>
+						</AppThemeProvider>
 					</I18nextProvider>
 				</React.StrictMode>
 			</EditorDndProvider>

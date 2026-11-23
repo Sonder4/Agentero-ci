@@ -386,6 +386,11 @@
 	"appearance": {
 		"title": "Appearance",
 		"themeLabel": "Appearance",
+		"nightMode": {
+			"label": "Schedule dark mode",
+			"start": "Start time",
+			"end": "End time"
+		},
 		"theme": {
 			"system": "System",
 			"light": "Light",

@@ -386,6 +386,11 @@
 	"appearance": {
 		"title": "外观",
 		"themeLabel": "外观",
+		"nightMode": {
+			"label": "按时间自动夜晚模式",
+			"start": "开始时间",
+			"end": "结束时间"
+		},
 		"theme": {
 			"system": "跟随系统",
 			"light": "浅色",

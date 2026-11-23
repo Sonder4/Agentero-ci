@@ -58,7 +58,7 @@ export function registerDesktopShortcuts(actions: ShortcutActions): () => void {
 }
 
 const TEXT_INPUT_SELECTOR =
-	"input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email], input[type=number], input[type=tel], input[type=password]";
+	"input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email], input[type=number], input[type=tel], input[type=password], input[type=time]";
 
 const CONTROL_SELECTOR = [
 	"[data-ui-action]",

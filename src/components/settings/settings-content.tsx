@@ -553,6 +553,9 @@ export function SettingsContent({
 							<Suspense fallback={<PaneFallback />}>
 								<AppearancePane
 									theme={settings.theme}
+									nightModeEnabled={settings.nightModeEnabled}
+									nightModeStart={settings.nightModeStart}
+									nightModeEnd={settings.nightModeEnd}
 									uiTheme={settings.uiTheme}
 									locale={settings.locale}
 									uiScale={settings.uiScale}

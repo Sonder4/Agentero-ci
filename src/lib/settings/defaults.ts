@@ -9,6 +9,10 @@ import type {
 } from "@/lib/settings/types";
 import { DEFAULT_LIBRARY_COLUMNS } from "@/lib/settings/types";
 import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/translate/defaults";
+import {
+	DEFAULT_NIGHT_MODE_END,
+	DEFAULT_NIGHT_MODE_START,
+} from "@/lib/ui/night-mode";
 import { DEFAULT_UI_THEME } from "@/lib/ui/theme";
 
 export const DEFAULT_PDF_ASK_SETTINGS: PdfAskSettings = {
@@ -188,6 +192,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	onboardingDone: false,
 	featureTourDone: false,
 	theme: "system",
+	nightModeEnabled: true,
+	nightModeStart: DEFAULT_NIGHT_MODE_START,
+	nightModeEnd: DEFAULT_NIGHT_MODE_END,
 	uiTheme: DEFAULT_UI_THEME,
 	locale: "system",
 	editorFontSize: 14,

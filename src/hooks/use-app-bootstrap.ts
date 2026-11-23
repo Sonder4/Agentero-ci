@@ -6,7 +6,6 @@ import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
  * executor subscriptions. Store seeding happens in `boot()` before first paint.
  */
 
-import { useTheme } from "next-themes";
 import { useEffect } from "react";
 import { useSettings, useVaultStore } from "@/hooks/use-app-stores";
 import { useInstitutionProxyHealth } from "@/hooks/use-institution-proxy-health";
@@ -43,13 +42,11 @@ import { getVaultPath, setTree, setTreeLoading } from "@/lib/vault/store";
 
 export function useAppBootstrap(): void {
 	useInstitutionProxyHealth();
-	const { setTheme } = useTheme();
 	// CLI / deep-link: agentero open <path> → vault:open-request
 	useVaultOpenRequest();
 	// CLI / deep-link: agentero paper open / agentero ui … → ui:request
 	useUiRequest();
 
-	const theme = useSettings((s) => s.theme);
 	const locale = useSettings((s) => s.locale);
 	const uiScale = useSettings((s) => s.uiScale);
 	const interfaceFontFamily = useSettings((s) => s.interfaceFontFamily);
@@ -69,10 +66,6 @@ export function useAppBootstrap(): void {
 		});
 		return () => window.cancelAnimationFrame(frame);
 	}, []);
-
-	useEffect(() => {
-		setTheme(theme);
-	}, [theme, setTheme]);
 
 	useEffect(() => {
 		const resolved = applyLocale(locale);

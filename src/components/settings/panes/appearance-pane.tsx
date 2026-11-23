@@ -10,6 +10,7 @@ import {
 	SettingsSectionLabel,
 } from "@/components/settings/settings-layout";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
 	Select,
 	SelectContent,
@@ -34,10 +35,11 @@ import {
 	WIKI_EMBED_FONT_SIZE_MIN,
 } from "@/lib/settings";
 import { setDesignVariant, useDesignVariant } from "@/lib/ui/design";
+import { isNightModeTime, type NightModeSchedule } from "@/lib/ui/night-mode";
 import { playCue } from "@/lib/ui/sound";
 import { applyUiTheme } from "@/lib/ui/theme";
 
-export type AppearancePaneProps = {
+export type AppearancePaneProps = NightModeSchedule & {
 	theme: ThemePreference;
 	uiTheme: string;
 	locale: LocalePreference;
@@ -56,6 +58,9 @@ export type AppearancePaneProps = {
 
 function AppearancePaneInner({
 	theme,
+	nightModeEnabled,
+	nightModeStart,
+	nightModeEnd,
 	uiTheme,
 	locale,
 	uiScale,
@@ -71,7 +76,10 @@ function AppearancePaneInner({
 	patch,
 }: AppearancePaneProps) {
 	const { t } = useTranslation("settings");
-	const { resolvedTheme, setTheme } = useTheme();
+	const scheduleLabel = t("appearance.nightMode.label");
+	const scheduleStartLabel = t("appearance.nightMode.start");
+	const scheduleEndLabel = t("appearance.nightMode.end");
+	const { resolvedTheme } = useTheme();
 	const fontId = useId();
 	const interfaceFontId = useId();
 	const textFontId = useId();
@@ -135,11 +143,6 @@ function AppearancePaneInner({
 		return () => clearTimeout(id);
 	}, [scale, uiScale, patch]);
 
-	const setThemePref = (next: ThemePreference) => {
-		patch({ theme: next });
-		setTheme(next);
-	};
-
 	const isDark = resolvedTheme === "dark";
 	const { previewThemes, hasPreviewData } = useThemePreviews(
 		isDark,
@@ -153,7 +156,7 @@ function AppearancePaneInner({
 				<SettingsRow label={t("appearance.themeLabel")}>
 					<Select
 						value={theme}
-						onValueChange={(v) => setThemePref(v as ThemePreference)}
+						onValueChange={(v) => patch({ theme: v as ThemePreference })}
 					>
 						<SelectTrigger
 							aria-label={t("appearance.themeLabel")}
@@ -172,6 +175,42 @@ function AppearancePaneInner({
 							<SelectItem value="dark">{t("appearance.theme.dark")}</SelectItem>
 						</SelectContent>
 					</Select>
+				</SettingsRow>
+				<SettingsRow label={scheduleLabel}>
+					<Switch
+						aria-label={scheduleLabel}
+						data-ui-action="settings.appearance.nightMode.toggle"
+						checked={nightModeEnabled}
+						onCheckedChange={(enabled) => patch({ nightModeEnabled: enabled })}
+					/>
+				</SettingsRow>
+				<SettingsRow label={scheduleStartLabel}>
+					<Input
+						type="time"
+						className="w-auto"
+						aria-label={scheduleStartLabel}
+						data-ui-action="settings.appearance.nightMode.start"
+						value={nightModeStart}
+						disabled={!nightModeEnabled}
+						onChange={(e) => {
+							const value = e.target.value;
+							if (isNightModeTime(value)) patch({ nightModeStart: value });
+						}}
+					/>
+				</SettingsRow>
+				<SettingsRow label={scheduleEndLabel}>
+					<Input
+						type="time"
+						className="w-auto"
+						aria-label={scheduleEndLabel}
+						data-ui-action="settings.appearance.nightMode.end"
+						value={nightModeEnd}
+						disabled={!nightModeEnabled}
+						onChange={(e) => {
+							const value = e.target.value;
+							if (isNightModeTime(value)) patch({ nightModeEnd: value });
+						}}
+					/>
 				</SettingsRow>
 				<div className="border-b border-border/50 px-3.5 py-3.5">
 					<div className="mb-2.5 flex items-center justify-between gap-3">

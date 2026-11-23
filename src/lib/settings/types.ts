@@ -325,6 +325,9 @@ export type AppSettings = {
 	featureTourDone: boolean;
 	// Appearance
 	theme: ThemePreference;
+	nightModeEnabled: boolean;
+	nightModeStart: string;
+	nightModeEnd: string;
 	/**
 	 * Bundled tweakcn color theme name; `"default"` keeps the built-in look.
 	 * See src/lib/ui/theme.ts.

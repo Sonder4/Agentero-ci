@@ -1147,6 +1147,21 @@ fn normalize(s: &mut AppSettings) {
     if !THEMES.contains(&s.theme.as_str()) {
         s.theme = default_theme();
     }
+    for (time, default) in [
+        (
+            &mut s.night_mode_start,
+            default_night_mode_start as fn() -> String,
+        ),
+        (&mut s.night_mode_end, default_night_mode_end),
+    ] {
+        let valid = matches!(time.as_bytes(),
+            [hour_tens @ b'0'..=b'2', hour_units @ b'0'..=b'9', b':', b'0'..=b'5', b'0'..=b'9']
+                if *hour_tens != b'2' || *hour_units <= b'3'
+        );
+        if !valid {
+            *time = default();
+        }
+    }
     s.ui_theme = s.ui_theme.trim().to_string();
     if s.ui_theme.is_empty() {
         s.ui_theme = default_ui_theme();

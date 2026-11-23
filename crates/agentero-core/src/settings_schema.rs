@@ -194,6 +194,12 @@ pub struct AppSettings {
     pub batch_import_concurrency: u32,
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default = "default_true")]
+    pub night_mode_enabled: bool,
+    #[serde(default = "default_night_mode_start")]
+    pub night_mode_start: String,
+    #[serde(default = "default_night_mode_end")]
+    pub night_mode_end: String,
     #[serde(default = "default_ui_theme")]
     pub ui_theme: String,
     #[serde(default = "default_locale")]
@@ -622,6 +628,9 @@ impl Default for AppSettings {
             mcp_tunnel_api_key: String::new(),
             batch_import_concurrency: default_batch_import_concurrency(),
             theme: default_theme(),
+            night_mode_enabled: true,
+            night_mode_start: default_night_mode_start(),
+            night_mode_end: default_night_mode_end(),
             ui_theme: default_ui_theme(),
             locale: default_locale(),
             editor_font_size: default_editor_font_size(),
@@ -729,6 +738,14 @@ pub fn default_theme() -> String {
     "system".into()
 }
 /// tweakcn preset name; the theme list lives in the frontend bundle, so the
+pub fn default_night_mode_start() -> String {
+    "00:00".into()
+}
+
+pub fn default_night_mode_end() -> String {
+    "06:00".into()
+}
+
 /// Host only guarantees a non-empty value.
 #[doc(hidden)]
 pub fn default_ui_theme() -> String {

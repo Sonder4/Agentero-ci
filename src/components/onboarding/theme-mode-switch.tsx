@@ -1,6 +1,5 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { motion } from "motion/react";
-import { useTheme } from "next-themes";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/core/utils";
 import type { ThemePreference } from "@/lib/settings";
@@ -26,7 +25,6 @@ export function ThemeModeSwitch({
 	onChange: (next: ThemePreference) => void;
 }) {
 	const { t } = useTranslation("onboarding");
-	const { setTheme } = useTheme();
 
 	return (
 		<div className="relative flex items-center rounded-lg border bg-muted p-0.5">
@@ -39,10 +37,7 @@ export function ThemeModeSwitch({
 						aria-pressed={selected}
 						aria-label={t(labelKey)}
 						title={t(labelKey)}
-						onClick={() => {
-							onChange(mode);
-							setTheme(mode);
-						}}
+						onClick={() => onChange(mode)}
 						className={cn(
 							"relative z-10 flex size-7 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
 							selected
