@@ -499,30 +499,31 @@ fn decode_connector_title(raw: &str) -> String {
     }
 }
 
-/// Browser-uploaded **standalone** PDF (no parent bibliographic item).
-/// Used when the user saves an open PDF tab via the Connector icon.
-///
-/// Creates a session + paper shell, writes `{id}.pdf`, and returns metadata for
-/// the HTTP 201 body. Parsing is triggered only after `connector:item-saved`.
-/// Official Zotero returns `{ canRecognize }`; we return `canRecognize: false`
-/// because `/connector/getRecognizedItem` is not implemented yet.
+// Filename-derived titles and ids can arrive with repeated or mixed-case suffixes.
+fn strip_standalone_pdf_ext(value: &str) -> &str {
+    let mut value = value.trim();
+    while let Some((stem, ext)) = value.rsplit_once('.') {
+        if !ext.eq_ignore_ascii_case("pdf") {
+            break;
+        }
+        value = stem.trim_end();
+    }
+    value
+}
+
 /// Fallback metadata for a standalone PDF when online resolution is unavailable.
 fn fallback_standalone_meta(title: Option<&str>, clean_url: Option<&str>) -> papers::PaperRecord {
-    let title_raw = title.map(str::trim).filter(|s| !s.is_empty());
-    let title = title_raw
+    let title = title
         .map(decode_connector_title)
         .as_deref()
-        .map(crate::features::paper::import::strip_pdf_ext)
-        .filter(|s| !s.is_empty())
+        .map(strip_standalone_pdf_ext)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("pdf"))
         .map(str::to_string)
         .or_else(|| {
-            clean_url.and_then(|u| {
-                Path::new(u).file_stem().and_then(|s| s.to_str()).map(|s| {
-                    urlencoding::decode(s)
-                        .map(|cow| cow.into_owned())
-                        .unwrap_or_else(|_| s.replace('%', " "))
-                })
-            })
+            let url = url::Url::parse(clean_url?).ok()?;
+            let segment = url.path_segments()?.next_back()?;
+            let decoded = urlencoding::decode(segment).ok()?;
+            Some(strip_standalone_pdf_ext(&decoded).to_string())
         })
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "PDF".into());
@@ -533,6 +534,39 @@ fn fallback_standalone_meta(title: Option<&str>, clean_url: Option<&str>) -> pap
         fallback_meta.pdf_url = Some(u.to_string());
     }
     fallback_meta
+}
+
+fn standalone_resolved_meta(
+    resolved: crate::features::paper::import::ResolvedMetadata,
+    title: Option<&str>,
+    url: &str,
+) -> papers::PaperRecord {
+    // The general lookup reports a URL-only webpage shell as a success. For a
+    // PDF upload the browser title and URL path give better fallback metadata.
+    if resolved.notices.iter().any(|notice| {
+        notice.starts_with("translator_degraded|") && notice.split('|').nth(3) == Some("url_only")
+    }) {
+        return fallback_standalone_meta(title, Some(url));
+    }
+
+    let mut meta = resolved.record;
+    let resolved_title = meta.title.trim();
+    if resolved_title.is_empty()
+        || resolved_title.eq_ignore_ascii_case("pdf")
+        || strip_standalone_pdf_ext(resolved_title) != resolved_title
+    {
+        meta.title = fallback_standalone_meta(title, Some(url)).title;
+    }
+    let id = strip_standalone_pdf_ext(&meta.id);
+    if id.is_empty() {
+        meta.id = crate::features::paper::import::slug_from_stem(&meta.title);
+    } else if id != meta.id.as_str() {
+        meta.id = id.to_string();
+    }
+    meta.meta_source = Some("zotero-connector".into());
+    meta.source_url = Some(url.to_string());
+    meta.pdf_url = Some(url.to_string());
+    meta
 }
 
 /// Resolve metadata for a standalone PDF upload: first try online resolution via
@@ -548,11 +582,7 @@ async fn resolve_standalone_meta(title: Option<&str>, url: Option<&str>) -> pape
         let base = crate::features::paper::import::DEFAULT_TRANSLATOR_BASE_URL;
         let lookup = crate::features::paper::import::resolve_metadata(u, base, None);
         if let Ok(Ok(resolved)) = tokio::time::timeout(RESOLVE_BUDGET, lookup).await {
-            let mut resolved_meta = resolved.record;
-            resolved_meta.meta_source = Some("zotero-connector".into());
-            resolved_meta.source_url = Some(u.to_string());
-            resolved_meta.pdf_url = Some(u.to_string());
-            return resolved_meta;
+            return standalone_resolved_meta(resolved, title, u);
         }
     }
     fallback_standalone_meta(title, clean_url)
