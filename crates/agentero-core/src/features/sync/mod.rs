@@ -15,6 +15,7 @@ mod agentero;
 pub mod config;
 pub mod engine;
 pub mod git;
+pub mod google_drive;
 pub mod local;
 pub mod lock;
 mod s3;

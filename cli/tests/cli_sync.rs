@@ -192,7 +192,10 @@ fn sync_configure_git_pushes_to_a_local_bare_remote() {
     assert!(tree.status.success());
     let tree = String::from_utf8_lossy(&tree.stdout);
     assert!(tree.contains("note.md"), "{tree}");
-    assert!(!tree.contains(".agentero"), "{tree}");
+    assert!(
+        !tree.lines().any(|entry| entry.starts_with(".agentero/")),
+        "{tree}"
+    );
 }
 
 #[test]

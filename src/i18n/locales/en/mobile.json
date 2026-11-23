@@ -30,6 +30,21 @@
 		"loading": "Loading papers…",
 		"empty": "No papers"
 	},
+	"drive": {
+		"title": "Google Drive",
+		"description": "Import PDFs into the library on your paired desktop.",
+		"close": "Close",
+		"loading": "Working…",
+		"noAccounts": "Enable access for paired devices in your desktop Google Drive settings.",
+		"account": "Google Drive account",
+		"search": "Search",
+		"back": "Parent folder",
+		"empty": "No files found",
+		"openFolder": "Open {{name}}",
+		"import": "Import {{name}}",
+		"more": "Load more",
+		"failed": "Google Drive request failed. Check the connection on your paired desktop."
+	},
 	"reader": {
 		"title": "Notes",
 		"back": "Back to library",

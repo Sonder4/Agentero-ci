@@ -21,6 +21,8 @@ pub enum SyncBackendKind {
     S3,
     Webdav,
     Git,
+    #[serde(rename = "googleDrive")]
+    GoogleDrive,
     /// Official Agentero cloud. The login token is attached at sync time and
     /// is never written to `sync.json`.
     Agentero,
@@ -58,6 +60,10 @@ pub struct SyncBackendConfig {
     /// Masked (`*`) on the way to the WebView, like the S3 secret key.
     #[serde(default)]
     pub webdav_password: String,
+    #[serde(default)]
+    pub google_drive_account_id: String,
+    #[serde(default)]
+    pub google_drive_folder_id: String,
     /// Git remote URL or local path. Credentials are never stored here; the
     /// system credential helper / SSH agent is used. Non-loopback `http://`
     /// requires [`Self::git_allow_insecure_http`].
@@ -194,6 +200,16 @@ impl SyncBackendConfig {
                 }
                 require_https("server url", &self.webdav_url)
             }
+            SyncBackendKind::GoogleDrive => {
+                if self.google_drive_account_id.trim().is_empty()
+                    || !super::google_drive::valid_id(self.google_drive_folder_id.trim())
+                {
+                    return Err(AppError::message(
+                        "a Google Drive account and a provisioned sync folder ID are required",
+                    ));
+                }
+                Ok(())
+            }
             SyncBackendKind::Git => {
                 validate_git_remote(&self.git_remote, self.git_allow_insecure_http)?;
                 validate_branch(&self.git_branch)?;
@@ -230,6 +246,8 @@ impl SyncBackendConfig {
         self.webdav_url = normalize_webdav_url(&self.webdav_url);
         self.webdav_username = self.webdav_username.trim().to_string();
         self.webdav_password = self.webdav_password.trim().to_string();
+        self.google_drive_account_id = self.google_drive_account_id.trim().to_string();
+        self.google_drive_folder_id = self.google_drive_folder_id.trim().to_string();
         self.git_remote = self.git_remote.trim().to_string();
         self.git_branch = self.git_branch.trim().to_string();
         if self.git_branch.is_empty() {
@@ -284,6 +302,10 @@ impl SyncBackendConfig {
                 normalize_webdav_url(&self.webdav_url),
                 self.webdav_username
             ),
+            // Drive IDs are global. Different authorized accounts can join the same folder.
+            SyncBackendKind::GoogleDrive => {
+                format!("googleDrive|{}", self.google_drive_folder_id.trim())
+            }
             SyncBackendKind::Git => {
                 format!("git|{}|{}", self.git_remote.trim(), self.git_branch.trim())
             }

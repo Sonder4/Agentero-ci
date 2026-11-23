@@ -30,6 +30,21 @@
 		"loading": "正在加载论文…",
 		"empty": "暂无论文"
 	},
+	"drive": {
+		"title": "Google Drive",
+		"description": "将 PDF 导入已配对电脑的论文库。",
+		"close": "关闭",
+		"loading": "正在处理…",
+		"noAccounts": "请在电脑的 Google Drive 设置中允许已配对设备访问。",
+		"account": "Google Drive 账号",
+		"search": "搜索",
+		"back": "上级文件夹",
+		"empty": "未找到文件",
+		"openFolder": "打开 {{name}}",
+		"import": "导入 {{name}}",
+		"more": "加载更多",
+		"failed": "Google Drive 请求失败，请检查配对电脑上的连接。"
+	},
 	"reader": {
 		"title": "笔记",
 		"back": "返回论文库",

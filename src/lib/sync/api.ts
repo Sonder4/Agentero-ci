@@ -23,7 +23,12 @@ export type SyncScope = {
 };
 
 /** Storage backend discriminator; legacy configs without one are S3. */
-export type SyncBackendKind = "s3" | "webdav" | "git" | "agentero";
+export type SyncBackendKind =
+	| "s3"
+	| "webdav"
+	| "git"
+	| "agentero"
+	| "googleDrive";
 
 export type SyncBackendConfig = {
 	backend: SyncBackendKind;
@@ -57,6 +62,8 @@ export type SyncBackendConfig = {
 	/** Background sync: on open, after 30s quiet, and every intervalMinutes. */
 	autoSync: boolean;
 	intervalMinutes: number;
+	googleDriveAccountId: string;
+	googleDriveFolderId: string;
 	/** Detected on connect: false when the backend rejects conditional PUTs. */
 	conditionalWrites: boolean;
 	/** Sync scope for bulky paper assets (default: everything). */
@@ -128,6 +135,8 @@ export const emptySyncConfig = (
 	agenteroApi: "",
 	autoSync: true,
 	intervalMinutes: 30,
+	googleDriveAccountId: "",
+	googleDriveFolderId: "",
 	conditionalWrites: true,
 	scope: { pdf: true, source: true, attachments: true },
 });
@@ -177,6 +186,8 @@ function configFromWire(config: SyncBackendConfigWire): SyncBackendConfig {
 		agenteroApi: config.agenteroApi ?? "",
 		autoSync: config.autoSync ?? true,
 		intervalMinutes: config.intervalMinutes ?? 30,
+		googleDriveAccountId: config.googleDriveAccountId ?? "",
+		googleDriveFolderId: config.googleDriveFolderId ?? "",
 		conditionalWrites: config.conditionalWrites ?? true,
 		scope: {
 			pdf: config.scope?.pdf ?? true,

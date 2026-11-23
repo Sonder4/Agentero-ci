@@ -11,6 +11,7 @@
 use crate::error::AppError;
 use crate::features::sync::agentero::AgenteroClient;
 use crate::features::sync::config::{SyncBackendConfig, SyncBackendKind};
+use crate::features::sync::google_drive::GoogleDriveStore;
 use crate::features::sync::s3::S3Client;
 use crate::features::sync::webdav::WebdavClient;
 use std::future::Future;
@@ -97,17 +98,23 @@ pub trait RemoteStore: Send + Sync {
 }
 
 /// Runtime selection between the compiled-in backends.
-pub enum SyncStore {
+pub(super) enum SyncStore {
     S3(S3Client),
     Webdav(WebdavClient),
+    /// Boxed: the Drive client carries token state and is several times the
+    /// size of the other backends (clippy::large_enum_variant).
+    GoogleDrive(Box<GoogleDriveStore>),
     Agentero(AgenteroClient),
 }
 
 impl SyncStore {
-    pub fn new(cfg: &SyncBackendConfig, vault: &Path) -> Result<Self, AppError> {
+    pub(super) fn new(cfg: &SyncBackendConfig, vault: &Path) -> Result<Self, AppError> {
         match cfg.backend {
             SyncBackendKind::S3 => Ok(Self::S3(S3Client::new(cfg)?)),
             SyncBackendKind::Webdav => Ok(Self::Webdav(WebdavClient::new(cfg)?)),
+            SyncBackendKind::GoogleDrive => {
+                Ok(Self::GoogleDrive(Box::new(GoogleDriveStore::new(cfg)?)))
+            }
             SyncBackendKind::Agentero => Ok(Self::Agentero(AgenteroClient::new(cfg, vault)?)),
             SyncBackendKind::Git => Err(AppError::message(
                 "git sync does not use the blob/manifest store",
@@ -121,6 +128,7 @@ impl RemoteStore for SyncStore {
         match self {
             Self::S3(c) => c.ensure_root().await,
             Self::Webdav(c) => c.ensure_root().await,
+            Self::GoogleDrive(c) => c.ensure_root().await,
             Self::Agentero(c) => c.ensure_root().await,
         }
     }
@@ -129,6 +137,7 @@ impl RemoteStore for SyncStore {
         match self {
             Self::S3(c) => c.get(key).await,
             Self::Webdav(c) => c.get(key).await,
+            Self::GoogleDrive(c) => c.get(key).await,
             Self::Agentero(c) => c.get(key).await,
         }
     }
@@ -142,6 +151,7 @@ impl RemoteStore for SyncStore {
         match self {
             Self::S3(c) => c.put(key, body, condition).await,
             Self::Webdav(c) => c.put(key, body, condition).await,
+            Self::GoogleDrive(c) => c.put(key, body, condition).await,
             Self::Agentero(c) => c.put(key, body, condition).await,
         }
     }
@@ -150,6 +160,7 @@ impl RemoteStore for SyncStore {
         match self {
             Self::S3(c) => c.probe_conditional_writes().await,
             Self::Webdav(c) => c.probe_conditional_writes().await,
+            Self::GoogleDrive(c) => c.probe_conditional_writes().await,
             Self::Agentero(c) => c.probe_conditional_writes().await,
         }
     }

@@ -1,4 +1,4 @@
-//! `agentero sync *` — vault cloud sync (S3/R2, WebDAV) without the desktop
+//! `agentero sync *` — vault cloud sync without the desktop
 //! app. Shares the desktop engine (`agentero_core::features::sync`), so the
 //! merge, conflict-copy and failure-recovery semantics are identical on both
 //! sides, and the same XDG `sync.json` binding is used.
@@ -31,6 +31,7 @@ pub(crate) enum BackendKind {
     S3,
     Webdav,
     Git,
+    GoogleDrive,
 }
 
 #[derive(Debug, Subcommand)]
@@ -38,7 +39,7 @@ pub(crate) enum BackendKind {
 pub enum SyncCmd {
     /// Show the vault's sync binding and last-pass info.
     Status,
-    /// Bind the vault to an S3/WebDAV store (validate + connection test first).
+    /// Bind the vault to a remote store (validate + connection test first).
     Configure(ConfigureArgs),
     /// Re-test the stored binding (credentials, bucket, conditional writes).
     Test,
@@ -55,7 +56,7 @@ pub enum SyncCmd {
 
 #[derive(Debug, Args)]
 pub struct ConfigureArgs {
-    /// Backend store: `s3` (default), `webdav`, or `git`.
+    /// Backend store: `s3` (default), `webdav`, `git`, or `google-drive`.
     #[arg(long = "backend", value_enum, default_value = "s3")]
     pub backend: BackendKind,
     /// S3-compatible endpoint, e.g. https://<account>.r2.cloudflarestorage.com
@@ -76,6 +77,12 @@ pub struct ConfigureArgs {
     /// WebDAV username.
     #[arg(long = "webdav-username", value_name = "NAME")]
     pub webdav_username: Option<String>,
+    /// ID of an already authorized Google Drive account.
+    #[arg(long = "google-drive-account-id", value_name = "ID")]
+    pub google_drive_account_id: Option<String>,
+    /// Explicit ID of a provisioned Google Drive sync folder.
+    #[arg(long = "google-drive-folder-id", value_name = "ID")]
+    pub google_drive_folder_id: Option<String>,
     /// Git remote URL or local path (uses the system credential helper / SSH).
     #[arg(long = "git-remote", value_name = "URL")]
     pub git_remote: Option<String>,
@@ -155,6 +162,9 @@ fn status(vault: &Path, globals: &GlobalOpts) -> Result<Value, CliError> {
             let target = match cfg.backend {
                 SyncBackendKind::S3 => format!("s3 {} / {}", cfg.endpoint, cfg.bucket),
                 SyncBackendKind::Webdav => format!("webdav {}", cfg.webdav_url),
+                SyncBackendKind::GoogleDrive => {
+                    format!("google-drive {}", cfg.google_drive_folder_id)
+                }
                 SyncBackendKind::Git => {
                     format!("git {} ({})", cfg.git_remote, cfg.git_branch)
                 }
@@ -238,6 +248,7 @@ async fn configure(
         let target = match cfg.backend {
             SyncBackendKind::S3 => format!("{}/{}", cfg.endpoint, cfg.bucket),
             SyncBackendKind::Webdav => cfg.webdav_url.clone(),
+            SyncBackendKind::GoogleDrive => cfg.google_drive_folder_id.clone(),
             SyncBackendKind::Git => {
                 format!("{} ({})", cfg.git_remote, cfg.git_branch)
             }
@@ -270,6 +281,7 @@ fn assemble_config(
         BackendKind::S3 => SyncBackendKind::S3,
         BackendKind::Webdav => SyncBackendKind::Webdav,
         BackendKind::Git => SyncBackendKind::Git,
+        BackendKind::GoogleDrive => SyncBackendKind::GoogleDrive,
     };
     if let Some(v) = &args.endpoint {
         cfg.endpoint = v.clone();
@@ -288,6 +300,12 @@ fn assemble_config(
     }
     if let Some(v) = &args.webdav_username {
         cfg.webdav_username = v.clone();
+    }
+    if let Some(v) = &args.google_drive_account_id {
+        cfg.google_drive_account_id = v.clone();
+    }
+    if let Some(v) = &args.google_drive_folder_id {
+        cfg.google_drive_folder_id = v.clone();
     }
     if let Some(v) = &args.git_remote {
         cfg.git_remote = v.clone();
@@ -343,6 +361,8 @@ fn assemble_config(
             // System credential helper / SSH agent only; the app never asks
             // for or stores a Git secret.
             SyncBackendKind::Git => {}
+            // Drive uses the account's stored authorization.
+            SyncBackendKind::GoogleDrive => {}
             // Official cloud uses AGENTERO_SYNC_TOKEN, never a prompt.
             SyncBackendKind::Agentero => {}
         }

@@ -50,6 +50,7 @@ import { displayPath } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import { toSafeDisposer } from "@/lib/core/tauri-events";
 import { cn } from "@/lib/core/utils";
+import { gdriveCreateSyncFolder } from "@/lib/google-drive/api";
 import {
 	emptySyncConfig,
 	isSyncProgressPhase,
@@ -68,6 +69,7 @@ import {
 import { vaultDisplayName } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getRecentVaults } from "@/lib/vault/session";
+import { DriveAccountSelect, useDriveAccounts } from "./general/drive-accounts";
 
 type SyncProviderLink = {
 	id: string;
@@ -158,6 +160,7 @@ const BACKEND_OPTIONS = [
 	{ value: "s3", labelKey: "sync.backendS3" },
 	{ value: "webdav", labelKey: "sync.backendWebdav" },
 	{ value: "git", labelKey: "sync.backendGit" },
+	{ value: "googleDrive", labelKey: "sync.backendGoogleDrive" },
 ] as const;
 
 /** Local Vaults this pane can edit: the opener plus the shared MRU list. */
@@ -220,6 +223,7 @@ function VaultSyncForm({
 	setSelectedVault: (vault: string | null) => void;
 }) {
 	const { t } = useTranslation("settings");
+	const { accounts: driveAccounts } = useDriveAccounts();
 	const formVersion = useRef(0);
 	const requestId = useRef(0);
 
@@ -334,6 +338,7 @@ function VaultSyncForm({
 	const isLegacyBackend = form.backend === "agentero";
 	const isWebdav = form.backend === "webdav";
 	const isGit = form.backend === "git";
+	const isGoogleDrive = form.backend === "googleDrive";
 	const backendLocked = status?.configured === true;
 	const providerLinks = isLegacyBackend
 		? []
@@ -562,7 +567,12 @@ function VaultSyncForm({
 							<Select
 								value={isLegacyBackend ? "" : form.backend}
 								onValueChange={(value) => {
-									if (value === "s3" || value === "webdav" || value === "git") {
+									if (
+										value === "s3" ||
+										value === "webdav" ||
+										value === "git" ||
+										value === "googleDrive"
+									) {
 										patch({ backend: value });
 									}
 								}}
@@ -672,6 +682,56 @@ function VaultSyncForm({
 					</SettingsRow>
 					<SettingsRow label={t("sync.password")} htmlFor="sync-webdavPassword">
 						{field("webdavPassword", { type: "password" })}
+					</SettingsRow>
+				</SettingsGroup>
+			) : isGoogleDrive ? (
+				<SettingsGroup>
+					<SettingsRow label={t("sync.driveAccount")}>
+						<DriveAccountSelect
+							accounts={driveAccounts}
+							value={form.googleDriveAccountId}
+							onChange={(googleDriveAccountId) =>
+								patch({ googleDriveAccountId, googleDriveFolderId: "" })
+							}
+							action="settings.sync.googleDrive.account"
+							disabled={backendLocked}
+						/>
+					</SettingsRow>
+					<SettingsRow
+						label={t("sync.driveFolder")}
+						htmlFor="sync-googleDriveFolderId"
+					>
+						<div className="flex flex-wrap gap-2">
+							<Input
+								id="sync-googleDriveFolderId"
+								aria-label={t("sync.driveFolder")}
+								value={form.googleDriveFolderId}
+								onChange={(event) =>
+									patch({ googleDriveFolderId: event.target.value })
+								}
+								disabled={backendLocked}
+								data-ui-action="settings.sync.googleDrive.folder"
+							/>
+							<Button
+								type="button"
+								size="sm"
+								variant="outline"
+								disabled={backendLocked || !form.googleDriveAccountId}
+								data-ui-action="settings.sync.googleDrive.createFolder"
+								onClick={() =>
+									void gdriveCreateSyncFolder(
+										form.googleDriveAccountId,
+										vaultDisplayName(localVault),
+									)
+										.then((googleDriveFolderId) =>
+											patch({ googleDriveFolderId }),
+										)
+										.catch(reportSyncError)
+								}
+							>
+								{t("sync.driveCreateFolder")}
+							</Button>
+						</div>
 					</SettingsRow>
 				</SettingsGroup>
 			) : (

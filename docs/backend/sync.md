@@ -6,7 +6,7 @@
 
 引擎位于 `crates/agentero-core/src/features/sync/`（Tauri 无关），桌面端与 headless CLI 共用同一份实现——冲突处理、失败恢复与请求预算语义完全一致；CLI 侧见 `agentero sync`（[cli.md](cli.md)）。桌面端仅在 `src-tauri/src/integration/sync/` 叠加 IPC 命令与调度。
 
-S3 / WebDAV（以及使用显式凭证的 CLI Agentero Cloud 后端）共用同一套状态化同步协议（内容寻址 blob + 不可变 manifest + CAS `HEAD`），契约收敛在 `store.rs` 的 `RemoteStore` trait，`SyncStore` 枚举按配置选择实现，引擎对具体后端无感知。新增这类后端 = 新客户端模块实现 trait + 枚举一个变体。Git 不走 blob store：远端就是 Git 仓库本身，见「Git 后端」。设置页可切换后端；已配置的 Vault 锁定后端选择，需先解绑再切换（换后端即指向另一个远端 store）。Azure Blob、百度网盘等无 S3 / WebDAV 对应凭据模型的服务仍不能接入。
+S3 / WebDAV / Google Drive（以及使用显式凭证的 CLI Agentero Cloud 后端）共用同一套状态化同步协议（内容寻址 blob + 不可变 manifest + CAS `HEAD`），契约收敛在 `store.rs` 的 `RemoteStore` trait，`SyncStore` 枚举按配置选择实现，引擎对具体后端无感知。新增这类后端 = 新客户端模块实现 trait + 枚举一个变体。Git 不走 blob store：远端就是 Git 仓库本身，见「Git 后端」。设置页可切换后端；已配置的 Vault 锁定后端选择，需先解绑再切换（换后端即指向另一个远端 store）。Azure Blob、百度网盘等无 S3 / WebDAV 对应凭据模型的服务仍不能接入。
 
 ## 模块
 
@@ -77,6 +77,13 @@ S3 / WebDAV（以及使用显式凭证的 CLI Agentero Cloud 后端）共用同�
 - **安全约束同 S3**：`https://` 强制（仅 loopback 放行 http），密码掩码同 `secretKey`。NAS 场景的明文 http 与自签名证书 https 均不可用。
 - **兼容性（实测）**：路径段 percent-encode、请求带尾斜杠集合形式。坚果云特性：MKCOL 对根 `/dav` 返回 403 OperationNotAllowed（按「已存在/受保护」容忍）；根 `/dav` 不允许创建文件（PUT 一律 404 ObjectNotFound，[#681](https://github.com/poco-ai/Agentero/issues/681)），故根地址自动落到 `agentero/` 子文件夹（见「目录模型」）；顶层目录名长度有限制（`sandbox name is too long`）；顶层目录不可经 WebDAV 删除、非空目录删除需先清空子项——`sync_disconnect` 本就不动远端数据，仅测试清理需注意；**请求按账号限频**（免费 600 次/30 分钟、付费 1500 次/30 分钟），空转成本见「空转短路」。这些历史互操作记录不是当前服务对条件写的保证，以实际探测为准。
 - **集成测试**：`engine.rs` `two_device_roundtrip_against_webdav`（`#[ignore]`，env `AGENTERO_SYNC_WEBDAV_TEST_URL` / `_USERNAME` / `_PASSWORD`，连接测试 + 发布/加入/编辑/分歧冲突/收敛全流程，镜像 MinIO 测试）。
+
+## Google Drive 后端
+
+- 通过 `sync::google_drive::create_sync_folder(account_id, name)` 在 My Drive 新建专用同步文件夹。使用已授权的账号 ID 和该文件夹的明确 ID 绑定。CLI 使用 `agentero sync configure --backend google-drive --google-drive-account-id ID --google-drive-folder-id ID`。`--stdin` JSON 对应的字段是 `backend: "googleDrive"`、`googleDriveAccountId` 和 `googleDriveFolderId`。同一文件夹的 ID 在不同设备和已授权账号间标识同一个远端；每台设备须能以自己的授权访问该文件夹及其对象。
+- 文件夹标记保存固定的 genesis 和 `vault.json` ID。每次读取 HEAD 从 genesis 按 ID 顺链验证版本、前序摘要、文件夹归属和所有引用的 ID。每条发布记录保存下一槽位的预分配 ID、Vault 身份摘要、以及清单的 Drive ID 和 SHA-256。竞争写入使用同一槽位 ID；只有 Drive 返回 HTTP 409 才按条件写冲突处理，请求结果不明时由引擎对账。连接探测用独立生成的 ID 创建对象，验证重复创建被拒绝并检查原值，随后清理探测对象。
+- blob 用内容哈希索引。并发上传和搜索索引延迟可能留下同内容的副本或使刚发布的 blob 暂不可见。读取时验证下载体的 Drive SHA-256，解压内容还须通过引擎的大小和哈希检查，缺失或校验失败会中止同步。同步对象须始终留在原文件夹中。Drive 对不可见的对象也可能返回 404，因此已有设备依赖本地检查点识别回退，首次加入时无法辨别不可见的末端与尚未创建的下一槽位。
+- 单次 HEAD 遍历最多验证 4,096 个发布版本并检查链尾，限时 180 秒。每次元数据响应最多 16 KiB，单个压缩 blob 或 manifest 上传和下载最多 272 MiB，blob 查找最多 16 页。遍历开销随历史长度增长，达到版本或时间上限时停止同步。当前没有链压缩或远端垃圾回收。两个独立设备上的并发发布与断线恢复仍需用真实 Drive 验证。
 
 ## Git 后端
 

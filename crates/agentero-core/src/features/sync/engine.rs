@@ -58,10 +58,21 @@ struct RemoteVaultInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct HeadPointer {
-    version: u64,
-    manifest_key: String,
-    updated_at: String,
+pub(super) struct HeadPointer {
+    pub(super) version: u64,
+    pub(super) manifest_key: String,
+    pub(super) updated_at: String,
+}
+
+pub(super) fn validate_drive_vault(bytes: &[u8]) -> Result<(), AppError> {
+    let info: RemoteVaultInfo = serde_json::from_slice(bytes)?;
+    if info.format_version != FORMAT_VERSION
+        || info.encryption != "none"
+        || uuid::Uuid::parse_str(&info.vault_id).is_err()
+    {
+        return Err(AppError::message("invalid Google Drive vault identity"));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Default, Serialize, specta::Type)]
@@ -303,10 +314,13 @@ async fn run_sync<S: RemoteStore>(
                 .map_or(0, |p| p.version)
                 .checked_add(1)
                 .ok_or_else(|| AppError::message("sync version exhausted"))?;
-            let manifest_key = format!(
-                "manifests/{new_version:010}-{}.json.gz",
-                &uuid::Uuid::new_v4().simple().to_string()[..8]
-            );
+            let nonce = uuid::Uuid::new_v4().simple().to_string();
+            let nonce = if cfg.backend == SyncBackendKind::GoogleDrive {
+                nonce.as_str()
+            } else {
+                &nonce[..8]
+            };
+            let manifest_key = format!("manifests/{new_version:010}-{nonce}.json.gz");
             let manifest = Manifest {
                 version: new_version,
                 files: merged.clone(),

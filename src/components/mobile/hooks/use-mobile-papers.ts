@@ -60,5 +60,5 @@ export function useMobilePapers({
 		};
 	}, [libraryVisible, connected, paired, refresh]);
 
-	return { papers, loading };
+	return { papers, loading, refresh };
 }

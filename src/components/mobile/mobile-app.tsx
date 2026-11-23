@@ -7,6 +7,7 @@ import { useMobileAgents } from "@/components/mobile/hooks/use-mobile-agents";
 import { useMobilePapers } from "@/components/mobile/hooks/use-mobile-papers";
 import { usePairOfferLinks } from "@/components/mobile/hooks/use-pair-offer-links";
 import { MobileAgentPage } from "@/components/mobile/mobile-agent-page";
+import { MobileDrive } from "@/components/mobile/mobile-drive";
 import {
 	EdgeSwipeBack,
 	useHorizontalSwipe,
@@ -43,7 +44,11 @@ export default function MobileApp() {
 	const { status, setStatus, pairPending } = useBridgeStatus();
 	const paired = status.paired;
 	const connected = status.connected;
-	const { papers, loading: papersLoading } = useMobilePapers({
+	const {
+		papers,
+		loading: papersLoading,
+		refresh: refreshPapers,
+	} = useMobilePapers({
 		paired,
 		connected,
 		libraryVisible: tab === "library",
@@ -167,15 +172,18 @@ export default function MobileApp() {
 								onChange={setReaderMode}
 							/>
 						) : tab === "library" ? (
-							<div className="relative w-[min(10rem,38vw)] shrink-0">
-								<Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-								<Input
-									value={libraryQuery}
-									onChange={(event) => setLibraryQuery(event.target.value)}
-									placeholder={t("library.search")}
-									aria-label={t("library.search")}
-									className="h-10 w-full pl-8 text-base md:text-sm"
-								/>
+							<div className="flex shrink-0 items-center gap-1">
+								<MobileDrive connected={connected} onImported={refreshPapers} />
+								<div className="relative w-[min(10rem,30vw)] shrink-0">
+									<Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+									<Input
+										value={libraryQuery}
+										onChange={(event) => setLibraryQuery(event.target.value)}
+										placeholder={t("library.search")}
+										aria-label={t("library.search")}
+										className="h-10 w-full pl-8 text-base md:text-sm"
+									/>
+								</div>
 							</div>
 						) : (
 							<MobileAgentToolbar

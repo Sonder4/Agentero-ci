@@ -36,6 +36,10 @@ Agentero iOS 移动端是桌面 Agentero 的远程客户端，不在手机上创
 
 PDF 通过 Bridge 分块传输并缓存到手机。缓存不是事实来源；手机离线时只能查看已经缓存的内容，不能保存笔记或运行 Agent。
 
+## 从 Google Drive 导入
+
+在桌面 Agentero 连接 Google Drive，并为对应账号开启已配对设备访问。在 iOS 或 Android 论文库打开 Google Drive，浏览或搜索 PDF，选择导入后可在同一个论文库中阅读。操作需要桌面保持在线。连接步骤见 [Google Drive](google-drive.md)。
+
 ## 使用 Agent
 
 打开 **Agent** 后，顶部下拉菜单可以切换桌面端已配置且探测成功的 ACP Agent。移动端不会运行 CLI，消息会发送到已配对的桌面端执行。
