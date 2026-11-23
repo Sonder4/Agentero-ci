@@ -396,6 +396,10 @@
 			"default": "Default",
 			"select": "Use {{name}} theme"
 		},
+		"refinedDesign": {
+			"label": "Refined interface",
+			"description": "Smoother motion, softer corners and press feedback. Off keeps the original look."
+		},
 		"languageLabel": "Language",
 		"language": {
 			"system": "System",

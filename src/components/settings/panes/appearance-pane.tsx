@@ -33,6 +33,7 @@ import {
 	WIKI_EMBED_FONT_SIZE_MAX,
 	WIKI_EMBED_FONT_SIZE_MIN,
 } from "@/lib/settings";
+import { setDesignVariant, useDesignVariant } from "@/lib/ui/design";
 import { playCue } from "@/lib/ui/sound";
 import { applyUiTheme } from "@/lib/ui/theme";
 
@@ -79,6 +80,8 @@ function AppearancePaneInner({
 	const wikiEmbedFontId = useId();
 	const markdownWidthId = useId();
 	const uiScaleId = useId();
+	const designId = useId();
+	const design = useDesignVariant();
 
 	const [fontSize, setFontSize] = useState(editorFontSize);
 	useEffect(() => {
@@ -262,6 +265,20 @@ function AppearancePaneInner({
 						<LoaderCircle className="mx-auto mt-2 size-3.5 animate-spin text-muted-foreground" />
 					) : null}
 				</div>
+				<SettingsRow
+					label={t("appearance.refinedDesign.label")}
+					description={t("appearance.refinedDesign.description")}
+					htmlFor={designId}
+				>
+					<Switch
+						id={designId}
+						data-ui-action="settings.appearance.refinedDesign"
+						checked={design === "refined"}
+						onCheckedChange={(on) =>
+							setDesignVariant(on ? "refined" : "classic")
+						}
+					/>
+				</SettingsRow>
 				<SettingsRow label={t("appearance.languageLabel")}>
 					<Select
 						value={locale}

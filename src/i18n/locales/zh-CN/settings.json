@@ -396,6 +396,10 @@
 			"default": "默认",
 			"select": "使用 {{name}} 主题"
 		},
+		"refinedDesign": {
+			"label": "精致界面",
+			"description": "更顺滑的动效、更柔和的圆角和按压反馈。关闭即为原版外观。"
+		},
 		"languageLabel": "语言",
 		"language": {
 			"system": "跟随系统",
