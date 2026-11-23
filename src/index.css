@@ -1637,3 +1637,214 @@ html[data-offscreen-md-blocks] [data-slate-editor][data-selection-chat-origin="m
 	grid-column: 3;
 	grid-row: 2;
 }
+
+/*
+ * Refined interface (Settings → Appearance → Refined interface).
+ * Opt-in layer on `:root[data-design="refined"]`; `classic` (the default)
+ * never matches, so the original look stays byte-for-byte the same.
+ * Colors belong to the UI theme and are not touched here.
+ *
+ * Motion follows one curve per role:
+ *   enter  → strong ease-out (fast start, long settle)
+ *   exit   → ease-in, shorter than the entrance
+ *   move   → ease-in-out (both ends are on screen)
+ *   pop    → small overshoot, only for knobs and checks (< 64px)
+ * Only transform / opacity animate; hover never animates layout.
+ * Rules sit outside @layer so they win over the component utilities they
+ * retune (duration-150, zoom-in-95 …) without editing src/components/ui.
+ */
+:root[data-design="refined"] {
+	--ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+	--ease-exit: cubic-bezier(0.42, 0, 1, 1);
+	--ease-move: cubic-bezier(0.42, 0, 0.58, 1);
+	--ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+	--motion-ease-out: var(--ease-enter);
+	/* Tailwind `transition-*` utilities without an explicit ease / duration. */
+	--default-transition-timing-function: var(--ease-enter);
+	--default-transition-duration: 120ms;
+	/* Mixed Chinese / Latin chrome gets a hair of space between scripts. */
+	text-autospace: normal;
+}
+
+/* Code, inputs and PDF text layers keep exact glyph positions. */
+:root[data-design="refined"]
+	:is(
+		pre,
+		code,
+		kbd,
+		input,
+		textarea,
+		.font-mono,
+		.cm-editor,
+		[contenteditable]:not([contenteditable="false"]),
+		[data-paper],
+		[data-pdf-chrome]
+	) {
+	text-autospace: no-autospace;
+}
+
+/* Menus, popovers, selects, hover cards: grow from the trigger, leave faster. */
+:root[data-design="refined"]
+	:is(
+		[data-slot="dropdown-menu-content"],
+		[data-slot="dropdown-menu-sub-content"],
+		[data-slot="context-menu-content"],
+		[data-slot="context-menu-sub-content"],
+		[data-slot="menubar-content"],
+		[data-slot="select-content"],
+		[data-slot="popover-content"],
+		[data-slot="hover-card-content"],
+		[data-slot="command-dialog"]
+	) {
+	&:is(
+			[data-state="open"],
+			[data-state="delayed-open"],
+			[data-state="instant-open"],
+			[data-open]:not([data-open="false"])
+		) {
+		--tw-duration: 180ms;
+		--tw-ease: var(--ease-enter);
+		--tw-enter-scale: 0.96;
+	}
+	&:is([data-state="closed"], [data-closed]:not([data-closed="false"])) {
+		--tw-duration: 110ms;
+		--tw-ease: var(--ease-exit);
+		--tw-exit-scale: 0.98;
+		--tw-exit-translate-x: 0;
+		--tw-exit-translate-y: 0;
+	}
+}
+
+:root[data-design="refined"] [data-slot="tooltip-content"] {
+	&:is(
+			[data-state="open"],
+			[data-state="delayed-open"],
+			[data-state="instant-open"],
+			[data-open]:not([data-open="false"])
+		) {
+		--tw-duration: 140ms;
+		--tw-ease: var(--ease-enter);
+	}
+	&:is([data-state="closed"], [data-closed]:not([data-closed="false"])) {
+		--tw-duration: 80ms;
+		--tw-ease: var(--ease-exit);
+	}
+}
+
+/* Dialogs rise a little while they scale in; no overshoot on large panels. */
+:root[data-design="refined"]
+	:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+	&:is(
+			[data-state="open"],
+			[data-state="delayed-open"],
+			[data-state="instant-open"],
+			[data-open]:not([data-open="false"])
+		) {
+		--tw-duration: 260ms;
+		--tw-ease: var(--ease-enter);
+		--tw-enter-scale: 0.96;
+		--tw-enter-translate-y: 0.5rem;
+	}
+	&:is([data-state="closed"], [data-closed]:not([data-closed="false"])) {
+		--tw-duration: 160ms;
+		--tw-ease: var(--ease-exit);
+		--tw-exit-scale: 0.98;
+	}
+}
+:root[data-design="refined"]
+	:is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"]) {
+	&:is(
+			[data-state="open"],
+			[data-state="delayed-open"],
+			[data-state="instant-open"],
+			[data-open]:not([data-open="false"])
+		) {
+		--tw-duration: 260ms;
+		--tw-ease: var(--ease-enter);
+	}
+	&:is([data-state="closed"], [data-closed]:not([data-closed="false"])) {
+		--tw-duration: 160ms;
+		--tw-ease: var(--ease-exit);
+	}
+}
+
+/*
+ * Press feedback: a slight scale on top of the 1px drop, settling on the
+ * strong ease-out. Menu triggers keep still so their popup stays anchored.
+ */
+:root[data-design="refined"] [data-slot="button"] {
+	transition-property:
+		color, background-color, border-color, box-shadow, opacity, scale, translate;
+	transition-duration: 120ms;
+	transition-timing-function: var(--ease-enter);
+	/* `translate` is left alone: centred buttons use it for positioning. */
+	&:active:not([aria-haspopup], :disabled, [aria-disabled="true"]) {
+		scale: 0.97;
+	}
+}
+
+/* Switch knob: a small pop when it lands. */
+:root[data-design="refined"] [data-slot="switch"] {
+	transition:
+		background-color 160ms var(--ease-enter),
+		box-shadow 120ms var(--ease-enter);
+}
+:root[data-design="refined"] [data-slot="switch-thumb"] {
+	transition: translate 220ms var(--ease-pop);
+}
+
+/* Settings panes arrive from 4px below instead of only fading. */
+@keyframes refined-pane-in {
+	from {
+		opacity: 0;
+		transform: translateY(0.25rem);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+:root[data-design="refined"] [data-settings-pane][data-active="true"] {
+	animation: refined-pane-in 220ms var(--ease-enter);
+}
+
+/* Skeleton sweep "runs" rather than moves: linear, one pass per 1.2s. */
+:root[data-design="refined"] .library-shimmer {
+	animation-duration: 1.2s;
+	animation-timing-function: linear;
+}
+
+/* Toasts drop in on the entrance curve. */
+:root[data-design="refined"] [data-sonner-toast] {
+	transition-timing-function: var(--ease-enter);
+}
+
+/*
+ * Continuous (superellipse) corners where the WebView supports them
+ * (Chromium 139+; WebKit ignores the property). Pills and circles stay round.
+ */
+@supports (corner-shape: superellipse(1.25)) {
+	:root[data-design="refined"] :where(*) {
+		corner-shape: superellipse(1.25);
+	}
+	:root[data-design="refined"]
+		:where(
+			.rounded-full,
+			[class*="rounded-full"],
+			[class*="rounded-[50%]"],
+			[data-slot="switch"],
+			[data-slot="switch-thumb"],
+			[data-slot="avatar"]
+		) {
+		corner-shape: round;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:root[data-design="refined"] [data-settings-pane][data-active="true"] {
+		animation: none;
+	}
+	:root[data-design="refined"] [data-slot="button"]:active {
+		scale: none;
+	}
+}

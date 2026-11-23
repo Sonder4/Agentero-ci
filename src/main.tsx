@@ -25,6 +25,7 @@ import { initSettingsStore } from "@/lib/settings/react-store";
 import { DesktopUiActionListener } from "@/lib/shell/commands/desktop-ui-actions";
 import { applyNativeWindowTheme } from "@/lib/shell/native-window-theme";
 import { initShellLayoutFromPrefs } from "@/lib/shell/ui-store";
+import { initDesignVariant } from "@/lib/ui/design";
 import { applyUiTheme } from "@/lib/ui/theme";
 import {
 	checkForUpdate,
@@ -101,6 +102,7 @@ async function boot() {
 	await applyUiTheme(initialSettings.uiTheme).catch((e) => {
 		console.warn("[theme] failed to apply initial UI theme", e);
 	});
+	initDesignVariant();
 	bootStage("theme");
 	subscribeSettings((s) => {
 		void applyUiTheme(s.uiTheme);

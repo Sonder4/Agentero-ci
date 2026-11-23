@@ -90,6 +90,7 @@
 
 - `uiTheme` 默认 `default`（内置外观）：Apple 系统灰材质——冷灰低饱和中性色（oklch hue ≈260），侧栏略重于画布、卡片抬起；`--brand` / `--highlight` 保留彩色强调。覆盖见 `src/index.css` `:root` / `.dark`。
 - 外观设置中的配色主题以紧凑预览网格展示背景、卡片、主色和强调色；点击预览项即可应用主题。引导页与外观设置共用 `src/hooks/use-theme-previews.ts` 加载预览和构造默认色板，布局与翻译文案仍由各入口负责。
+- 「精致界面」开关（`settings.appearance.refinedDesign`，默认关）：开启后在 `<html>` 写 `data-design="refined"`，启用 `src/index.css` 末尾的可选层，关闭即原版外观。偏好存在 `agentero.uiDesign.v1`（`PREFERENCE_STORAGE_KEYS.uiDesign`，随共享 settings 同步到各窗口），由 `src/lib/ui/design.ts` 在首帧前应用。这一层不改颜色，只改：按角色的动效曲线（进入 strong ease-out、退出更短的 ease-in、开关滑块小幅回弹）；菜单 / 弹层 / 对话框从触发点放大进入、更快退出；按钮按下 0.97 缩放；设置面板 4px 上浮进入；骨架屏线性扫光；Chromium 下的连续圆角（`corner-shape: superellipse(1.25)`，胶囊与圆形保持 round）；界面中英文之间自动留白（`text-autospace`，代码、输入框和 PDF 文本层除外）。减少动态效果时去掉位移与缩放。
 - 原生窗口 chrome 跟随主题：`src/lib/shell/native-window-theme.ts` 在启动与 `settings:changed` 时调用 `window.setTheme`（`system` 传 `null` 交还系统），避免深色主题在 Windows 浅色系统下顶栏仍为白色；macOS 走 Overlay 标题栏不受影响。
 - 36 个 tweakcn 预设：`src/themes/tweakcn-themes.json`（清单 `tweakcn-manifest.json`）；`src/lib/ui/theme.ts` 注入 CSS 变量。
 - 刷新主题数据：`node scripts/fetch-tweakcn-themes.mjs`。

@@ -16,6 +16,7 @@ export const PREFERENCE_STORAGE_KEYS = {
 	pdfMarkup: "agentero-pdf-markup-shapes",
 	pdfCardWidths: "agentero-pdf-card-widths",
 	texReviewWidth: "agentero-tex-review-width",
+	uiDesign: "agentero.uiDesign.v1",
 } as const;
 
 export type FrontendPreferenceKey = keyof typeof PREFERENCE_STORAGE_KEYS;
