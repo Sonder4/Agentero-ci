@@ -67,6 +67,7 @@ export function PdfLeftToolbar({
 			<TooltipProvider delayDuration={200}>
 				<div
 					data-pdf-chrome
+					data-pdf-left-chrome
 					className={cn(
 						"flex h-7 select-none items-center gap-0.5 rounded-lg p-0.5",
 						PDF_CHROME_CHIP,
