@@ -620,11 +620,16 @@ agentero paper open papers/nlp/attention --json
 
 #### 触发运行中窗口的控件
 
+`agentero ui command chatgpt.selection.ask` 直接把当前活动 Markdown 编辑器的选区加入网页聊天引用区，无需打开右键菜单。没有选区时引用当前整篇笔记（含尚未保存的修改，支持排版和源码模式）；引用带文件来源，沿用现有 24 KiB 截断限制。
+
+没有活动的非空 Markdown 编辑器时命令不可用，返回 `command_unavailable`，不会引用其它面板、固定选区或磁盘旧稿。命令保持当前聊天站点，只添加引用，不自动附加或发送。随后可用 `ui actions` 检查 `chatgpt.quote.attach` 是否仅在 ChatGPT 出现；Claude / Gemini 的引用区仍可复制。原 `chatgpt.askSelection` 保留选区草稿入口。
+
 ```powershell
 agentero ui actions --json
 agentero ui shortcut toggleSidebar
 agentero ui command chatgpt.open
 agentero ui command chatgpt.askSelection
+agentero ui command chatgpt.selection.ask
 agentero ui click pdf.viewport
 agentero ui key Ctrl+f
 agentero ui command settings.open

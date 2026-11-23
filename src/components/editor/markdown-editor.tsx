@@ -100,6 +100,7 @@ import { splitFrontmatter, wrapFrontmatter } from "@/lib/markdown/frontmatter";
 import { saveImageToMarkdownAssets } from "@/lib/markdown/image";
 import { convertInlineMathAtCaret } from "@/lib/markdown/inline-math-auto-close";
 import { registerMarkdownSelectionLinesProvider } from "@/lib/markdown/markdown-selection-lines-registry";
+import { markdownQuoteText } from "@/lib/markdown/quote-text";
 import {
 	flushMarkdownScrollMemory,
 	getMarkdownScrollAnchor,
@@ -589,13 +590,36 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 		[hasSourceSnapshot, dirtyRef],
 	);
 	useEffect(() => {
-		if (!tabId || !canToggleSource) return;
+		if (!tabId || !filePath || !canToggleSource) return;
 		return registerMarkdownEditor(tabId, {
 			toggleSource: toggle,
 			hasPendingSource,
 			flushSource: saveNow,
+			getQuote: () => ({
+				sourcePath: filePath,
+				text:
+					switching || (source && !sourceViewRef.current)
+						? ""
+						: markdownQuoteText(
+								editor,
+								source ? (sourceViewRef.current?.state ?? null) : null,
+								serialize,
+							),
+			}),
 		});
-	}, [canToggleSource, hasPendingSource, saveNow, tabId, toggle]);
+	}, [
+		canToggleSource,
+		editor,
+		filePath,
+		hasPendingSource,
+		saveNow,
+		serialize,
+		source,
+		sourceViewRef,
+		switching,
+		tabId,
+		toggle,
+	]);
 	useEffect(() => {
 		if (!active && hasPendingSource()) void saveNow();
 	}, [active, hasPendingSource, saveNow]);

@@ -11,6 +11,7 @@ import {
 	pinActiveSelection,
 	selectionStore,
 } from "@/lib/agent/selection-store";
+import { markdownDocumentQuote } from "@/lib/chatgpt/document-quote";
 import { openChatGptQuote, openChatGptSidebar } from "@/lib/chatgpt/window";
 import { isMacOS, isWindows } from "@/lib/core/tauri";
 import { openMagicWand } from "@/lib/paper/import-actions";
@@ -65,6 +66,16 @@ const selectedQuote = () =>
 	selectionStore.getState().active;
 
 export const paletteCommands: AppCommand[] = [
+	{
+		id: "chatgpt.selection.ask",
+		titleKey: "viewer:selection.openInChatGpt",
+		categoryKey: "commands.catApp",
+		when: () => markdownDocumentQuote(getActiveTab()) != null,
+		run: () => {
+			const quote = markdownDocumentQuote(getActiveTab());
+			if (quote) return openChatGptQuote(quote.text, quote);
+		},
+	},
 	{
 		id: "chatgpt.open",
 		titleKey: "commands.chatgptOpen",

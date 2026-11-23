@@ -3,6 +3,8 @@ type MarkdownEditorHandle = {
 	toggleSource: () => void;
 	hasPendingSource: () => boolean;
 	flushSource: () => Promise<boolean>;
+	/** Live selected Markdown, falling back to the current document. */
+	getQuote?: () => { text: string; sourcePath: string };
 };
 
 const handles = new Map<string, MarkdownEditorHandle>();
