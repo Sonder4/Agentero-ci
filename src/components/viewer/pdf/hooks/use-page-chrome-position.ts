@@ -11,6 +11,34 @@ export function usePageChromePosition(
 		const page = button?.offsetParent;
 		const viewport = button?.closest("[data-pdf-viewport]");
 		if (!button || !(page instanceof HTMLElement) || !viewport) return;
+		const root = button.closest<HTMLElement>("[data-pdf-root]");
+		/**
+		 * Floating top-left chrome the tab must not slide under. Measured from
+		 * layout offsets, not its rect: the group scales / fades out while
+		 * auto-hidden, and the tab should keep its place instead of jumping
+		 * every time the group hides and shows.
+		 */
+		const obstacleBox = () => {
+			const chrome = root?.querySelector<HTMLElement>("[data-pdf-left-chrome]");
+			if (!root || !chrome?.offsetWidth) return null;
+			const rootBox = root.getBoundingClientRect();
+			let left = 0;
+			let top = 0;
+			for (
+				let el: HTMLElement | null = chrome;
+				el && el !== root;
+				el = el.offsetParent as HTMLElement | null
+			) {
+				left += el.offsetLeft;
+				top += el.offsetTop;
+			}
+			return {
+				left: rootBox.left + left,
+				top: rootBox.top + top,
+				right: rootBox.left + left + chrome.offsetWidth,
+				bottom: rootBox.top + top + chrome.offsetHeight,
+			};
+		};
 		let frame = 0;
 		const measure = () => {
 			frame = 0;
@@ -31,6 +59,7 @@ export function usePageChromePosition(
 					x: Number.parseFloat(style.left) * scaleX || 0,
 					y: Number.parseFloat(style.top) * scaleY || 0,
 				},
+				obstacleBox(),
 			);
 			const next = {
 				...placement,
