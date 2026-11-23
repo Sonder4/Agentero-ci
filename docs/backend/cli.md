@@ -790,4 +790,4 @@ agentero sync now --vault ~/papers --json
 
 `agentero doctor fix catalog-duplicates -y` 删除 catalog 中重复的论文行，每个论文 id 保留一条规范行（`apply_catalog_duplicate_repairs`）。没有重复时返回 `removedRows: 0`；有重复时 TTY 下提示确认，`--json` 未带 `-y` 返回 `needs_confirmation`，`details.duplicateReport` 列出将处理的重复 id 与路径。
 
-Skill 种子：`templates/vault/.agents/skills/agentero-cli/`，含两个平台变体——`SKILL.md`（POSIX，命令 `agentero`）与 `SKILL-windows.md`（Windows，命令 `agentero-cli`、PowerShell/cmd 语法）。播种时按宿主平台选择变体写入同一个 skill id，skill 目录不随平台变化。
+CLI 技能来自 `src-tauri/skills/agentero-cli/`。桌面安装包递归包含 `SKILL.md` 和 `references/`，本地 Vault 与写作项目同步完整技能目录。同一份技能记录各平台的命令差异。CLI flags 变更后运行 `cargo build -p agentero-cli` 和 `pnpm cli:skill-ref`，并提高 `SKILL.md` 的整数 `version`。

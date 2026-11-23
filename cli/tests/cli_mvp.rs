@@ -18,6 +18,7 @@ fn create_vault(dir: &Path) -> PathBuf {
     agentero()
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_DATA_HOME", home.join(".data"))
         .args(["vault", "create", dir.to_str().unwrap(), "--json"])
         .assert()
         .success()
@@ -85,7 +86,13 @@ fn vault_create_and_list() {
     assert!(vault.join("papers").is_dir());
     assert!(vault.join(".agentero").join("catalog.sqlite").is_file());
     assert!(vault.join("AGENTS.md").is_file());
-    assert!(vault.join(".agents/skills/agentero-cli/SKILL.md").is_file());
+    for placement in [".agents/skills", ".claude/skills"] {
+        let skill = vault.join(placement).join("agentero-cli");
+        assert!(skill.join("SKILL.md").is_file());
+        assert!(skill.join(".agentero-managed").is_file());
+        assert!(skill.join("references/commands.md").is_file());
+        assert!(skill.join("references/desktop-ui.md").is_file());
+    }
     assert!(vault.join(".agents/skills/paper-reader/SKILL.md").is_file());
     assert!(vault
         .join(".agents/skills/idea-evaluator/SKILL.md")
