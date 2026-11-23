@@ -95,6 +95,7 @@ import {
 } from "@/lib/lifecycle/refresh-wave";
 import { openMagicWand } from "@/lib/paper/import-actions";
 import { UI_SCALE_PRESETS } from "@/lib/settings";
+import { cycleAgentPermissionMode } from "@/lib/settings/agent-permission";
 import { getSettings, patchSettings } from "@/lib/settings/react-store";
 import {
 	commitShellRailWidths,
@@ -114,7 +115,11 @@ import {
 	toggleSidebar,
 	uiStore,
 } from "@/lib/shell/ui-store";
-import { openRightTab, toggleChat } from "@/lib/shell/ui-window-actions";
+import {
+	openRightTab,
+	toggleAiSidebarMode,
+	toggleChat,
+} from "@/lib/shell/ui-window-actions";
 import { toggleBorderlessFullscreen } from "@/lib/shell/window-fullscreen";
 import {
 	createNewVault,
@@ -151,6 +156,7 @@ import { workspaceModeStore } from "@/lib/workspace/mode";
 import { setWorkspaceMode } from "@/lib/workspace/mode-switch";
 import { getActiveTab, workspaceStore } from "@/lib/workspace/store";
 import { isPdfPath } from "@/lib/workspace/viewer";
+import { toggleWritingSource } from "@/lib/writing/source-panel";
 
 // macOS keeps native traffic lights (Overlay title bar) and a native menu bar.
 // Other desktop platforms also use native decorations, but have no native menu
@@ -212,11 +218,7 @@ function useUnifiedChrome(): boolean {
 function useCaptionInRail(): boolean {
 	const unifiedChrome = useUnifiedChrome();
 	const agentRailOnTop = useUiStore(
-		(s) =>
-			!s.immersiveReading &&
-			s.rightSidebarOpen &&
-			s.rightSidebarTab === "agent" &&
-			!s.featurePoppedOut.agent,
+		(s) => !s.immersiveReading && s.rightSidebarOpen,
 	);
 	return hasWindowCaption && unifiedChrome && agentRailOnTop;
 }
@@ -333,9 +335,6 @@ export default function App() {
 	const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
 	const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen);
 	const immersiveReading = useUiStore((s) => s.immersiveReading);
-	const agentSidebarOpen = useUiStore(
-		(s) => s.rightSidebarOpen && s.rightSidebarTab === "agent",
-	);
 	const fullscreenControlsVisible = useAutoHideChrome(
 		immersiveReading,
 		editorPaneRef,
@@ -504,8 +503,11 @@ export default function App() {
 		quickOpen: () => openPalette("go"),
 		commandPalette: () => openPalette("commands"),
 		toggleMarkdownSource: () => toggleActiveMarkdownSource(),
+		"writing.source.toggle": toggleWritingSource,
 		toggleSidebar,
 		toggleChat,
+		cycleAgentPermission: cycleAgentPermissionMode,
+		"ai.sidebar.mode.toggle": toggleAiSidebarMode,
 		// ⌘K: in-page Quick chat (Ask) from the armed PDF / Plaza selection.
 		quickChat: () => {
 			runSelectionQuickChat();
@@ -757,9 +759,9 @@ export default function App() {
 													size="icon-sm"
 													data-fullscreen-agent
 													data-ui-action="workspace.fullscreen.agent"
-													aria-label={t("labels.agent")}
-													title={t("labels.agent")}
-													aria-pressed={agentSidebarOpen}
+													aria-label={t("labels.aiSidebar")}
+													title={t("labels.aiSidebar")}
+													aria-pressed={rightSidebarOpen}
 													className={cn(
 														"absolute right-3 bottom-12 z-40 transition-opacity motion-reduce:transition-none",
 														!fullscreenControlsVisible &&

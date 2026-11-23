@@ -71,20 +71,20 @@ fn generate_skill_templates() {
         env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is set by Cargo"),
     );
     let skills_root = manifest_dir.join("../../templates/vault/.agents/skills");
+    let resource_root = manifest_dir.join("../../src-tauri/skills");
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is set by Cargo"));
     let generated = out_dir.join("skill_templates.rs");
 
     println!("cargo:rerun-if-changed={}", skills_root.display());
+    println!("cargo:rerun-if-changed={}", resource_root.display());
 
     let mut entries = Vec::new();
     collect_skill_files(&skills_root, &skills_root, &mut entries);
+    collect_skill_files(&resource_root, &resource_root, &mut entries);
     entries.sort_by(|a, b| a.0.cmp(&b.0));
 
     let mut source = String::from("pub(crate) static BUNDLED_SKILL_FILES: &[(&str, &str)] = &[\n");
-    for (rel, path, cfg) in entries {
-        if let Some(cfg_attr) = cfg {
-            source.push_str(&format!("    #[cfg({cfg_attr})]\n"));
-        }
+    for (rel, path) in entries {
         source.push_str(&format!(
             "    ({:?}, include_str!({:?})),\n",
             rel,
@@ -99,7 +99,7 @@ fn generate_skill_templates() {
 fn collect_skill_files(
     skills_root: &std::path::Path,
     current: &std::path::Path,
-    entries: &mut Vec<(String, PathBuf, Option<&'static str>)>,
+    entries: &mut Vec<(String, PathBuf)>,
 ) {
     let mut children = fs::read_dir(current)
         .unwrap_or_else(|e| panic!("read skill template directory {}: {e}", current.display()))
@@ -141,17 +141,7 @@ fn collect_skill_files(
             continue;
         }
 
-        let (vault_rel, cfg) = match rel_to_skills.as_str() {
-            "agentero-cli/SKILL-windows.md" => (
-                ".agents/skills/agentero-cli/SKILL.md".to_string(),
-                Some("windows"),
-            ),
-            "agentero-cli/SKILL.md" => (
-                ".agents/skills/agentero-cli/SKILL.md".to_string(),
-                Some("not(windows)"),
-            ),
-            _ => (format!(".agents/skills/{rel_to_skills}"), None),
-        };
+        let vault_rel = format!(".agents/skills/{rel_to_skills}");
 
         fs::read_to_string(&path).unwrap_or_else(|e| {
             panic!(
@@ -159,7 +149,7 @@ fn collect_skill_files(
                 path.display()
             )
         });
-        entries.push((vault_rel, path, cfg));
+        entries.push((vault_rel, path));
     }
 }
 

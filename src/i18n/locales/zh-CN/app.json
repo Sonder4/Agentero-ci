@@ -3,6 +3,8 @@
 		"hintTargets": "{{count}} 个键盘目标"
 	},
 	"labels": {
+		"aiSidebar": "AI 侧栏",
+		"aiMode": "AI 侧栏模式",
 		"agent": "Agent",
 		"notes": "笔记",
 		"untitled": "未命名",
@@ -44,6 +46,7 @@
 		"catPdf": "PDF",
 		"catEditor": "编辑器",
 		"toggleMarkdownSource": "切换 Markdown 源码",
+		"writingSourceToggle": "显示或隐藏 LaTeX 源码",
 		"chatgptOpen": "打开 ChatGPT",
 		"chatgptAskSelection": "在 ChatGPT 中询问选区",
 		"settingsOpen": "打开设置",
@@ -59,6 +62,7 @@
 		"vaultCollapseTreeDefault": "折叠文件树至仅 papers/",
 		"viewToggleSidebar": "显示/隐藏侧栏",
 		"viewToggleChat": "显示/隐藏 Chat",
+		"aiSidebarModeToggle": "切换 Chat / Codex",
 		"workspaceToggleMode": "切换阅读 / 写作",
 		"viewAddSelectionToChat": "将选中内容加入 Chat",
 		"viewFocusSidebar": "聚焦侧栏",
@@ -131,7 +135,6 @@
 		"copyPathFailed": "复制路径失败",
 		"contextClose": "关闭",
 		"contextOpenNotes": "打开笔记",
-		"contextOpenChatGpt": "在边栏打开 ChatGPT",
 		"contextMoveToNewWindow": "移动至新窗口",
 		"contextCloseOthers": "关闭其他",
 		"contextCloseAll": "关闭全部",

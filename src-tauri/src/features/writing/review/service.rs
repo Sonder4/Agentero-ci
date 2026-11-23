@@ -107,6 +107,16 @@ impl ReviewService {
             .map_err(|_| AppError::message("the root file is not part of its project"))?
             .to_path_buf();
 
+        // Use the same skill set in both snapshots, even if the review
+        // starts before the writing panel finishes its background sync.
+        use agentero_core::features::managed_skills;
+        managed_skills::sync_project(&project, &managed_skills::user_root())?;
+        use agentero_core::features::managed_mcp;
+        if let Err(error) =
+            managed_mcp::sync_project(&project, managed_mcp::configured_loopback().as_deref())
+        {
+            log::warn!("managed MCP writing review sync: {error}");
+        }
         let reviews = vault.join(".agentero").join("review");
         self.remove_stale(&reviews);
         let id = Uuid::new_v4().to_string();

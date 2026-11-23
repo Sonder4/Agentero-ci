@@ -10,6 +10,7 @@ import { closeZenWorkspace, seedZenFromRail } from "@/lib/agent/zen-store";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { closeTopOverlay } from "@/lib/core/overlay-stack";
+import { normalizePathKey } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import { decideSync, registerDecision } from "@/lib/decision/registry";
 import { lifecycle } from "@/lib/lifecycle";
@@ -1536,7 +1537,7 @@ export function syncUpdatedPaperTabs(
 	const normRel = relPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
 	const paperAbs = joinVaultPath(vaultPath, normRel);
 	const notesAbs = joinVaultPath(vaultPath, `${normRel}/NOTES.md`);
-	const normNotesRel = `${normRel}/notes.md`.toLowerCase();
+	const normNotesRel = normalizePathKey(`${normRel}/NOTES.md`);
 
 	setTabs((prev) =>
 		prev.map((tab) => {
@@ -1556,7 +1557,7 @@ export function syncUpdatedPaperTabs(
 
 			const isNotesTab =
 				Boolean(tab.notesPath && tab.notesPath === notesAbs) ||
-				Boolean(tabRel && tabRel.toLowerCase() === normNotesRel);
+				Boolean(tabRel && normalizePathKey(tabRel) === normNotesRel);
 
 			if (!isDirectPaperTab && !isSamePaperId && !isNotesTab) {
 				return tab;

@@ -26,7 +26,6 @@ import {
 	setLastAppliedPreset,
 	setLayoutMode,
 	setRightSidebarOpenState,
-	setRightSidebarTab,
 	setSidebarCollapsedState,
 	uiStore,
 } from "@/lib/shell/ui-store";
@@ -346,7 +345,6 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 		type ImmersiveSnapshot = {
 			leftCollapsed: boolean;
 			rightOpen: boolean;
-			rightTab: ReturnType<typeof uiStore.getState>["rightSidebarTab"];
 			leftPx: number;
 			rightPx: number;
 			maximized: boolean;
@@ -404,7 +402,6 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			immersiveSnapshot = {
 				leftCollapsed: state.sidebarCollapsed,
 				rightOpen: state.rightSidebarOpen,
-				rightTab: state.rightSidebarTab,
 				leftPx: state.sidebarCollapsed
 					? leftWidthPxRef.current
 					: (sidebarPanelRef.current?.getSize().inPixels ??
@@ -424,9 +421,9 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			uiStore.setState({ immersiveReading: true });
 			setLeftCollapsed(true);
 			// Fullscreen keeps the AI rail: an open rail stays as it is, a
-			// closed one opens on Agent. Exit restores the saved state.
+			// closed one opens in its remembered mode. Exit restores rail geometry,
+			// while a mode chosen in fullscreen remains the user's last choice.
 			if (!state.rightSidebarOpen) {
-				setRightSidebarTab("agent");
 				setRightCollapsed(false);
 			}
 			if (!immersiveSnapshot.maximized)
@@ -485,7 +482,6 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 					leftWidthPxRef.current = snapshot.leftPx;
 					setSidebarCollapsedState(false);
 				}
-				setRightSidebarTab(snapshot.rightTab);
 				if (snapshot.rightOpen) {
 					setRightPx(snapshot.rightPx);
 				} else {

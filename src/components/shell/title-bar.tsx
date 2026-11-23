@@ -24,9 +24,9 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { WorkspaceModeSwitch } from "@/components/writing/workspace-mode-switch";
+import { useUiStore } from "@/hooks/use-app-stores";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import { useAgentChromeStore } from "@/lib/agent/agent-chrome-store";
-import { openChatGptSidebar } from "@/lib/chatgpt/window";
 import { cn } from "@/lib/core/utils";
 import { moveFeatureToWindow } from "@/lib/shell/leaf";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
@@ -80,6 +80,7 @@ export const TitleBar = memo(function TitleBar({
 	const QUICK_OPEN_SHORTCUT = useShortcutLabel("quickOpen");
 	const COMMAND_PALETTE_SHORTCUT = useShortcutLabel("commandPalette");
 	const agentTemplate = useAgentChromeStore((s) => s.template);
+	const chatMode = useUiStore((s) => s.rightSidebarTab === "chatgpt");
 	const [agentWindowMenuOpen, setAgentWindowMenuOpen] = useState(false);
 	// Right-click opens the menu. Left-click on the same trigger asks Radix to
 	// open it too; only a gesture we just marked may do that.
@@ -177,6 +178,7 @@ export const TitleBar = memo(function TitleBar({
 										variant="ghost"
 										size="icon-sm"
 										data-tb-agent
+										data-ui-action="ai.sidebar.toggle"
 										data-hint
 										data-hint-priority="1"
 										aria-label={
@@ -203,12 +205,16 @@ export const TitleBar = memo(function TitleBar({
 											onToggleAgent();
 										}}
 									>
-										<AgentLogo
-											template={agentTemplate}
-											className="size-3.5"
-											iconClassName="size-3"
-											plain
-										/>
+										{chatMode ? (
+											<ChatGPTIcon className="size-3.5" />
+										) : (
+											<AgentLogo
+												template={agentTemplate}
+												className="size-3.5"
+												iconClassName="size-3"
+												plain
+											/>
+										)}
 									</Button>
 								</DropdownMenuTrigger>
 							</TooltipTrigger>
@@ -232,14 +238,7 @@ export const TitleBar = memo(function TitleBar({
 							}}
 						>
 							<DropdownMenuItem
-								onSelect={() => {
-									void openChatGptSidebar();
-								}}
-							>
-								<ChatGPTIcon className="size-3.5" />
-								{t("tabs.contextOpenChatGpt")}
-							</DropdownMenuItem>
-							<DropdownMenuItem
+								data-ui-action="ai.sidebar.moveToWindow"
 								onSelect={() => {
 									void moveFeatureToWindow("agent");
 								}}

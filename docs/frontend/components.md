@@ -69,6 +69,7 @@ Agent / Reasoning 消息里的 Markdown：`Streamdown` + `PlainTable` / `PlainCo
 - 用 shadcn / Radix 组件或原生元素，不要用无 role 的 `div` 承接点击。
 - 只有图标的按钮必须有 `aria-label`（文案走 `t()`），可同时给 `title`。
 - 测试流程里会用到的控件加 `data-ui-action`，命名为 `<域>.<对象>.<动作>`，如 `chatgpt.selection.ask`、`pdf.viewport`。同一时刻同一 ID 只出现一处可见控件；列表行等重复控件靠名称加 `occurrence` 区分，或在 ID 里带上稳定的业务键。
+- Agent 历史行使用 `agent.session.open:<rowKey>` / `rename:<rowKey>` / `delete:<rowKey>`，`rowKey=encodeURIComponent(item.id)`。重命名输入、保存和取消为 `agent.session.rename.input` / `.save` / `.cancel`；删除确认和取消为 `agent.session.delete.confirm` / `.cancel`。悬停淡出的行操作仍保留命中区域，并在行内获得焦点时显示；不能用 `pointer-events:none` 屏蔽 CLI 的命中测试。
 - 滑动条优先用原生 `<input type="range">`，并通过关联 `<label>` 或 `aria-label` 命名、加 `data-ui-action`（如 `pdf.zoom.slider`、`settings.appearance.fontSize`）。自绘滑块必须实现 `role=slider`、`aria-valuenow/min/max` 和方向键、Home / End，`ui slide` 依赖这套键盘约定。
 - 只在悬停时渲染的入口（如面包屑的子项候选）、拖拽、画布上的手势，要在命令面板、快捷键或 CLI 子命令中提供等价操作。
 - 操作完成后，界面状态要能被下一次 `ui actions` 观察到（出现新控件、标签、选中态）；失败走 `notifyError` 并写日志。

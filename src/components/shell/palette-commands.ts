@@ -29,7 +29,7 @@ import {
 	openSettingsWindow,
 } from "@/lib/shell/settings-window";
 import { layout, toggleSidebar, uiStore } from "@/lib/shell/ui-store";
-import { toggleChat } from "@/lib/shell/ui-window-actions";
+import { toggleAiSidebarMode, toggleChat } from "@/lib/shell/ui-window-actions";
 import { getActiveTexEditor } from "@/lib/tex/editor-navigation";
 import {
 	createNewVault,
@@ -54,6 +54,10 @@ import {
 import { toggleWorkspaceMode } from "@/lib/workspace/mode-switch";
 import { getActiveTab } from "@/lib/workspace/store";
 import { resolveActivePdfHandle } from "@/lib/workspace/viewer/pdf-viewer-registry";
+import {
+	hasWritingSourcePanel,
+	toggleWritingSource,
+} from "@/lib/writing/source-panel";
 
 const hasVault = () => Boolean(getVaultPath());
 const selectedQuote = () =>
@@ -183,6 +187,13 @@ export const paletteCommands: AppCommand[] = [
 		run: () => toggleChat(),
 	},
 	{
+		id: "ai.sidebar.mode.toggle",
+		titleKey: "commands.aiSidebarModeToggle",
+		categoryKey: "commands.catView",
+		keywords: ["chat", "chatgpt", "codex", "agent", "mode", "切换"],
+		run: toggleAiSidebarMode,
+	},
+	{
 		id: "view.addSelectionToChat",
 		titleKey: "commands.viewAddSelectionToChat",
 		categoryKey: "commands.catView",
@@ -272,6 +283,14 @@ export const paletteCommands: AppCommand[] = [
 		run: () => {
 			toggleActiveMarkdownSource();
 		},
+	},
+	{
+		id: "writing.source.toggle",
+		titleKey: "commands.writingSourceToggle",
+		categoryKey: "commands.catEditor",
+		keywords: ["latex", "source", "pdf", "源码"],
+		when: hasWritingSourcePanel,
+		run: toggleWritingSource,
 	},
 	{
 		id: "writing.magic.source",

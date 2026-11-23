@@ -4,6 +4,8 @@ export type SettingsSection =
 	| "activity"
 	| "appearance"
 	| "agent"
+	| "skills"
+	| "mcp"
 	| "translate"
 	| "layout"
 	| "experimental"

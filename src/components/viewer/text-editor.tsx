@@ -520,6 +520,7 @@ export function TextEditor({
 			activate: panelId
 				? () => {
 						dockHandle()?.activatePanel(panelId);
+						writingSelectionGroup?.revealSource();
 					}
 				: undefined,
 		});
@@ -530,7 +531,7 @@ export function TextEditor({
 			unregisterEditor();
 			unregisterBuffer();
 		};
-	}, [path, panelId, texLiveOwner]);
+	}, [path, panelId, texLiveOwner, writingSelectionGroup]);
 
 	// Mounted TeX buffer owns the sidebar outline and the click-to-jump
 	// target, including while the PDF tab is the one in front. Runs after

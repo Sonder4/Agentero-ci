@@ -28,8 +28,11 @@ export type ShortcutId =
 	/** ⇧⌘P — run app commands */
 	| "commandPalette"
 	| "toggleMarkdownSource"
+	| "writing.source.toggle"
 	| "toggleSidebar"
 	| "toggleChat"
+	| "cycleAgentPermission"
+	| "ai.sidebar.mode.toggle"
 	/** ⌘K — in-page Quick chat (Ask) from the live selection */
 	| "quickChat"
 	/** ⇧⌘L — pin the live selection into the Agent context and focus the composer */
@@ -86,6 +89,14 @@ export type ShortcutDef = {
 };
 
 export const SHORTCUTS: ShortcutDef[] = [
+	{
+		id: "cycleAgentPermission",
+		group: "Editor",
+		key: "y",
+		meta: true,
+		shift: true,
+		whenSettingsClosed: true,
+	},
 	{
 		id: "settings",
 		group: "App",
@@ -246,6 +257,14 @@ export const SHORTCUTS: ShortcutDef[] = [
 		whenSettingsClosed: true,
 	},
 	{
+		id: "writing.source.toggle",
+		group: "Editor",
+		key: "e",
+		meta: true,
+		alt: true,
+		whenSettingsClosed: true,
+	},
+	{
 		id: "toggleSidebar",
 		group: "Navigation",
 		// Apple Mail / Preview family uses ⌥⌘S; many Mac productivity apps use ⌘B.
@@ -261,6 +280,14 @@ export const SHORTCUTS: ShortcutDef[] = [
 		// ⌘L — toggle the right sidebar independently of the selection.
 		key: "l",
 		meta: true,
+		whenSettingsClosed: true,
+	},
+	{
+		id: "ai.sidebar.mode.toggle",
+		group: "Navigation",
+		key: "l",
+		meta: true,
+		alt: true,
 		whenSettingsClosed: true,
 	},
 	{

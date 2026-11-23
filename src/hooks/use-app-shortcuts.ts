@@ -78,6 +78,14 @@ export function useAppShortcuts(
 			key: string,
 		) => {
 			if (document.querySelector("[data-shortcut-recording]")) return false;
+			if (id === "cycleAgentPermission") {
+				return (
+					target instanceof Element &&
+					target.closest(
+						"[data-agent-composer-input][contenteditable=true]",
+					) !== null
+				);
+			}
 			if (target instanceof Element && target.closest("[data-shortcut-search]"))
 				return false;
 			if (shortcutBelongsToTextField(id, { key, target })) return false;
@@ -112,6 +120,8 @@ export function useAppShortcuts(
 				settingsOpen: modalOverlayOpenRef.current,
 			});
 			if (!id) return;
+			if (id === "cycleAgentPermission" && (event.repeat || event.isComposing))
+				return;
 
 			// Text fields keep their editor-native combos — ⌘⌫ delete-to-line,
 			// ⌘← / ⇧⌘← line jumps, ⌘X/⌘V native cut/paste, ⌥A composed chars,

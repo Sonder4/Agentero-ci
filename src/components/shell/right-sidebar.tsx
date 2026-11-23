@@ -1,11 +1,19 @@
 /**
- * Right rail: Agent chat.
+ * Shared AI rail: ChatGPT web and the current Agent, retained across modes.
  * Subscribes to stores directly.
  */
 
 import { lazy, Suspense, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { ChatGptSidebarPanel } from "@/components/chatgpt/chatgpt-sidebar-panel";
+import { AgentLogo } from "@/components/agent/agent-logo";
+import { ChatGPTIcon } from "@/components/agent/open-in-chat";
+import {
+	useWindowCaptionInRail,
+	WindowCaptionButtons,
+	WindowCaptionInRailContext,
+} from "@/components/shell/window-caption-buttons";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
 	useLibraryStore,
 	useSettings,
@@ -15,7 +23,15 @@ import {
 } from "@/hooks/use-app-stores";
 import { cn } from "@/lib/core/utils";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
-import { setAgentPanelMounted, setRightSidebarTab } from "@/lib/shell/ui-store";
+import {
+	setAgentPanelMounted,
+	setChatGptPanelMounted,
+	setRightSidebarTab,
+} from "@/lib/shell/ui-store";
+import {
+	openRightTab,
+	selectAiSidebarMode,
+} from "@/lib/shell/ui-window-actions";
 import { openCitation } from "@/lib/workspace/actions";
 
 // The Agent panel is lazy-loaded: it isn't mounted until the agent sidebar is
@@ -23,6 +39,11 @@ import { openCitation } from "@/lib/workspace/actions";
 const AgentPanel = lazy(() =>
 	import("@/components/agent/agent-panel").then((m) => ({
 		default: m.AgentPanel,
+	})),
+);
+const ChatGptSidebarPanel = lazy(() =>
+	import("@/components/chatgpt/chatgpt-sidebar-panel").then((m) => ({
+		default: m.ChatGptSidebarPanel,
 	})),
 );
 
@@ -36,6 +57,7 @@ function handleAgentOpenSource(source: string): void {
 
 export function RightSidebar() {
 	const { t } = useTranslation(["app"]);
+	const captionInRail = useWindowCaptionInRail();
 	const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen);
 	const rightSidebarTab = useUiStore((s) => s.rightSidebarTab);
 	const agentPanelMounted = useUiStore((s) => s.agentPanelMounted);
@@ -65,57 +87,114 @@ export function RightSidebar() {
 		}
 	}, [rightSidebarTab]);
 
+	useEffect(() => {
+		if (!rightSidebarOpen) return;
+		if (rightSidebarTab === "chatgpt") setChatGptPanelMounted(true);
+		else setAgentPanelMounted(true);
+	}, [rightSidebarOpen, rightSidebarTab]);
+
 	// Singleton feature windows own the surface — do not also host in the rail.
 	const agentInWindow = Boolean(featurePoppedOut.agent);
 
 	return (
-		<>
+		<Tabs
+			value={rightSidebarTab === "chatgpt" ? "chatgpt" : "agent"}
+			onValueChange={(mode) => {
+				selectAiSidebarMode(mode === "chatgpt" ? "chat" : "codex");
+			}}
+			className={cn("h-full min-h-0 gap-0", !rightSidebarOpen && "hidden")}
+		>
+			<div
+				className={cn(
+					"flex h-10 shrink-0 items-center border-b pl-2",
+					!captionInRail && "pr-2",
+				)}
+			>
+				<TabsList aria-label={t("labels.aiMode")} className="h-7!">
+					<TabsTrigger
+						value="chatgpt"
+						data-ui-action="ai.sidebar.mode.chat"
+						className="gap-1.5 px-2 text-xs motion-reduce:transition-none"
+					>
+						<ChatGPTIcon className="size-3.5" />
+						Chat
+					</TabsTrigger>
+					<TabsTrigger
+						value="agent"
+						data-ui-action="ai.sidebar.mode.codex"
+						className="gap-1.5 px-2 text-xs motion-reduce:transition-none"
+					>
+						<AgentLogo template="codex-acp" className="size-3.5" plain />
+						Codex
+					</TabsTrigger>
+				</TabsList>
+				<div
+					className="min-w-0 flex-1 self-stretch"
+					data-tauri-drag-region={captionInRail ? "" : undefined}
+				/>
+				{captionInRail && <WindowCaptionButtons className="[&>button]:w-8" />}
+			</div>
 			{/* Keep AgentPanel alive when switching rail tabs, but never while
 			    the agent singleton window is open. */}
 			{!agentInWindow &&
 				(agentPanelMounted ||
 					(rightSidebarOpen && rightSidebarTab === "agent")) && (
-					<div
+					<TabsContent
+						value="agent"
+						forceMount
 						className={cn(
-							"h-full min-h-0",
+							"min-h-0 overflow-hidden",
 							(!rightSidebarOpen || rightSidebarTab !== "agent") && "hidden",
 						)}
 					>
 						<Suspense fallback={null}>
-							<AgentPanel
-								vaultPath={vaultPath}
-								selectedPath={selectedPath}
-								selectedPaperTitle={selectedPaperTitle}
-								vaultMarkdownPaths={vaultMdFiles}
-								vaultDirectoryPaths={vaultDirPaths}
-								vaultPaperPaths={vaultPaperPaths}
-								paperMetaByRelPath={paperMetaByRelPath}
-								paperTreeLabelMode={paperTreeLabelMode}
-								className="min-h-0 h-full"
-								title={t("labels.agent")}
-								autoFocus={rightSidebarOpen && rightSidebarTab === "agent"}
-								onOpenAgentSettings={onOpenAgentSettings}
-								onOpenSource={handleAgentOpenSource}
-							/>
+							<WindowCaptionInRailContext.Provider value={false}>
+								<AgentPanel
+									vaultPath={vaultPath}
+									selectedPath={selectedPath}
+									selectedPaperTitle={selectedPaperTitle}
+									vaultMarkdownPaths={vaultMdFiles}
+									vaultDirectoryPaths={vaultDirPaths}
+									vaultPaperPaths={vaultPaperPaths}
+									paperMetaByRelPath={paperMetaByRelPath}
+									paperTreeLabelMode={paperTreeLabelMode}
+									className="min-h-0 h-full"
+									title={t("labels.agent")}
+									autoFocus={rightSidebarOpen && rightSidebarTab === "agent"}
+									onOpenAgentSettings={onOpenAgentSettings}
+									onOpenSource={handleAgentOpenSource}
+								/>
+							</WindowCaptionInRailContext.Provider>
 						</Suspense>
-					</div>
+					</TabsContent>
 				)}
+			{agentInWindow && rightSidebarTab === "agent" && (
+				<TabsContent value="agent" className="flex items-center justify-center">
+					<Button
+						variant="ghost"
+						data-ui-action="ai.sidebar.codex.focusWindow"
+						onClick={() => openRightTab("agent")}
+					>
+						{t("windows.titleAgent")}
+					</Button>
+				</TabsContent>
+			)}
 			{chatgptPanelMounted && (
-				<div
+				<TabsContent
+					value="chatgpt"
+					forceMount
 					className={cn(
-						"h-full min-h-0",
+						"min-h-0 overflow-hidden",
 						(!rightSidebarOpen || rightSidebarTab !== "chatgpt") && "hidden",
 					)}
 				>
-					<ChatGptSidebarPanel
-						active={rightSidebarOpen && rightSidebarTab === "chatgpt"}
-						onOpenAgent={() => {
-							setRightSidebarTab("agent");
-							setAgentPanelMounted(true);
-						}}
-					/>
-				</div>
+					<Suspense fallback={null}>
+						<ChatGptSidebarPanel
+							active={rightSidebarOpen && rightSidebarTab === "chatgpt"}
+						/>
+					</Suspense>
+				</TabsContent>
 			)}
-		</>
+		</Tabs>
 	);
 }

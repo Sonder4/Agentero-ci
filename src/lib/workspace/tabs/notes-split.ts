@@ -31,6 +31,12 @@ export function isPaperContentTab(tab: DocTab | null): boolean {
 	return tabNotesEligible(tab);
 }
 
+function paperDirForNotes(notesPath: string): string {
+	const path = normalizeTabPath(notesPath);
+	const suffix = normalizeTabPath("/NOTES.md");
+	return path.endsWith(suffix) ? path.slice(0, -suffix.length) : path;
+}
+
 /** Center Markdown mode while a paper is open edits its NOTES.md live. */
 export function tabIsPaperNotes(tab: DocTab | null): boolean {
 	if (tab?.mode !== "markdown" || !tab.notesPath) {
@@ -38,7 +44,7 @@ export function tabIsPaperNotes(tab: DocTab | null): boolean {
 	}
 	const tabPath = normalizeTabPath(tab.path);
 	const notesPath = normalizeTabPath(tab.notesPath);
-	const paperDir = notesPath.replace(/\/notes\.md$/, "");
+	const paperDir = paperDirForNotes(notesPath);
 	return tabPath === notesPath || tabPath === paperDir;
 }
 
@@ -52,7 +58,7 @@ export function tabIsPaperNoteDocument(tab: DocTab | null): boolean {
 	if (tab?.mode !== "markdown" || !tab.notesPath || tab.kind === "paper") {
 		return false;
 	}
-	const paperDir = normalizeTabPath(tab.notesPath).replace(/\/notes\.md$/, "");
+	const paperDir = paperDirForNotes(tab.notesPath);
 	const tabPath = normalizeTabPath(tab.path);
 	return (
 		tabPath === normalizeTabPath(tab.notesPath) ||

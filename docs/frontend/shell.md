@@ -1,23 +1,26 @@
 # 工作台壳
 
-PDF 和写作项目面板可从布局菜单、命令面板或 Shift+F11 进入全屏阅读（活动标签是论文 PDF 或写作项目时，窗口导航栏的布局按钮旁另有全屏入口 `workspace.fullscreen.toggle`，见 [写作](writing.md)）：保存当前侧栏开合与宽度、面板最大化和窗口全屏状态，收起左侧 Vault 栏，隐藏标题栏、工作区标签与路径、PDF 工具栏和非必要悬浮入口；右侧 AI 栏保留在全屏页面中（已打开的保持原标签和宽度，未打开的以 Agent 标签打开）。页码、缩放、退出控件在指针移动或键盘聚焦时出现，空闲后淡出；聚焦或悬停在控件上、或有弹出菜单 / 浮层打开时不隐藏。PDF 和写作面板共用 `src/hooks/use-auto-hide-chrome.ts` 判断何时显示。Esc、退出按钮或再次按 Shift+F11 恢复进入前的窗口和布局；系统退出全屏时也结束沉浸状态。临时布局不写入用户偏好。
+PDF 和写作项目面板可从布局菜单、命令面板或 Shift+F11 进入全屏阅读（活动标签是论文 PDF 或写作项目时，窗口导航栏的布局按钮旁另有全屏入口 `workspace.fullscreen.toggle`，见 [写作](writing.md)）：保存当前侧栏开合与宽度、面板最大化和窗口全屏状态，收起左侧 Vault 栏，隐藏标题栏、工作区标签与路径、PDF 工具栏和非必要悬浮入口；右侧 AI 栏保留在全屏页面中（已打开的保持原标签和宽度，未打开的以最后选择的 Chat / Codex 模式打开）。页码、缩放、退出控件在指针移动或键盘聚焦时出现，空闲后淡出；聚焦或悬停在控件上、或有弹出菜单 / 浮层打开时不隐藏。PDF 和写作面板共用 `src/hooks/use-auto-hide-chrome.ts` 判断何时显示。Esc、退出按钮或再次按 Shift+F11 恢复进入前的窗口和布局；系统退出全屏时也结束沉浸状态。临时布局不写入用户偏好。
 
 布局 → 阅读仍是窗口内的侧栏收起和面板最大化。全屏阅读让整个应用窗口铺满当前屏幕。Windows 主窗口本身无边框；其它仍有原生边框的窗口进入全屏时移除装饰，退出后恢复。F11 单独切换 Windows 窗口全屏；沉浸中按 F11 先退出沉浸并恢复进入前的窗口状态。
 
-全屏中可从页面右下角随指针显现的 Agent 图标（`workspace.fullscreen.agent`）或聊天快捷键收起或重新打开 AI 栏。PDF 和源码划词仍可提问、加入对话或使用该选区支持的其他操作。退出全屏时恢复侧栏原有的开合、宽度和标签，聊天内容保留。
+全屏中可从页面右下角随指针显现的 AI 侧栏图标（`workspace.fullscreen.agent`）或聊天快捷键收起或重新打开 AI 栏。PDF 和源码划词仍可提问、加入对话或使用该选区支持的其他操作。退出全屏时恢复侧栏原有的开合和宽度，保留全屏中最后选择的 Chat / Codex 模式与聊天内容。
 
 ## 布局
 
 - **左栏**：文件树 + Paper Info（选中论文时显示，或在 Library 中悬停某行时预览该论文；切换到非论文文档时自动隐藏；无卡片容器、常驻 collapsible，点标题行即可折叠，高度 200ms 过渡；上边缘可拖拽调整高度，`preserve-pixel-size`；内容区可滚动但不显示滚动条；文件树多选时复用固定高度标题栏显示批量操作，不压缩或遮挡树；arXiv 论文在资源按钮区显示两行外链：首行 arXiv PDF、alphaXiv、魔搭论文解读与知乎提问入口（仅 DOI 标识的论文把 arXiv 卡片换成 `doi.org` DOI 卡片），次行 GitHub（填写 `code_repo` 时）、Hugging Face 论文页（由 arXiv 标识派生）与 OpenReview；标题行右侧显示可复制的 arXiv ID 或 DOI；窄宽度下资源按钮退化为仅图标；元信息修改入口位于 Info 底部）。当前文件属于一个 LaTeX 项目时，这一块换成 项目结构大纲（编译、诊断和日志位于项目内嵌预览顶部的工具栏）。项目根与编译相同：`% !TEX root`、自身的 `\documentclass` / `\begin{document}`、或反向 `\input` / `\include` 找到的根文件；范围是该根文件所在目录，章节子目录、图片和 PDF 都算在内。没找到新根时沿用上一份 TeX，所以查看 PDF 不会收起面板。旁边的笔记不会因为库里另有一份 `thesis/` 而出现面板。编译引擎在标题右侧的设置里（根文件的 `% !TEX program` 优先，否则记住这个项目上次的选择，再否则 XeLaTeX），平时不出现在命令区。实时预览是开关，不改编译引擎。Library 悬停不再覆盖它；离开该项目后 Paper Info 按原规则恢复。Cool Papers / Kimi 解析入口在论文 `NOTES.md` 的 Markdown 工具栏，不在 Paper Info。左右栏共用 `bg-sidebar` 材质，与中间内容区分层。
 - **中间**：无 Vault 欢迎页；有 Vault 时为全局 Dockview（见 [workspace.md](workspace.md)）。Dock 页签条略软于实色 muted，活动页签用 `background` 抬起；页签按下有轻 opacity 反馈。
-- **右栏**（可选）：Agent / 批注（`bg-sidebar`，与左栏同色）。
+- **右栏**（可选）：统一 AI 侧栏（`bg-sidebar`，与左栏同色），顶端用上游 shadcn Tabs 切换 **Chat** / **Codex**。Chat 是 ChatGPT 网页；Codex 承载现有 Agent 面板，继续使用用户选择的 Claude / Codex / dsh / Pi 等 Agent。
+  - 稳定控件 ID 是 `ai.sidebar.mode.chat` / `ai.sidebar.mode.codex`。切换只隐藏内容，首次选择 Chat 才加载组件并创建原有原生 WebView；来回切换不导航、退出登录、清空草稿或关闭 Agent 流。
+  - 最后模式存入现有 shell layout 偏好的 `aiModes[windowLabel]`，新窗口缺省 Codex。标题栏 `ai.sidebar.toggle` 按最后模式开关侧栏，图标随模式改变；打开 Chat 或切换模式不改布局预设。
+  - `chatgpt.open`、原有 ChatGPT CLI、划词提问、引用、deep link 和 open-in-chat 都通过同一 Chat 入口；ChatGPT 仍由主窗口持有，其他窗口的请求沿原通道交回主窗。`ai.sidebar.mode.toggle` 同时注册为命令面板命令和快捷键。
   - 参考文献与版面解析已移入 PDF 阅读器左侧浮层面板（见 [pdf.md](pdf.md)），不再占用右栏。
-  - **移至新窗口**：标题栏右栏功能图标 **右键** →「移动至新窗口」→ 单例 `feature-{view}` Webview；主窗右栏收起。工具视图默认 **跟随主窗当前激活文档**（`workspace:active-changed`）。
+  - **移至新窗口**：标题栏右栏功能图标 **右键** →「移动至新窗口」→ 单例 `feature-{view}` Webview；弹出的 `feature-agent` 保持 Agent-only；Chat 留在主窗，Agent 弹出时侧栏仍可切换至 Chat。工具视图默认 **跟随主窗当前激活文档**（`workspace:active-changed`）。
 - 左右栏折叠：`⌥⌘S` / `⌘L`（不重叠）。折叠/展开直接切换 panel 布局，不做宽度过渡：栏宽逐帧变化会让 Dockview 与 PDF fit-width 在动画结束后二次重排，观感像来回缩放（#757）。
 - **分隔条常驻**：左右栏的分隔条（`ResizableHandle`）不随收起状态卸载，收起时改为 `w-0 opacity-0 pointer-events-none` + `disabled` 隐藏。收起可以由「把分隔条拖到 0」触发；如果这时同步卸载正在拖的 Separator，`react-resizable-panels` 4.12.2 会保留陈旧布局，之后 `expand()` / `resize()` 静默失败，展开后分隔条无法再拖动（#1163）。详见 [bug_fix/rail-separator-unmount.md](../bug_fix/rail-separator-unmount.md)。
-- **标题栏**：`bg-background/75` + `backdrop-blur-xl` + `backdrop-saturate-150`（`supports-backdrop-blur` 回退更实色；`prefers-reduced-transparency` 下实色无 blur）。macOS 左侧留出避让原生三色按钮的拖拽条（`TrafficLightSpacer`，主窗 / 功能窗 / 文档弹出窗 / 设置窗共用），进入原生全屏（绿灯按钮）后三色按钮隐藏，该条收窄为常规 8px，避免首个控件被顶到 ~92px；进出全屏由 tao 的 resize 事件重新查询 `isFullscreen()`。Windows 主窗口（`main` 与新建的 `agentero-*`）无系统标题栏：最小化 / 最大化 / 关闭（`window.caption.minimize` / `maximize` / `close`，`src/components/shell/window-caption-buttons.tsx`）画在顶行最右端。打开 Vault 且有标签时（Windows / Linux），不再单独占一行标题栏：左栏顶行放侧栏开关和「阅读 / 写作」切换（`src/components/shell/sidebar-navigation.tsx`），左栏收起时这两个控件移到左上角分组的标签行开头；布局、全屏、Agent、设置和窗口按钮放在右上角分组的标签行末尾，阅读和写作两种模式一致。若右侧 Agent 栏打开，窗口按钮在 Agent 标题栏末尾；顶部空白处（含 Dock 顶行空白、Agent 标题）拖动窗口，双击最大化。Windows 11 悬停最大化按钮的贴靠布局浮层不可用，可用 Win+方向键或拖到屏幕边缘。设置、文档和功能窗仍用原生边框。右侧：更新指示器、窗口布局菜单、Agent 切换；有新版本可更新时显示更新指示器按钮（见 [settings.md](settings.md) 「应用更新」）。布局菜单提供 **Agent**（PDF / Agent `2:1`）、**笔记**（左栏不动，收起右栏，中间 PDF / Notes）和 **阅读**（沉浸阅读）三种预设。预设和进入、退出阅读都走 `use-shell-layout.ts` 的 `applyLayoutMode`。**阅读**不再依赖当前是不是标准双列：它折叠左右栏后调用 Dockview `maximizeGroup` 把当前活动分组铺满工作区，其它分栏和标签保持挂载但隐藏；再次点击 **阅读** 或切换到其它预设时，按进入前的预设 / 自定义栏位和宽度原样恢复（#764）。Agent / 笔记预设只调整 panel 宽度并开关当前论文的 Notes / Agent，不关闭其它 PDF tab。菜单项用 `onSelect` 触发，因此 `custom` 状态下重复点击同一预设、或再次点击已选中的 **阅读** 也会生效。
+- **标题栏**：`bg-background/75` + `backdrop-blur-xl` + `backdrop-saturate-150`（`supports-backdrop-blur` 回退更实色；`prefers-reduced-transparency` 下实色无 blur）。macOS 左侧留出避让原生三色按钮的拖拽条（`TrafficLightSpacer`，主窗 / 功能窗 / 文档弹出窗 / 设置窗共用），进入原生全屏（绿灯按钮）后三色按钮隐藏，该条收窄为常规 8px，避免首个控件被顶到 ~92px；进出全屏由 tao 的 resize 事件重新查询 `isFullscreen()`。Windows 主窗口（`main` 与新建的 `agentero-*`）无系统标题栏：最小化 / 最大化 / 关闭（`window.caption.minimize` / `maximize` / `close`，`src/components/shell/window-caption-buttons.tsx`）画在顶行最右端。打开 Vault 且有标签时（Windows / Linux），不再单独占一行标题栏：左栏顶行放侧栏开关和「阅读 / 写作」切换（`src/components/shell/sidebar-navigation.tsx`），左栏收起时这两个控件移到左上角分组的标签行开头；布局、全屏、AI 侧栏、设置和窗口按钮放在右上角分组的标签行末尾，阅读和写作两种模式一致。若右侧 AI 栏打开，窗口按钮在模式切换行末尾（最窄侧栏使用紧凑按钮宽度）；顶部空白处（含 Dock 顶行空白、AI 栏模式行）拖动窗口，双击最大化。Windows 11 悬停最大化按钮的贴靠布局浮层不可用，可用 Win+方向键或拖到屏幕边缘。设置、文档和功能窗仍用原生边框。右侧：更新指示器、窗口布局菜单、AI 侧栏开关；有新版本可更新时显示更新指示器按钮（见 [settings.md](settings.md) 「应用更新」）。布局菜单提供 **Agent**（PDF / Agent `2:1`）、**笔记**（左栏不动，收起右栏，中间 PDF / Notes）和 **阅读**（沉浸阅读）三种预设。预设和进入、退出阅读都走 `use-shell-layout.ts` 的 `applyLayoutMode`。**阅读**不再依赖当前是不是标准双列：它折叠左右栏后调用 Dockview `maximizeGroup` 把当前活动分组铺满工作区，其它分栏和标签保持挂载但隐藏；再次点击 **阅读** 或切换到其它预设时，按进入前的预设 / 自定义栏位和宽度原样恢复（#764）。Agent / 笔记预设只调整 panel 宽度并开关当前论文的 Notes / Agent，不关闭其它 PDF tab。菜单项用 `onSelect` 触发，因此 `custom` 状态下重复点击同一预设、或再次点击已选中的 **阅读** 也会生效。
 - **布局宽度记忆**：手动拖拽调整过的左栏宽度按布局模式各记一份，AI 右栏宽度全局只记一份；都以窗口宽度比例持久化在 localStorage `agentero.shellLayout.v1`（`layout-persist.ts` 的 `widths[slot].left` / `aiWidth`）。重进该布局、切换预设或重启应用，AI 栏都沿用最后一次拖出的宽度，不再回落到 320px 默认值；恢复时按面板 min/max 收窄 clamp，双击分隔条重置也会被记住。提交走 `ResizableGroup.onLayoutChanged` 且只认 `isUserInteraction`（拖拽释放 / 键盘调整），程序化预设应用、挂载回声与窗口重排不写入；拖到折叠（< 80px）不污染记忆宽度。布局模式本身与折叠态一并持久化，启动时在 `boot()` 经 `initShellLayoutFromPrefs()` 预置，首帧即上次布局。旧数据里按布局保存的右栏宽度会在读取时迁移为全局 `aiWidth`（优先当前布局，其次 custom）。
-  - 手动修改后模式变为 `custom`，但左栏宽度仍归属最近选择的预设；`lastPreset` 一并保存，重启后恢复相同的左栏宽度槽位，后续拖动继续更新该预设。AI 栏宽度与布局无关，不再需要 `lastPreset` 归属。进入 `custom` 时同时快照左右栏折叠态。所有会改变折叠态的入口（`⌥⌘S` / `⌘L`、布局菜单外展开右栏、PDF pin 打开 Agent、聚焦侧栏展开左栏）都同样切到 `custom` 并持久化；功能窗口承接时不影响主窗布局。
+  - 手动修改后模式变为 `custom`，但左栏宽度仍归属最近选择的预设；`lastPreset` 一并保存，重启后恢复相同的左栏宽度槽位，后续拖动继续更新该预设。AI 栏宽度与布局无关，不再需要 `lastPreset` 归属。进入 `custom` 时同时快照左右栏折叠态。左侧栏手动调整继续切到 `custom` 并持久化；AI 侧栏开关、模式切换和 ChatGPT / Agent 打开入口保留当前布局预设，仅在原本已是 `custom` 时记录折叠态。功能窗口承接时不影响主窗布局。
   - 宽度比例统一以窗口宽度为基准（保存用面板实测 px ÷ 窗口宽，恢复按窗口宽 × 比例再 clamp），保存与恢复共用同一基准，双击重置直接提交已知的重置目标。主窗口的尺寸、位置和最大化状态由 `tauri-plugin-window-state` 持久化（仅跟踪 `main`），重启时先恢复窗口状态，再按窗口宽度换算栏宽比例。macOS 的恢复 / 最大化动画可能晚于前端首帧：启动后 2 秒内窗口尺寸若继续变化，会在 resize 稳定后按比例重排一次左右栏；之后窗口缩放仍按 `preserve-pixel-size` 保持像素宽度。
   - 切换预设时先更新归属，再应用折叠状态；没有记忆宽度的左栏使用 200px 默认值，Agent 预设首次展开右栏按阅读区域的 1/3，之后统一按全局 `aiWidth`。重新展开时优先按当前窗口宽度换算已保存比例，避免沿用过期像素值。
   - 左栏随 Vault 有无条件挂载。启动或切换 Vault 后，在面板注册完成的下一帧重新读取当前槽位的保存比例并应用左栏宽度（保留折叠态）；不只依赖 App 首次渲染的 `initialLeftPx` 或面板库内部布局缓存。该程序化恢复不写回用户宽度。
@@ -98,7 +101,8 @@ PDF 和写作项目面板可从布局菜单、命令面板或 Shift+F11 进入�
 | `⌘←` | 折叠当前选中文件夹 |
 | `⇧⌘←` | 折叠树到默认状态 |
 | `⌥⌘S` | 开关左侧边栏（`⌘B` 别名仅在非文字输入区生效） |
-| `⌘L` | 开关右侧栏，保留当前选区 |
+| `⌘L` | 按最后模式开关 AI 侧栏，保留当前选区 |
+| `⌥⌘L`（Windows / Linux：`Ctrl+Alt+L`） | 切换 Chat / Codex；CLI：`ui shortcut ai.sidebar.mode.toggle`，命令面板同名 ID |
 | `⌘K` | 有划词工具栏时「快速对话」（页内 Ask） |
 | `⇧⌘L` | 固定当前选区为 Agent 上下文，打开 Agent 面板并聚焦输入框（无选区时只打开并聚焦） |
 | `F11` | **Windows only**：切换无边框全屏；再按一次退出。实现：`toggleBorderlessFullscreen`（`src/lib/shell/window-fullscreen.ts`） |

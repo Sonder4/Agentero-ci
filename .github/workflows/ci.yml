@@ -192,6 +192,7 @@ jobs:
               # headless packages in this job to share PDFium and artifacts.
               cargo test -p agentero-core -p agentero-mcp -p agentero-cli
               cargo build -p agentero-cli
+              node scripts/generate-cli-skill-reference.mjs --check
               ;;
             *)
               echo "::error::Unknown Rust CI task: ${{ matrix.task }}"

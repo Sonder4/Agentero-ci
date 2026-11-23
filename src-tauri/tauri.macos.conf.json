@@ -19,7 +19,12 @@
     ]
   },
   "bundle": {
-    "resources": ["adapters/**/*", "dictionary/*"],
+    "resources": [
+      "adapters/**/*",
+      "dictionary/*",
+      "skills/**/*",
+      "../templates/vault/.agents/skills/**/*"
+    ],
     "macOS": {
       "frameworks": ["pdfium/libpdfium.dylib"]
     }

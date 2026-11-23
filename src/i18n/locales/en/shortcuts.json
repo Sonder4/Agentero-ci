@@ -13,6 +13,7 @@
 		"editor": "Editor"
 	},
 	"labels": {
+		"cycleAgentPermission": "Cycle agent permission mode (composer)",
 		"settings": "Settings…",
 		"closeSheet": "Close dialog / sheet",
 		"zoomIn": "Zoom in",
@@ -34,6 +35,8 @@
 		"commandPalette": "Command palette",
 		"toggleSidebar": "Show / hide sidebar",
 		"toggleChat": "Show / hide chat sidebar",
+		"writing": { "source": { "toggle": "Show or hide LaTeX source" } },
+		"ai": { "sidebar": { "mode": { "toggle": "Switch Chat / Codex" } } },
 		"quickChat": "Quick chat from selection",
 		"addSelectionToChat": "Add selection to chat and focus",
 		"focusSidebar": "Focus sidebar",

@@ -1,4 +1,5 @@
 import {
+	BookOpen,
 	Bot,
 	ChartColumn,
 	CloudUpload,
@@ -9,6 +10,7 @@ import {
 	Languages,
 	LayoutTemplate,
 	Paintbrush,
+	Plug,
 	Puzzle,
 	SlidersHorizontal,
 	Smartphone,
@@ -61,6 +63,8 @@ const PANE_LOADERS = {
 	activity: () => import("@/components/settings/panes/activity-pane"),
 	appearance: () => import("@/components/settings/panes/appearance-pane"),
 	agent: () => import("@/components/settings/panes/agent-pane"),
+	skills: () => import("@/components/settings/panes/skills-pane"),
+	mcp: () => import("@/components/settings/panes/mcp-management-pane"),
 	translate: () => import("@/components/settings/panes/translate-pane"),
 	layout: () => import("@/components/settings/panes/layout-pane"),
 	experimental: () => import("@/components/settings/panes/experimental-pane"),
@@ -110,6 +114,14 @@ const AppearancePane = memo(
 );
 const AgentPane = memo(
 	lazy(() => PANE_LOADERS.agent().then((m) => ({ default: m.AgentPane }))),
+);
+const SkillsPane = memo(
+	lazy(() => PANE_LOADERS.skills().then((m) => ({ default: m.SkillsPane }))),
+);
+const McpManagementPane = memo(
+	lazy(() =>
+		PANE_LOADERS.mcp().then((m) => ({ default: m.McpManagementPane })),
+	),
 );
 const RemoteAgentPane = memo(
 	lazy(() =>
@@ -162,6 +174,8 @@ const NAV: {
 	{ id: "appearance", icon: Paintbrush },
 	{ id: "activity", icon: ChartColumn },
 	{ id: "agent", icon: Bot, dividerBefore: true },
+	{ id: "skills", icon: BookOpen },
+	{ id: "mcp", icon: Plug },
 	{ id: "translate", icon: Languages },
 	{ id: "layout", icon: LayoutTemplate },
 	{ id: "remote-access", icon: Smartphone },
@@ -423,6 +437,11 @@ export function SettingsContent({
 								<li className="relative z-10">
 									<button
 										id={`settings-nav-${item.id}`}
+										data-ui-action={
+											item.id === "skills" || item.id === "mcp"
+												? `settings.${item.id}.open`
+												: undefined
+										}
 										ref={(el) => {
 											if (el) navItemRefs.current[item.id] = el;
 											else delete navItemRefs.current[item.id];
@@ -571,6 +590,38 @@ export function SettingsContent({
 										onOpenDiagnostics={() => onSectionChange("doctor")}
 									/>
 								)}
+							</Suspense>
+						</div>
+					)}
+					{visitedSections.includes("skills") && (
+						<div
+							data-settings-pane
+							data-active={activeSection === "skills" ? "true" : "false"}
+							hidden={activeSection !== "skills"}
+						>
+							<Suspense fallback={<PaneFallback />}>
+								<SkillsPane
+									vaultPath={
+										hostContext.kind === "local" ? vaultPath : undefined
+									}
+								/>
+							</Suspense>
+						</div>
+					)}
+					{visitedSections.includes("mcp") && (
+						<div
+							data-settings-pane
+							data-active={activeSection === "mcp" ? "true" : "false"}
+							hidden={activeSection !== "mcp"}
+						>
+							<Suspense fallback={<PaneFallback />}>
+								<McpManagementPane
+									settings={settings}
+									patch={patch}
+									vaultPath={
+										hostContext.kind === "local" ? vaultPath : undefined
+									}
+								/>
 							</Suspense>
 						</div>
 					)}

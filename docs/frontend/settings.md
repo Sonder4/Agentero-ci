@@ -16,6 +16,26 @@
 - 加载策略：设置 webview 不加载完整 `App`，也不加载 PDF 引擎与 KaTeX（二者随 `App` 动态 import）。各分区 pane 按 `lazy()` 分 chunk；**当前分区**的 pane 与外壳并行预热（`preloadSettingsPane`），避免窗口刚可交互时才去拉 pane 而卡一下；其余分区首次访问才加载，已访问的保持挂载。
 - 通用页的「网络代理」是 Host 级配置，启用后用于 Host 创建的 HTTP(S)/SOCKS 请求，并同步注入本地与远端 Agent 进程的 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`，同时合并注入 `NO_PROXY=127.0.0.1,localhost,::1` 回环豁免（用户已有的 `NO_PROXY` 条目保留在前）——OpenCode 的 ACP CLI 经 127.0.0.1 访问自身 serve 子进程，回环流量不能走代理（[#638](../bug_fix/opencode-proxy-loopback-models.md)）。旧版 Settings → Agent 的代理配置会在首次启动时迁移。
 
+### Agent 列表的移除与恢复
+
+常用 Agent 行的「从 Agentero 移除」只删除注册项，并记录已移除的模板；不会卸载 CLI 或 npm 包。刷新目录、重新打开设置和重启后都不会因 PATH 中仍有命令而自动恢复。已移除的常用 Agent 收在「已移除的 Agent」中，可点恢复重新注册；自定义 Agent 移除后可用下方表单重新添加。恢复常用 Agent 使用模板默认启动配置，不保留被移除注册项的自定义环境覆盖。
+
+CLI：`ui click settings.agent.remove.<agent-id>` 移除，`ui click settings.agent.removed` 展开恢复列表，再 `ui click settings.agent.restore.<template-id>` 恢复。系统卸载仍是独立的卸载操作，清理列表时不要使用卸载按钮。
+
+### 技能
+
+技能页列出内置与我的技能。同名的用户技能优先。可以创建、从本地文件夹路径或 GitHub 单技能链接添加、打开目录、启用和停用。编辑和删除适用于用户技能。用户技能保存在 Agentero 数据目录的 `skills` 下。
+
+本地 Vault 和写作项目打开时自动同步，修改设置后同步已打开的本地 Vault 以及本次打开过的写作项目。可填绝对目录并点「立即同步技能」处理其他项目。完整技能目录复制到 `.agents/skills` 和 `.claude/skills`。托管 Pi 在下次启动 ACP 进程时从 Agentero 私有目录加载全局技能。
+
+原先自动播种的内置技能中，与历史发布完整匹配的目录会直接升级。手工改过的副本显示为项目覆盖。点「替换为内置版本」并确认后，原目录会先移动到该项目的 `.agentero/skill-backups/`。
+
+### MCP
+
+MCP 页管理全局的 stdio 与 Streamable HTTP 服务器，显示内置 Agentero 本机 MCP 的状态和开关。自定义服务器可编辑、启停或移除。启用状态应用于支持项目配置的所有 Agent。凭证字段编辑时保持掩码，删除字段可以清除对应值。
+
+打开本地 Vault 或写作项目时会合并项目配置。可以输入绝对路径，点「立即同步 MCP」处理其他项目。未认领的同名项目配置会保留并提示，修复格式错误后可重试。[项目路径和信任方式](../backend/mcp.md#项目服务器管理)
+
 ### 快捷键
 
 「快捷键」按应用 / 知识库 / 导航分组显示当前组合，平时只显示组合按钮。页顶搜索栏可输入命令文字，或按下 / 输入组合（如 `⌘L`、`cmd+l`）只显示对应绑定。悬停该行时，在组合左侧出现清除；只有用户改过的行才同时出现恢复。点击组合后直接按新键录入；Esc 取消，Tab 或失焦结束录制。标题处可恢复全部。与已有命令（含默认别名）冲突时显示命令名并保留原绑定；普通字母、输入法组合和原生编辑 / 系统窗口控制组合保留给输入与系统操作。
@@ -43,6 +63,12 @@
 - 材质：`bg-sidebar` / `border-sidebar-border`；选中项滑动高亮（`sidebar-primary`）+ `font-medium`；按压 `scale(0.98)`；方向键在导航项间移动。
 - 内容区：`overscroll-y-contain`；切换分区平滑滚回顶部（尊重 `prefers-reduced-motion`）；pane 进入短时 opacity 交叉淡入。
 - 主题预览卡：选中 inset ring + 按压缩放；slider 带 `aria-valuetext`。
+
+### Agent → Pi（Agentero 托管）
+
+在 Pi 区块选择 OpenAI 兼容或 Anthropic 兼容 API，填写供应商名称、Base URL、API key、模型 ID 和默认模型，再保存。保存时 Agentero 准备清单固定的 Pi 版本。Windows x64 首次下载约 59.1 MiB。缺少可用 Node 时可用同页的 Node 设置入口。保存后的密码框只提示已有密钥，填写新值可替换，选择「清除」再保存可移除。
+
+Agent 选择器中的 `Pi (Agentero)` 使用独立供应商和会话目录。本机安装的 Pi 保留独立条目。取消勾选「启用 Pi」并保存可禁用托管条目，现有默认 Agent 设置保留。
 
 ## 主要分类
 

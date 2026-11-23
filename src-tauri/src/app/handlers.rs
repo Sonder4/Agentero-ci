@@ -111,6 +111,11 @@ macro_rules! common_commands {
             crate::features::paper::import::commands::chat_import_extract,
             crate::features::paper::import::commands::skill_install,
             crate::features::paper::import::commands::skill_discard,
+            crate::features::vault::managed_skills::managed_skills_list,
+            crate::features::vault::managed_skills::managed_skills_conflicts,
+            crate::features::vault::managed_skills::managed_skills_replace,
+            crate::features::vault::managed_skills::managed_skills_change,
+            crate::features::vault::managed_skills::managed_skills_sync,
             crate::features::paper::import::commands::paper_import_local_pdf,
             crate::features::paper::import::commands::paper_resolve_identifier,
             crate::features::paper::import::commands::paper_stage_import_file,
@@ -185,6 +190,24 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::plugin_list,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::google_drive::gdrive_accounts,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::google_drive::gdrive_connect,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::google_drive::gdrive_rename,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::google_drive::gdrive_set_mobile_access,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::google_drive::gdrive_disconnect,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::google_drive::gdrive_list,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::google_drive::gdrive_import,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::google_drive::gdrive_download,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::google_drive::gdrive_create_sync_folder,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::online::plugin_online_status,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::online::plugin_online_configure,
@@ -257,6 +280,8 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::features::agent::commands::agent_warm,
             crate::features::agent::commands::agent_pi_project_trust_status,
             crate::features::agent::commands::agent_pi_project_trust_grant,
+            crate::features::agent::commands::agent_managed_pi_get,
+            crate::features::agent::commands::agent_managed_pi_save,
             crate::features::agent::commands::doctor_open_agent_login_terminal,
             crate::features::agent::commands::doctor_open_agent_cli_terminal,
             crate::integration::remote::commands::remote_connect,
@@ -313,6 +338,9 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::integration::connector::commands::connector_set_parent_dir,
             crate::integration::connector::commands::connector_set_port,
             crate::integration::mcp::commands::mcp_get_status,
+            crate::integration::mcp::managed::managed_mcp_list,
+            crate::integration::mcp::managed::managed_mcp_change,
+            crate::integration::mcp::managed::managed_mcp_sync,
             crate::integration::mcp::commands::mcp_set_enabled,
             crate::integration::mcp::commands::mcp_set_port,
             crate::integration::mcp::commands::mcp_set_vault,

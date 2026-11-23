@@ -168,7 +168,7 @@ Host 通过 Tauri event 向前端推送事件。文件系统、任务和菜单�
   - 写入默认 `AGENTS.md`（若不存在）。
   - 当 `thesis/` 不存在时写入 LaTeX 起手稿 `thesis/main.tex`（现有 `thesis/` 目录保持原样）；`data/` 为远端服务器数据预留的空目录。
   - 写入 **`.agents/README.md`**（若不存在；内容来自仓库 `templates/vault/.agents/`）。
-  - 种子 **bundled skills**：构建时自动发现 `templates/vault/.agents/skills/<id>/` 下的 Skill package 并内嵌，创建 Vault 时写入缺失文件；`agentero-cli` 按平台把 POSIX / Windows 模板映射到同一 `.agents/skills/agentero-cli/SKILL.md`。另写 `skills/README.md`。
+  - 本地 Vault 同步已启用的技能到 `.agents/skills`、`.claude/skills`。`agentero-cli` 来自 `src-tauri/skills/agentero-cli/`，同步包含 `references/`。后续刷新只更改所有权标记和内容摘要仍匹配的目录。修改 CLI flags 后用 `pnpm cli:skill-ref` 更新参考并提高 `SKILL.md` 的整数 `version`。
   - **不**创建根级 `PAPERS.md` / `library.bib`；已有第一方 `SKILL.md` 按 frontmatter 整数 `version` 升级（见 `vault_ensure`）；用户去掉/抬高 `version` 的修改与其它 `.agents/**` 文件保持原样。
   - 探测到 `claude` CLI 时创建 `.claude/skills → ../.agents/skills` 目录链接（Claude Code 只读项目内 `.claude/skills/`，详见 `vault_ensure` 策略）；已有同名条目保持原样。
   - 最近列表由前端在成功打开后写入 `localStorage`（`agentero-recent-vaults`）。

@@ -1,10 +1,80 @@
 {
 	"title": "Settings",
+	"managedPi": {
+		"title": "Pi (Agentero)",
+		"enabled": "Enable Pi",
+		"name": "Provider name",
+		"api": "API style",
+		"openai": "OpenAI-compatible",
+		"anthropic": "Anthropic-compatible",
+		"url": "Base URL",
+		"key": "API key",
+		"clearKey": "Clear",
+		"models": "Model IDs (one per line)",
+		"defaultModel": "Default model ID",
+		"apply": "Pi provider",
+		"save": "Save",
+		"saving": "Preparing Pi…",
+		"saved": "Pi settings saved"
+	},
+	"mcpManagement": {
+		"loopback": "Agentero local MCP",
+		"builtin": "Built-in",
+		"enable": "Enable",
+		"disable": "Disable",
+		"edit": "Edit server",
+		"add": "Add server",
+		"remove": "Remove",
+		"confirmRemove": "Remove {{name}} and its managed entries?",
+		"name": "Server name",
+		"command": "Executable",
+		"url": "HTTP URL without credentials",
+		"args": "Public arguments, one per line",
+		"envName": "Environment variable name",
+		"headerName": "Header name",
+		"secret": "Secret value",
+		"addEnv": "Add environment variable",
+		"addHeader": "Add header",
+		"save": "Save",
+		"sync": "Sync MCP now",
+		"synced": "Project MCP synced",
+		"failed": "MCP operation failed",
+		"invalidFields": "Each credential needs a unique name"
+	},
+	"skills": {
+		"localOverride": "Local copy of {{name}} overrides the built-in",
+		"replace": "Replace with built-in",
+		"confirmReplace": "Replace this project's skill with the built-in? The original directory will be backed up first.",
+		"backedUp": "Local skill backed up",
+		"builtin": "Built-in",
+		"mine": "Mine",
+		"shadowed": "Overridden by your skill",
+		"overrides": "Overrides a built-in skill",
+		"enable": "Enable",
+		"disable": "Disable",
+		"openFolder": "Open skill folder",
+		"edit": "Edit",
+		"delete": "Delete",
+		"contents": "SKILL.md contents",
+		"save": "Save",
+		"confirmDelete": "Delete {{name}} and remove its unchanged managed copies?",
+		"create": "Create skill",
+		"name": "Name (lowercase letters, digits or hyphens)",
+		"description": "Describe when to use this skill",
+		"add": "Add skill",
+		"source": "Absolute folder path or GitHub skill link",
+		"sync": "Sync skills now",
+		"project": "Absolute Vault or writing project path",
+		"failed": "Skill operation failed",
+		"synced": "Project skills synced"
+	},
 	"host": {
 		"remote": "Remote",
 		"remoteContextHint": "Vault is open on {{host}} ({{path}}). App appearance stays local; Agent catalog below probes that host when you open the Agent section."
 	},
 	"nav": {
+		"mcp": "MCP",
+		"skills": "Skills",
 		"general": "General",
 		"activity": "Activity",
 		"appearance": "Appearance",
@@ -435,6 +505,9 @@
 		"desktopOnly": "Agent registry requires the desktop app.",
 		"desktopHint": "Run `pnpm tauri dev` to scan agents on this machine.",
 		"commonAgents": "Common agents",
+		"removeFromList": "Remove {{name}} from Agentero (keep installed)",
+		"restoreAgent": "Restore {{name}}",
+		"removedAgents": "Removed agents",
 		"commonAgentsHint": "If ACP fails, try configuring a proxy under General.",
 		"nodeNotice": {
 			"title": "Node.js is required",
@@ -484,6 +557,7 @@
 		"updateAgent": "Update",
 		"updateAgentAria": "Update {{name}} agent CLI",
 		"updateAgentTitle": "Update agent CLI",
+		"versionSummary": "Installed {{installed}} · Latest {{latest}}",
 		"openCliAria": "Open {{name}} CLI in terminal",
 		"openCliTitle": "Open terminal for {{command}}",
 		"updateSuccess": "Updated {{name}}",
@@ -510,14 +584,21 @@
 		},
 		"permission": {
 			"label": "Permission mode",
+			"scope": "Applies to the next prompt. Agentero handles permission requests; agent-side controls vary.",
 			"restricted": {
-				"label": "Restricted (default)"
+				"label": "Restricted (default)",
+				"short": "Restricted",
+				"description": "Decline permission requests sent to Agentero."
 			},
 			"ask": {
-				"label": "Ask every time"
+				"label": "Ask every time",
+				"short": "Ask",
+				"description": "Ask before approving requests sent to Agentero."
 			},
 			"auto": {
-				"label": "Auto-approve"
+				"label": "Auto-approve",
+				"short": "Auto",
+				"description": "Approve requests; bypass Claude / Codex permission checks."
 			}
 		},
 		"autoPaperReader": {
@@ -1253,7 +1334,11 @@
 		"scopeHintGit": "Exclusions apply to new files only. Files already tracked by Git continue to sync across devices.",
 		"scopePdf": "PDFs",
 		"scopeSource": "LaTeX sources",
-		"scopeAttachments": "Attachments"
+		"scopeAttachments": "Attachments",
+		"backendGoogleDrive": "Google Drive",
+		"driveAccount": "Google Drive account",
+		"driveFolder": "Sync folder ID",
+		"driveCreateFolder": "Create sync folder"
 	},
 	"plugins": {
 		"install": "Install from folder…",
@@ -1270,7 +1355,8 @@
 			"vault:notes:write": "Write paper notes",
 			"vault:write": "Write Vault text and move papers"
 		},
-		"cancel": "Cancel"
+		"cancel": "Cancel",
+		"configureGoogleDrive": "Configure Google Drive"
 	},
 	"word": {
 		"damagedField": "This citation has an empty or damaged field result. Restore the document or reinsert the citation in a copy.",
@@ -1320,5 +1406,38 @@
 		"noCitations": "Insert a citation before adding a bibliography.",
 		"permission": "Allow Agentero to control Microsoft Word in macOS System Settings → Privacy & Security → Automation.",
 		"failed": "Word integration failed: {{detail}}"
+	},
+	"googleDrive": {
+		"title": "Google Drive",
+		"configure": "Configure",
+		"setup": "Connect your Google Drive desktop OAuth client. Credentials are kept in password fields and never logged.",
+		"clientId": "OAuth client ID",
+		"clientSecret": "OAuth client secret",
+		"accounts": "Accounts",
+		"account": "Google Drive account",
+		"selectAccount": "Select an account",
+		"accountUnavailable": "Account unavailable",
+		"loading": "Loading accounts…",
+		"refresh": "Refresh",
+		"connect": "Connect Google Drive",
+		"connected": "Google Drive account connected",
+		"connectFailed": "Could not connect Google Drive",
+		"needsReconnect": "Sign in again to restore Drive access.",
+		"disconnect": "Disconnect account",
+		"nickname": "Account nickname",
+		"rename": "Rename",
+		"renamed": "Account renamed",
+		"browse": "Browse Google Drive",
+		"search": "Search files",
+		"up": "Root folder",
+		"import": "Import PDF",
+		"download": "Download into Vault",
+		"nextPage": "Load more",
+		"imported": "Imported {{name}} into the Vault.",
+		"downloaded": "Downloaded {{name}} into the Vault.",
+		"accountsFailed": "Could not load Google Drive accounts.",
+		"operationFailed": "Google Drive request failed.",
+		"mobileAccess": "Allow paired mobile devices to browse and import from this account.",
+		"destination": "Vault-relative destination path"
 	}
 }

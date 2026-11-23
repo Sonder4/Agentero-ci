@@ -4,11 +4,14 @@
  * their subscribers instead of the whole App.
  */
 
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createStore } from "zustand/vanilla";
+import { isTauri } from "@/lib/core/tauri";
 import type { PaperSearchGroup, SkillDiscovery } from "@/lib/paper/lookup";
 import type { PaletteMode } from "@/lib/shell/commands/types";
 import {
 	getShellLayoutPrefs,
+	saveAiSidebarMode,
 	saveCustomRails,
 	saveLastMode,
 	saveLastPreset,
@@ -46,7 +49,7 @@ type UiStore = {
 	 * though `layoutMode` itself flips to "custom".
 	 */
 	lastAppliedPreset: LayoutPresetMode | null;
-	/** Right sidebar (⌘L): Agent (default) or Annotations. */
+	/** AI sidebar (⌘L): Codex/Agent (default) or ChatGPT. */
 	rightSidebarOpen: boolean;
 	rightSidebarTab: RightSidebarTab;
 	/** Keep AgentPanel mounted when switching right-rail tabs. */
@@ -159,6 +162,8 @@ export function setRightSidebarOpenState(open: boolean): void {
  */
 export function initShellLayoutFromPrefs(): void {
 	const prefs = getShellLayoutPrefs();
+	const mode = prefs.aiModes?.[shellWindowLabel()] ?? "codex";
+	uiStore.setState({ rightSidebarTab: mode === "chat" ? "chatgpt" : "agent" });
 	if (prefs.lastMode !== "custom") {
 		const mode = prefs.lastMode;
 		// Reading is a transient maximize over the previous preset; it has no
@@ -186,6 +191,13 @@ export function initShellLayoutFromPrefs(): void {
 
 export function setRightSidebarTab(tab: RightSidebarTab): void {
 	uiStore.setState({ rightSidebarTab: tab });
+	if (tab !== "annotations") {
+		saveAiSidebarMode(shellWindowLabel(), tab === "chatgpt" ? "chat" : "codex");
+	}
+}
+
+function shellWindowLabel(): string {
+	return isTauri() ? getCurrentWindow().label : "main";
 }
 
 export function setAgentPanelMounted(mounted: boolean): void {

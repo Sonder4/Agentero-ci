@@ -1,10 +1,80 @@
 {
 	"title": "设置",
+	"managedPi": {
+		"title": "Pi（Agentero 托管）",
+		"enabled": "启用 Pi",
+		"name": "供应商名称",
+		"api": "API 类型",
+		"openai": "OpenAI 兼容",
+		"anthropic": "Anthropic 兼容",
+		"url": "API 基础地址",
+		"key": "API 密钥",
+		"clearKey": "清除",
+		"models": "模型 ID（每行一个）",
+		"defaultModel": "默认模型 ID",
+		"apply": "Pi 供应商",
+		"save": "保存",
+		"saving": "正在准备 Pi…",
+		"saved": "Pi 设置已保存"
+	},
+	"mcpManagement": {
+		"loopback": "Agentero 本机 MCP",
+		"builtin": "内置",
+		"enable": "启用",
+		"disable": "停用",
+		"edit": "编辑服务器",
+		"add": "添加服务器",
+		"remove": "移除",
+		"confirmRemove": "移除 {{name}} 和它的受管条目？",
+		"name": "服务器名称",
+		"command": "可执行文件",
+		"url": "不含凭证的 HTTP URL",
+		"args": "公开参数，每行一个",
+		"envName": "环境变量名",
+		"headerName": "请求头名称",
+		"secret": "秘密值",
+		"addEnv": "添加环境变量",
+		"addHeader": "添加请求头",
+		"save": "保存",
+		"sync": "立即同步 MCP",
+		"synced": "项目 MCP 已同步",
+		"failed": "MCP 操作失败",
+		"invalidFields": "请为每项凭证填写唯一名称"
+	},
+	"skills": {
+		"localOverride": "项目中的 {{name}} 覆盖内置技能",
+		"replace": "替换为内置版本",
+		"confirmReplace": "用内置技能替换此项目的技能？原目录会先备份。",
+		"backedUp": "已备份本地技能",
+		"builtin": "内置",
+		"mine": "我的",
+		"shadowed": "已由我的同名技能覆盖",
+		"overrides": "覆盖同名内置技能",
+		"enable": "启用",
+		"disable": "停用",
+		"openFolder": "打开技能文件夹",
+		"edit": "编辑",
+		"delete": "删除",
+		"contents": "SKILL.md 内容",
+		"save": "保存",
+		"confirmDelete": "删除 {{name}} 及其未修改的同步副本？",
+		"create": "创建技能",
+		"name": "名称（小写字母、数字或连字符）",
+		"description": "描述何时使用此技能",
+		"add": "添加技能",
+		"source": "文件夹绝对路径或 GitHub 技能链接",
+		"sync": "立即同步技能",
+		"project": "论文库或写作项目绝对路径",
+		"failed": "技能操作失败",
+		"synced": "项目技能已同步"
+	},
 	"host": {
 		"remote": "远端",
 		"remoteContextHint": "当前 Vault 在 {{host}}（{{path}}）。外观等仍为本机偏好；打开 Agent 分区时会对远端主机做探测。"
 	},
 	"nav": {
+		"mcp": "MCP",
+		"skills": "技能",
 		"general": "通用",
 		"activity": "使用情况",
 		"appearance": "外观",
@@ -435,6 +505,9 @@
 		"desktopOnly": "Agent 注册表需要桌面应用。",
 		"desktopHint": "运行 `pnpm tauri dev` 以扫描本机上的 Agent。",
 		"commonAgents": "常用 Agent",
+		"removeFromList": "从 Agentero 移除 {{name}}（保留安装）",
+		"restoreAgent": "恢复 {{name}}",
+		"removedAgents": "已移除的 Agent",
 		"commonAgentsHint": "若 ACP 失败，可尝试在「通用」当中配置代理。",
 		"nodeNotice": {
 			"title": "需要 Node.js",
@@ -484,6 +557,7 @@
 		"updateAgent": "升级",
 		"updateAgentAria": "升级 {{name}} Agent CLI",
 		"updateAgentTitle": "升级 Agent CLI",
+		"versionSummary": "已安装 {{installed}} · 最新 {{latest}}",
 		"openCliAria": "在终端打开 {{name}} CLI",
 		"openCliTitle": "打开终端执行 {{command}}",
 		"updateSuccess": "已升级 {{name}}",
@@ -510,14 +584,21 @@
 		},
 		"permission": {
 			"label": "权限模式",
+			"scope": "下一轮生效。Agentero 处理收到的权限请求，Agent 自身的权限控制可能不同。",
 			"restricted": {
-				"label": "受限（默认）"
+				"label": "受限（默认）",
+				"short": "受限",
+				"description": "拒绝发送给 Agentero 的权限请求。"
 			},
 			"ask": {
-				"label": "每次询问"
+				"label": "每次询问",
+				"short": "询问",
+				"description": "收到权限请求时，先询问再批准。"
 			},
 			"auto": {
-				"label": "自动批准"
+				"label": "自动批准",
+				"short": "自动",
+				"description": "批准请求，并绕过 Claude / Codex 权限检查。"
 			}
 		},
 		"autoPaperReader": {
@@ -1253,7 +1334,11 @@
 		"scopeHintGit": "排除项只对新文件生效。Git 已跟踪的文件仍会在各设备之间同步。",
 		"scopePdf": "PDF 文件",
 		"scopeSource": "LaTeX 源码",
-		"scopeAttachments": "支撑材料"
+		"scopeAttachments": "支撑材料",
+		"backendGoogleDrive": "Google Drive",
+		"driveAccount": "Google Drive 账号",
+		"driveFolder": "同步文件夹 ID",
+		"driveCreateFolder": "创建同步文件夹"
 	},
 	"plugins": {
 		"install": "从文件夹安装…",
@@ -1270,7 +1355,8 @@
 			"vault:notes:write": "写入论文笔记",
 			"vault:write": "写入 Vault 文本及移动论文"
 		},
-		"cancel": "取消"
+		"cancel": "取消",
+		"configureGoogleDrive": "配置 Google Drive"
 	},
 	"word": {
 		"damagedField": "引文字段结果为空或已损坏。请恢复文档，或在副本中重新插入引文。",
@@ -1320,5 +1406,38 @@
 		"noCitations": "请先插入引文，再添加参考文献。",
 		"permission": "请在 macOS 系统设置 → 隐私与安全性 → 自动化中，允许 Agentero 控制 Microsoft Word。",
 		"failed": "Word 集成失败：{{detail}}"
+	},
+	"googleDrive": {
+		"title": "Google Drive",
+		"configure": "配置",
+		"setup": "连接 Google Drive 桌面 OAuth 客户端。凭据仅在密码字段中使用，不会写入日志。",
+		"clientId": "OAuth 客户端 ID",
+		"clientSecret": "OAuth 客户端密钥",
+		"accounts": "账号",
+		"account": "Google Drive 账号",
+		"selectAccount": "选择账号",
+		"accountUnavailable": "账号不可用",
+		"loading": "正在加载账号…",
+		"refresh": "刷新",
+		"connect": "连接 Google Drive",
+		"connected": "Google Drive 账号已连接",
+		"connectFailed": "无法连接 Google Drive",
+		"needsReconnect": "请重新登录以恢复 Drive 访问权限。",
+		"disconnect": "断开账号",
+		"nickname": "账号昵称",
+		"rename": "重命名",
+		"renamed": "账号已重命名",
+		"browse": "浏览 Google Drive",
+		"search": "搜索文件",
+		"up": "根文件夹",
+		"import": "导入 PDF",
+		"download": "下载到 Vault",
+		"nextPage": "加载更多",
+		"imported": "已将 {{name}} 导入 Vault。",
+		"downloaded": "已将 {{name}} 下载到 Vault。",
+		"accountsFailed": "无法加载 Google Drive 账号。",
+		"operationFailed": "Google Drive 请求失败。",
+		"mobileAccess": "允许已配对的移动设备浏览此账号并导入文件。",
+		"destination": "Vault 内相对目标路径"
 	}
 }

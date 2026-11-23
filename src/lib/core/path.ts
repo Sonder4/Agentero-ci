@@ -1,3 +1,5 @@
+import { getPlatformOS } from "@/lib/core/tauri";
+
 /** Convert backslashes to forward slashes. */
 export function normalizeSlashes(path: string): string {
 	return path.replace(/\\/g, "/");
@@ -20,6 +22,12 @@ export function displayPath(path: string): string {
 /** Forward slashes, no trailing slashes. */
 export function normalizePath(path: string): string {
 	return normalizeSlashes(path).replace(/\/+$/, "");
+}
+
+/** Filesystem identity: Linux preserves case; other platforms retain case folding. */
+export function normalizePathKey(path: string): string {
+	const normalized = normalizePath(path);
+	return getPlatformOS() === "linux" ? normalized : normalized.toLowerCase();
 }
 
 /** Forward slashes, no leading `./` or `/`, no trailing slashes. */
@@ -95,17 +103,17 @@ export function toVaultRelative(
 	return n;
 }
 
-/** Case-insensitive file/directory moves, applied in order without chaining. */
+/** File/directory moves using platform path identity, applied without chaining. */
 export function createPathRemapper(
 	moves: readonly { from: string; to: string }[],
 ): (path: string) => string {
 	return (path: string): string => {
 		const current = normalizePath(path);
-		const currentKey = current.toLowerCase();
+		const currentKey = normalizePathKey(current);
 		for (const move of moves) {
 			const from = normalizePath(move.from);
 			const to = normalizePath(move.to);
-			const fromKey = from.toLowerCase();
+			const fromKey = normalizePathKey(from);
 			if (currentKey === fromKey) return to;
 			if (currentKey.startsWith(`${fromKey}/`)) {
 				return `${to}${current.slice(from.length)}`;

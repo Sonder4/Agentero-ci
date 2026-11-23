@@ -8,6 +8,8 @@
 
 ## 行为
 
+文件路径身份统一由 `core/path.ts` 的 `normalizePathKey` 比较：Linux 保留大小写，Windows/macOS 保持不区分大小写。打开去重、树节点更新、目录重命名及 PDF 写入回声过滤使用同一规则；Dockview 视图 id 和布局保存键不随之变化。
+
 | 场景 | 行为 |
 |---|---|
 | 打开文档 | 文件树 / Library / 命令面板 → `openTab` → `workspaceRef.openPanel` |

@@ -482,6 +482,11 @@ export const commands = {
 	chatImportExtract: (args: ChatImportExtractArgs) => typedError<ApiResult<ChatImportExtractResult>, string>(__TAURI_INVOKE("chat_import_extract", { args })),
 	skillInstall: (args: SkillInstallArgs) => __TAURI_INVOKE<ApiResult<SkillImportResult[]>>("skill_install", { args }),
 	skillDiscard: (discoveryId: string) => __TAURI_INVOKE<ApiResult<null>>("skill_discard", { discoveryId }),
+	managedSkillsList: () => __TAURI_INVOKE<ApiResult<ManagedSkill[]>>("managed_skills_list"),
+	managedSkillsConflicts: (path: string) => __TAURI_INVOKE<ApiResult<SkillConflict[]>>("managed_skills_conflicts", { path }),
+	managedSkillsReplace: (path: string, conflict: SkillConflict) => __TAURI_INVOKE<ApiResult<string>>("managed_skills_replace", { path, conflict }),
+	managedSkillsChange: (action: SkillLibraryAction) => __TAURI_INVOKE<ApiResult<null>>("managed_skills_change", { action }),
+	managedSkillsSync: (path: string, writingProject: boolean) => __TAURI_INVOKE<ApiResult<null>>("managed_skills_sync", { path, writingProject }),
 	/**  Import local PDF file(s) into the vault as paper folders (copy + catalog + liteparse). */
 	paperImportLocalPdf: (args: ImportLocalPdfArgs) => typedError<ApiResult<ImportLocalPdfResult_Serialize>, string>(__TAURI_INVOKE("paper_import_local_pdf", { args })),
 	/**
@@ -658,6 +663,15 @@ export const commands = {
 	setMenuShortcutRecording: (recording: boolean) => typedError<null, string>(__TAURI_INVOKE("set_menu_shortcut_recording", { recording })),
 	pluginEditorState: (vaultPath: string, paths: string[]) => typedError<null, string>(__TAURI_INVOKE("plugin_editor_state", { vaultPath, paths })),
 	pluginList: (vaultPath: string) => typedError<Json, string>(__TAURI_INVOKE("plugin_list", { vaultPath })),
+	gdriveAccounts: () => typedError<DriveAccount[], string>(__TAURI_INVOKE("gdrive_accounts")),
+	gdriveConnect: (clientId: string, clientSecret: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_connect", { clientId, clientSecret })),
+	gdriveRename: (accountId: string, nickname: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_rename", { accountId, nickname })),
+	gdriveSetMobileAccess: (accountId: string, enabled: boolean) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_set_mobile_access", { accountId, enabled })),
+	gdriveDisconnect: (accountId: string) => typedError<null, string>(__TAURI_INVOKE("gdrive_disconnect", { accountId })),
+	gdriveList: (accountId: string, folderId: string | null, search: string | null, pageToken: string | null) => typedError<DrivePage, string>(__TAURI_INVOKE("gdrive_list", { accountId, folderId, search, pageToken })),
+	gdriveImport: (vaultPath: string, accountId: string, fileId: string) => typedError<string, string>(__TAURI_INVOKE("gdrive_import", { vaultPath, accountId, fileId })),
+	gdriveDownload: (vaultPath: string, accountId: string, fileId: string, destination: string) => typedError<string, string>(__TAURI_INVOKE("gdrive_download", { vaultPath, accountId, fileId, destination })),
+	gdriveCreateSyncFolder: (accountId: string, name: string) => typedError<string, string>(__TAURI_INVOKE("gdrive_create_sync_folder", { accountId, name })),
 	pluginOnlineStatus: (vaultPath: string, provider: OnlineProvider) => typedError<OnlineStatus, string>(__TAURI_INVOKE("plugin_online_status", { vaultPath, provider })),
 	pluginOnlineConfigure: (vaultPath: string, provider: OnlineProvider, enabled: boolean, apiKey: string | null, imageRoute: "openAi" | "magpie" | null) => typedError<OnlineStatus, string>(__TAURI_INVOKE("plugin_online_configure", { vaultPath, provider, enabled, apiKey, imageRoute })),
 	pluginOnlineRun: (vaultPath: string, mode: OnlineMode, jobId: string, input: string) => typedError<OnlineResult, string>(__TAURI_INVOKE("plugin_online_run", { vaultPath, mode, jobId, input })),
@@ -759,6 +773,8 @@ export const commands = {
 	 *  them on the next turn too.
 	 */
 	agentPiProjectTrustGrant: (agentId: string, vaultPath: string) => __TAURI_INVOKE<ApiResult<PiProjectTrustStatus>>("agent_pi_project_trust_grant", { agentId, vaultPath }),
+	agentManagedPiGet: () => __TAURI_INVOKE<ApiResult<PiSettings>>("agent_managed_pi_get"),
+	agentManagedPiSave: (settings: PiSettings) => typedError<ApiResult<PiSettings>, string>(__TAURI_INVOKE("agent_managed_pi_save", { settings })),
 	remoteConnect: (args: RemoteConnectArgs) => typedError<ApiResult<RemoteSessionInfo>, string>(__TAURI_INVOKE("remote_connect", { args })),
 	/**  Host entries from `~/.ssh/config` for the connect dialog's suggestions (#339). */
 	remoteSshConfigHosts: () => typedError<ApiResult<SshConfigHost_Serialize[]>, string>(__TAURI_INVOKE("remote_ssh_config_hosts")),
@@ -888,6 +904,9 @@ export const commands = {
 	connectorSetParentDir: (args: ConnectorSetParentDirArgs) => __TAURI_INVOKE<ApiResult<null>>("connector_set_parent_dir", { args }),
 	connectorSetPort: (args: ConnectorSetPortArgs) => typedError<ApiResult<ConnectorStatus>, string>(__TAURI_INVOKE("connector_set_port", { args })),
 	mcpGetStatus: () => __TAURI_INVOKE<ApiResult<McpStatus>>("mcp_get_status"),
+	managedMcpList: () => __TAURI_INVOKE<ApiResult<ManagedMcpServer[]>>("managed_mcp_list"),
+	managedMcpChange: (action: McpLibraryAction) => __TAURI_INVOKE<ApiResult<null>>("managed_mcp_change", { action }),
+	managedMcpSync: (path: string) => __TAURI_INVOKE<ApiResult<null>>("managed_mcp_sync", { path }),
 	mcpSetEnabled: (args: McpSetEnabledArgs) => typedError<ApiResult<McpStatus>, string>(__TAURI_INVOKE("mcp_set_enabled", { args })),
 	mcpSetPort: (args: McpSetPortArgs) => typedError<ApiResult<McpStatus>, string>(__TAURI_INVOKE("mcp_set_port", { args })),
 	mcpSetVault: (args: McpSetVaultArgs) => __TAURI_INVOKE<ApiResult<null>>("mcp_set_vault", { args }),
@@ -1741,7 +1760,7 @@ export type AgentTemplate = "opencode" |
  *  Pi coding agent via the community `pi-acp` adapter (pi has no native ACP).
  *  Docs: https://pi.dev · https://github.com/svkozak/pi-acp
  */
-"pi" | 
+"pi" | "builtin-pi" | 
 /**
  *  DeepSeek Harness umbrella CLI with native ACP (`dsh --profile acp`).
  *  Docs: https://github.com/deepseek-ai/deepseek-harness
@@ -2491,6 +2510,7 @@ export type CatalogEntry = CatalogEntry_Serialize | CatalogEntry_Deserialize;
 
 export type CatalogEntry_Deserialize = {
 	templateId: string,
+	dismissed?: boolean,
 	name: string,
 	description: string,
 	command: string,
@@ -2544,6 +2564,7 @@ export type CatalogEntry_Deserialize = {
 
 export type CatalogEntry_Serialize = {
 	templateId: string,
+	dismissed: boolean,
 	name: string,
 	description: string,
 	command: string,
@@ -3319,6 +3340,25 @@ export type DoctorSeverity = "error" | "warning";
 export type DoctorVaultState = {
 	/**  Relative `papers/**\/NOTES.md` paths skipped by paper-alias checks. */
 	ignoredAliasPaths?: string[],
+};
+
+export type DriveAccount = {
+	id: string,
+	email: string,
+	nickname: string,
+	needsReconnect: boolean,
+	mobileAccess?: boolean,
+};
+
+export type DriveFile = {
+	id: string,
+	name: string,
+	mimeType: string,
+};
+
+export type DrivePage = {
+	files: DriveFile[],
+	nextPageToken: string | null,
 };
 
 /**  A set of catalog rows sharing the same `id` or `path`. */
@@ -4471,6 +4511,23 @@ export type LookupImportResult_Serialize = {
 	recognizePending: boolean,
 };
 
+export type ManagedMcpServer = {
+	name: string,
+	enabled: boolean,
+	transport: McpTransport,
+};
+
+export type ManagedSkill = {
+	name: string,
+	description: string,
+	builtin: boolean,
+	enabled: boolean,
+	overridesBuiltin: boolean,
+	content: string | null,
+};
+
+export type McpLibraryAction = { kind: "save"; server: ManagedMcpServer } | { kind: "remove"; name: string };
+
 export type McpSetEnabledArgs = {
 	enabled: boolean,
 };
@@ -4501,6 +4558,8 @@ export type McpStatus = {
 };
 
 export type McpStatusEvent = McpStatus;
+
+export type McpTransport = { type: "stdio"; command: string; args: string[]; env: { [key in string]: string } } | { type: "http"; url: string; headers: { [key in string]: string } };
 
 export type McpTunnelPhase = 
 /**  `tunnel-client` is not on PATH / common install dirs. */
@@ -5185,6 +5244,8 @@ export type PermissionResponseRequest = {
 	optionId?: string | null,
 };
 
+export type PiApi = "openai-completions" | "anthropic-messages";
+
 /**  Effective Pi project-trust state for one local Vault. */
 export type PiProjectTrustStatus = {
 	/**
@@ -5197,6 +5258,18 @@ export type PiProjectTrustStatus = {
 	 *  decision applies and nothing needs gating.
 	 */
 	trusted: boolean,
+};
+
+export type PiSettings = {
+	enabled?: boolean,
+	name?: string,
+	api?: PiApi,
+	baseUrl?: string,
+	models?: string[],
+	defaultModel?: string,
+	/**  Omitted on reads. Null leaves the stored credential unchanged. */
+	apiKey?: string | null,
+	hasKey?: boolean,
 };
 
 /**  Per-id outcome: one failed paper never blocks the rest of the turn. */
@@ -5887,6 +5960,12 @@ export type SkillCandidate = {
 	alreadyInstalled: boolean,
 };
 
+export type SkillConflict = {
+	name: string,
+	placement: string,
+	fingerprint: string,
+};
+
 export type SkillDiscovery = {
 	discoveryId: string,
 	source: string,
@@ -5907,6 +5986,8 @@ export type SkillInstallArgs = {
 	selectedNames?: string[],
 	taskId?: string | null,
 };
+
+export type SkillLibraryAction = { kind: "create"; name: string; description: string } | { kind: "add"; source: string } | { kind: "enable"; name: string } | { kind: "disable"; name: string } | { kind: "edit"; name: string; content: string } | { kind: "delete"; name: string } | { kind: "open"; name: string; builtin: boolean };
 
 export type SkippedImport = {
 	raw: string,
@@ -5975,6 +6056,8 @@ export type SyncBackendConfig = {
 	webdavUsername?: string,
 	/**  Masked (`*`) on the way to the WebView, like the S3 secret key. */
 	webdavPassword?: string,
+	googleDriveAccountId?: string,
+	googleDriveFolderId?: string,
 	/**
 	 *  Git remote URL or local path. Credentials are never stored here; the
 	 *  system credential helper / SSH agent is used. Non-loopback `http://`
@@ -6022,7 +6105,7 @@ export type SyncBackendConfig = {
  *  Which remote storage backend a vault syncs through. Legacy `sync.json`
  *  entries without the field deserialize as [`SyncBackendKind::S3`].
  */
-export type SyncBackendKind = "s3" | "webdav" | "git" | 
+export type SyncBackendKind = "s3" | "webdav" | "git" | "googleDrive" | 
 /**
  *  Official Agentero cloud. The login token is attached at sync time and
  *  is never written to `sync.json`.

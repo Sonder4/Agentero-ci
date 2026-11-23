@@ -5,25 +5,19 @@
  * so these actions live here: ui-window-actions → feature-window → ui-store.
  */
 
+import { openChatGptSidebar } from "@/lib/chatgpt/window";
+import type { AiSidebarMode } from "@/lib/shell/layout-persist";
 import {
 	type FeatureViewType,
 	layout,
 	openRightTabInRail,
-	setLayoutMode,
+	setRightSidebarTab,
 	uiStore,
 } from "@/lib/shell/ui-store";
 
 /** ⌘L — toggle right sidebar (defaults to agent). */
 export function toggleChat(): void {
-	const { immersiveReading, rightSidebarOpen, rightSidebarTab } =
-		uiStore.getState();
-	if (immersiveReading) {
-		if (rightSidebarOpen && rightSidebarTab === "agent")
-			layout()?.setRightCollapsed(true);
-		else openRightTab("agent");
-		return;
-	}
-	setLayoutMode("custom");
+	const { rightSidebarOpen, rightSidebarTab } = uiStore.getState();
 	if (rightSidebarOpen) {
 		layout()?.setRightCollapsed(true);
 		return;
@@ -34,12 +28,24 @@ export function toggleChat(): void {
 	}
 	void import("@/lib/shell/feature-window").then(
 		async ({ preferFeatureWindow }) => {
+			if (uiStore.getState().rightSidebarTab !== rightSidebarTab) return;
 			if (await preferFeatureWindow(rightSidebarTab)) return;
-			layout()?.setRightCollapsed(false, {
-				focusAgent: rightSidebarTab === "agent",
-			});
+			if (uiStore.getState().rightSidebarTab !== rightSidebarTab) return;
+			openRightTabInRail(rightSidebarTab);
 		},
 	);
+}
+
+/** One AI sidebar; changing modes preserves both mounted surfaces. */
+export function toggleAiSidebarMode(): void {
+	selectAiSidebarMode(
+		uiStore.getState().rightSidebarTab === "chatgpt" ? "codex" : "chat",
+	);
+}
+
+export function selectAiSidebarMode(mode: AiSidebarMode): void {
+	if (mode === "chat") void openChatGptSidebar();
+	else openRightTab("agent");
 }
 
 /**
@@ -48,10 +54,12 @@ export function toggleChat(): void {
  * Agent and Annotations).
  */
 export function openRightTab(tab: FeatureViewType): void {
-	if (!uiStore.getState().immersiveReading) setLayoutMode("custom");
+	setRightSidebarTab(tab);
 	void import("@/lib/shell/feature-window").then(
 		async ({ preferFeatureWindow }) => {
+			if (uiStore.getState().rightSidebarTab !== tab) return;
 			if (await preferFeatureWindow(tab)) return;
+			if (uiStore.getState().rightSidebarTab !== tab) return;
 			openRightTabInRail(tab);
 		},
 	);

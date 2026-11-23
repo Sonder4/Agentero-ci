@@ -26,6 +26,7 @@ export type RailWidthPrefs = {
 	right?: number;
 };
 export type LayoutWidthSlot = LayoutPresetMode | "custom";
+export type AiSidebarMode = "chat" | "codex";
 /** Rail open/closed snapshot — only meaningful for the free-form custom mode. */
 export type CustomRailsState = {
 	leftCollapsed: boolean;
@@ -39,6 +40,8 @@ export type ShellLayoutPrefs = {
 	widths: Partial<Record<LayoutWidthSlot, RailWidthPrefs>>;
 	/** Agent/right rail width, shared by every layout slot. */
 	aiWidth?: number;
+	/** Last AI mode per native window, independent of layout and Vault. */
+	aiModes?: Record<string, AiSidebarMode>;
 	customRails?: CustomRailsState;
 };
 
@@ -111,6 +114,14 @@ export function normalizeShellLayoutPrefs(raw: unknown): ShellLayoutPrefs {
 		if (left !== null) widths[slot] = { left };
 	}
 	const prefs: ShellLayoutPrefs = { lastMode, widths };
+	if (typeof rec.aiModes === "object" && rec.aiModes !== null) {
+		prefs.aiModes = Object.fromEntries(
+			Object.entries(rec.aiModes).filter(
+				([label, mode]) =>
+					label.length > 0 && (mode === "chat" || mode === "codex"),
+			),
+		);
+	}
 	if (lastPreset !== undefined) prefs.lastPreset = lastPreset;
 	const aiWidth =
 		normalizeRailRatio(rec.aiWidth) ??
@@ -208,9 +219,29 @@ export function getShellLayoutPrefs(): ShellLayoutPrefs {
 	return cache ?? loadShellLayoutPrefs();
 }
 
-function persist(prefs: ShellLayoutPrefs, storage?: StorageLike | null): void {
+function persist(
+	prefs: ShellLayoutPrefs,
+	storage?: StorageLike | null,
+	aiMode?: { label: string; mode: AiSidebarMode },
+): void {
+	// Another window may have saved its mode since our width cache was read.
+	const modes = loadShellLayoutPrefs(storage).aiModes;
+	if (modes || aiMode) {
+		prefs.aiModes = {
+			...modes,
+			...(aiMode ? { [aiMode.label]: aiMode.mode } : {}),
+		};
+	}
 	if (storage === undefined) cache = prefs;
 	writeJsonStorage(SHELL_LAYOUT_STORAGE_KEY, prefs, storage);
+}
+
+export function saveAiSidebarMode(
+	label: string,
+	mode: AiSidebarMode,
+	storage?: StorageLike | null,
+): void {
+	persist(loadShellLayoutPrefs(storage), storage, { label, mode });
 }
 
 function currentPrefs(storage?: StorageLike | null): ShellLayoutPrefs {

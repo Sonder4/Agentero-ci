@@ -11,7 +11,7 @@ import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApi, callApiResult } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
-import { notifySuccess } from "@/lib/core/notify";
+import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { perfActive, perfFollow } from "@/lib/core/perf";
 import { isTauri } from "@/lib/core/tauri";
 import { lifecycle } from "@/lib/lifecycle";
@@ -131,6 +131,15 @@ export function registerLifecycleHandlers(): () => void {
 				});
 			}
 			if (isTauri() && !perfActive() && !isRemoteVaultHandle(vaultId)) {
+				void callApi(() => commands.managedMcpSync(vaultId)).catch(
+					(error: unknown) => {
+						if (getVaultPath() === vaultId) {
+							notifyError(i18n.t("settings:mcpManagement.failed"), {
+								description: errorText(error),
+							});
+						}
+					},
+				);
 				void maybeShowPaperBackfill(vaultId);
 			}
 			if (isTauri() && !perfActive() && !isRemoteVaultHandle(vaultId)) {

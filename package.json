@@ -36,6 +36,7 @@
 		"prepare": "husky",
 		"deps:check": "depcruise --config .dependency-cruiser.cjs src",
 		"openui:catalog": "node scripts/generate-openui-catalog.mjs",
+		"cli:skill-ref": "node scripts/generate-cli-skill-reference.mjs",
 		"dictionary:stage": "node scripts/prepare-dictionary.mjs",
 		"dictionary:verify": "node scripts/prepare-dictionary.mjs --verify"
 	},

@@ -3,6 +3,8 @@
 		"hintTargets": "{{count}} keyboard targets"
 	},
 	"labels": {
+		"aiSidebar": "AI sidebar",
+		"aiMode": "AI sidebar mode",
 		"agent": "Agent",
 		"notes": "Notes",
 		"untitled": "Untitled",
@@ -44,6 +46,7 @@
 		"catPdf": "PDF",
 		"catEditor": "Editor",
 		"toggleMarkdownSource": "Toggle Markdown source",
+		"writingSourceToggle": "Show or hide LaTeX source",
 		"chatgptOpen": "Open ChatGPT",
 		"chatgptAskSelection": "Ask ChatGPT about selection",
 		"settingsOpen": "Open Settings",
@@ -59,6 +62,7 @@
 		"vaultCollapseTreeDefault": "Collapse Tree to papers/ Only",
 		"viewToggleSidebar": "Toggle Sidebar",
 		"viewToggleChat": "Toggle Chat",
+		"aiSidebarModeToggle": "Switch Chat / Codex",
 		"workspaceToggleMode": "Switch Reading / Writing",
 		"viewAddSelectionToChat": "Add Selection to Chat",
 		"viewFocusSidebar": "Focus Sidebar",
@@ -131,7 +135,6 @@
 		"copyPathFailed": "Could not copy path",
 		"contextClose": "Close",
 		"contextOpenNotes": "Open Notes",
-		"contextOpenChatGpt": "Open ChatGPT in Sidebar",
 		"contextMoveToNewWindow": "Move to New Window",
 		"contextCloseOthers": "Close Others",
 		"contextCloseAll": "Close All",

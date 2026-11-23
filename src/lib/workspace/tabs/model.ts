@@ -1,5 +1,6 @@
 import i18n from "@/i18n";
 import { isZenVirtualPath, ZEN_VIRTUAL_PATH } from "@/lib/agent/zen-path";
+import { normalizePath } from "@/lib/core/path";
 import {
 	isLibraryVirtualPath,
 	isTrashVirtualPath,
@@ -39,7 +40,8 @@ export function tabIdForPath(path: string): string {
 	if (isTrashVirtualPath(path)) return TRASH_VIRTUAL_PATH;
 	if (isZenVirtualPath(path)) return ZEN_VIRTUAL_PATH;
 	if (isPlazaVirtualPath(path)) return path;
-	return normalizePathKey(path);
+	// Legacy panel ids retain their original case-folded format on every platform.
+	return normalizePath(path).toLowerCase();
 }
 
 function isStableVirtualPath(path: string): boolean {
@@ -141,8 +143,8 @@ export function remapPathUnder(path: string, from: string, to: string): string {
 	const current = path.replace(/\\/g, "/").replace(/\/+$/, "");
 	const oldRoot = from.replace(/\\/g, "/").replace(/\/+$/, "");
 	const newRoot = to.replace(/\\/g, "/").replace(/\/+$/, "");
-	const currentKey = current.toLowerCase();
-	const oldKey = oldRoot.toLowerCase();
+	const currentKey = normalizePathKey(current);
+	const oldKey = normalizePathKey(oldRoot);
 	if (currentKey === oldKey) return newRoot;
 	if (currentKey.startsWith(`${oldKey}/`)) {
 		return `${newRoot}${current.slice(oldRoot.length)}`;

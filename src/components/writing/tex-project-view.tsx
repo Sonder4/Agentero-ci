@@ -6,7 +6,15 @@
  * autosave and flush keep working. Neither side can join a notes group alone.
  */
 import { Code2, FileText, GitCompareArrows } from "lucide-react";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { usePanelRef } from "react-resizable-panels";
@@ -24,18 +32,24 @@ import {
 } from "@/components/writing/writing-selection-group";
 import { useUiStore } from "@/hooks/use-app-stores";
 import { useAutoHideChrome } from "@/hooks/use-auto-hide-chrome";
+import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import { useTexRoot } from "@/hooks/use-tex-root";
+import { useWritingProject } from "@/hooks/use-writing-project";
+import { notifyError } from "@/lib/core/notify";
 import { normalizePath } from "@/lib/core/path";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { cn } from "@/lib/core/utils";
+import { texBuildStore } from "@/lib/tex/build-state";
+import { syncManagedSkills } from "@/lib/vault/managed-skills";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { reviewStore, setProjectView } from "@/lib/writing/review";
+import { writingProjectDir } from "@/lib/writing/session";
+import { registerWritingSourcePanel } from "@/lib/writing/source-panel";
 import { WritingReviewChanges } from "./writing-change-review";
 import { ProjectPdf } from "./writing-desk";
 import { WritingPdfBar } from "./writing-pdf-bar";
 import { WritingReviewBar } from "./writing-review-bar";
 import { WritingSyncButtons } from "./writing-sync-buttons";
 
-const SOURCE_OPEN_KEY = "agentero.writingSourceOpen.v1";
 const SOURCE_SIZE = 45;
 
 export function TexProjectView({
@@ -55,17 +69,43 @@ export function TexProjectView({
 	toolbarHost?: HTMLElement;
 	children: ReactNode;
 }) {
-	const { t } = useTranslation("sidebar");
+	const { t } = useTranslation(["sidebar", "settings"]);
+	const sourceShortcut = useShortcutLabel("writing.source.toggle");
 	const root = useTexRoot(projectRoot) ?? projectRoot;
+	const lookup = useWritingProject(vaultPath, root);
+	const directory =
+		lookup.status === "ready"
+			? (lookup.project?.directory ?? writingProjectDir(vaultPath, root))
+			: null;
+	useEffect(() => {
+		if (!directory || isRemoteVaultHandle(vaultPath)) return;
+		void syncManagedSkills(directory, true).catch((error) =>
+			notifyError(t("settings:skills.failed"), { description: String(error) }),
+		);
+	}, [directory, t, vaultPath]);
 	const [live, setLive] = useState(false);
-	const [sourceOpen, setSourceOpen] = useState(
-		() => readJsonStorage<unknown>(SOURCE_OPEN_KEY, false) === true,
-	);
+	const [sourceOpen, setSourceOpen] = useState(false);
 	const [splitPosition, setSplitPosition] = useState(SOURCE_SIZE);
 	const sourcePanel = usePanelRef();
+	const revealSource = useCallback(() => {
+		sourcePanel.current?.expand();
+		setSourceOpen(true);
+	}, [sourcePanel]);
 	const selectionGroup = useMemo(
-		() => createWritingSelectionGroup(() => sourcePanel.current?.expand()),
-		[sourcePanel],
+		() => createWritingSelectionGroup(revealSource),
+		[revealSource],
+	);
+	// Reset on leaving so explicit source navigation into an inactive project can
+	// reveal it without an entry effect collapsing it again. Never persist this
+	// pane or unmount the editor (autosave/flush must keep working).
+	useLayoutEffect(() => {
+		if (active) return;
+		sourcePanel.current?.collapse();
+		setSourceOpen(false);
+	}, [active, sourcePanel]);
+	const compileFailed = useStore(
+		texBuildStore,
+		(state) => state.byRoot[normalizePath(root)]?.status === "failed",
 	);
 	const reviewCount = useStore(reviewStore, (state) =>
 		state.task && normalizePath(state.task.rootPath) === normalizePath(root)
@@ -86,18 +126,18 @@ export function TexProjectView({
 		"[data-writing-chrome]",
 	);
 
-	const rememberSource = (open: boolean) => {
-		setSourceOpen(open);
-		writeJsonStorage(SOURCE_OPEN_KEY, open);
-	};
-	const toggleSource = () => {
+	const toggleSource = useCallback(() => {
 		const panel = sourcePanel.current;
 		if (!panel) return;
 		const open = panel.isCollapsed();
 		if (open) panel.expand();
 		else panel.collapse();
-		rememberSource(open);
-	};
+		setSourceOpen(open);
+	}, [sourcePanel]);
+	useEffect(() => {
+		if (!active) return;
+		return registerWritingSourcePanel({ toggle: toggleSource });
+	}, [active, toggleSource]);
 
 	const inlineToolbar = !immersive ? toolbarHost : undefined;
 	const toolbar = (
@@ -118,14 +158,16 @@ export function TexProjectView({
 					type="button"
 					aria-pressed={sourceOpen}
 					aria-label={t("writing.sourceToggle")}
-					title={t("writing.sourceToggle")}
+					title={`${t("writing.sourceToggle")} (${sourceShortcut})`}
 					data-ui-action="writing.source.toggle"
 					onClick={toggleSource}
 					className={cn(
 						"flex h-7 items-center gap-1 rounded-md px-2 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
-						sourceOpen
-							? "bg-background text-foreground"
-							: "text-muted-foreground hover:text-foreground",
+						compileFailed && !sourceOpen
+							? "bg-destructive/10 text-destructive hover:bg-destructive/20"
+							: sourceOpen
+								? "bg-background text-foreground"
+								: "text-muted-foreground hover:text-foreground",
 					)}
 				>
 					<Code2 className="size-3.5" aria-hidden />
@@ -186,7 +228,7 @@ export function TexProjectView({
 						onLayoutChange={(layout) => {
 							const size = layout["project-source"] ?? 0;
 							setSplitPosition(size);
-							if (size > 0 !== sourceOpen) rememberSource(size > 0);
+							setSourceOpen(size > 0);
 						}}
 					>
 						<ResizablePanel
@@ -194,18 +236,25 @@ export function TexProjectView({
 							panelRef={sourcePanel}
 							collapsible
 							collapsedSize="0"
-							defaultSize={sourceOpen ? String(SOURCE_SIZE) : "0"}
+							defaultSize="0"
 							minSize="24"
-							className="flex min-h-0 min-w-0 flex-col"
+							className={cn(
+								"flex min-h-0 min-w-0 flex-col",
+								!sourceOpen && "invisible",
+							)}
 						>
 							{children}
 						</ResizablePanel>
 						<ResizableHandle
-							className={cn("z-30", !sourceOpen && "opacity-0")}
+							className={cn(
+								"z-30",
+								!sourceOpen && "pointer-events-none w-0 opacity-0",
+							)}
+							disabled={!sourceOpen}
 						/>
 						<ResizablePanel
 							id="project-preview"
-							defaultSize={sourceOpen ? String(100 - SOURCE_SIZE) : "100"}
+							defaultSize="100"
 							minSize="30"
 							className="flex min-h-0 min-w-0 flex-col"
 						>
