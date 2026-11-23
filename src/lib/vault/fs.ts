@@ -54,10 +54,11 @@ export async function readVaultBytes(path: string): Promise<Uint8Array> {
 	return readFile(normalizeLocalPath(path));
 }
 
-/** Write text file (creates parent dirs when possible). */
+/** Write text file. By default the local write creates missing ancestor directories. */
 export async function writeVaultFile(
 	path: string,
 	content: string,
+	options: { recursiveParent?: boolean } = {},
 ): Promise<void> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("app:vault.writeDesktopOnly"));
@@ -75,7 +76,7 @@ export async function writeVaultFile(
 	const parent = path.replace(/[\\/][^\\/]+$/, "");
 	if (parent && parent !== path) {
 		try {
-			await mkdir(parent, { recursive: true });
+			await mkdir(parent, { recursive: options.recursiveParent ?? true });
 		} catch {
 			// Parent may already exist
 		}

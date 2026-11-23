@@ -408,7 +408,7 @@ pub fn read_sidecar(path: &Path) -> Option<CiteSidecar> {
 
 fn write_sidecar(path: &Path, sidecar: &CiteSidecar) -> Result<(), AppError> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        crate::features::paper::source::ensure_sidecar_dir(parent)?;
     }
     // Plain write, no tmp+rename: FSEvents reports that rename without a
     // verified from/to pair, which the vault watcher surfaces as an

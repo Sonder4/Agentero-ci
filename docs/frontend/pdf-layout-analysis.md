@@ -186,6 +186,8 @@ LayoutAnalysisPluginPackage: {
 
 ### Layout sidecar
 
+论文移动后，仍持有旧路径的本地版面分析不能重新创建旧论文目录。分析可在新路径重跑。
+
 `{paper}/source/layout.json` 保存 **初步解析结果**：模型标签映射后的 `PdfLayoutRegion[]`，并已尽力补充 caption 文本与 `captionRole`（公式编号文本不解析）。它不保存侧栏最终卡片列表，也不保存缩略图；后续 `mergeCaptionsIntoHosts`、去重和置信度筛选都从该 raw sidecar 重新计算。因此修改联图、公式合并或筛选规则后，不需要重新运行 PP-DocLayoutV3。
 
 ```ts

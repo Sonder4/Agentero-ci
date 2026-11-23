@@ -773,7 +773,7 @@ pub fn write_layout_index(
     body.push('\n');
 
     let source_dir = paper_dir.join("source");
-    std::fs::create_dir_all(&source_dir).map_err(|error| {
+    crate::features::paper::source::ensure_sidecar_dir(&source_dir).map_err(|error| {
         AppError::message(format!(
             "failed to create {}: {error}",
             source_dir.display()

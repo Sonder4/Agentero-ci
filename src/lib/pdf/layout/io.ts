@@ -255,6 +255,10 @@ export async function readLayoutSidecar(
 	}
 }
 
+// An analysis can finish after the paper moves. Create only its immediate
+// source directory so a stale write cannot recreate the old paper folder.
+const sidecarWriteOptions = { recursiveParent: false };
+
 export async function writeLayoutSidecar(
 	paperAbsPath: string | null | undefined,
 	regions: PdfLayoutRegion[],
@@ -303,6 +307,7 @@ export async function writeLayoutSidecar(
 	await writeVaultFile(
 		layoutSidecarPath(paperAbsPath),
 		`${JSON.stringify(sidecar, null, 2)}\n`,
+		sidecarWriteOptions,
 	);
 	notifyLayoutSidecarWrite(paperAbsPath);
 }
@@ -382,6 +387,7 @@ export async function writeLayoutTextBackfill(
 	await writeVaultFile(
 		layoutSidecarPath(paperAbsPath),
 		`${JSON.stringify(sidecar, null, 2)}\n`,
+		sidecarWriteOptions,
 	);
 	notifyLayoutSidecarWrite(paperAbsPath);
 	return true;
@@ -446,6 +452,7 @@ export async function writeLayoutIndex(
 	await writeVaultFile(
 		layoutIndexPath(paperAbsPath),
 		`${JSON.stringify(index, null, 2)}\n`,
+		sidecarWriteOptions,
 	);
 	return index;
 }

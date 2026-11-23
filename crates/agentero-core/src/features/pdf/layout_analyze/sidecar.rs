@@ -36,7 +36,7 @@ pub fn write_layout_sidecar(
 ) -> Result<PathBuf, AppError> {
     let path = sidecar_path(paper_dir);
     if let Some(source_dir) = path.parent() {
-        std::fs::create_dir_all(source_dir)?;
+        crate::features::paper::source::ensure_sidecar_dir(source_dir)?;
     }
     let sidecar = LayoutSidecar {
         schema_version: LAYOUT_SIDECAR_SCHEMA_VERSION,

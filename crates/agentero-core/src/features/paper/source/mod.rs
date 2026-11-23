@@ -17,6 +17,17 @@ const MAX_SOURCE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_FILES: usize = 512;
 const RETRY_SECONDS: i64 = 15 * 60;
 
+/// Ensure a source directory for an existing paper without recreating a
+/// paper folder that moved or disappeared while analysis was running.
+pub(crate) fn ensure_sidecar_dir(source_dir: &Path) -> std::io::Result<()> {
+    match fs::create_dir(source_dir) {
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && source_dir.is_dir() => {
+            Ok(())
+        }
+        result => result,
+    }
+}
+
 pub fn arxiv_request(paper: &papers::PaperRecord) -> Option<String> {
     asset_request(
         paper.arxiv_id.as_deref(),
