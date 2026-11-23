@@ -212,7 +212,12 @@ impl ConnectorController {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(|s| s.to_string());
-            g.vault_handle = raw.clone();
+            if g.vault_handle != raw {
+                // Targets and in-flight session paths are relative to the previous Vault.
+                g.parent_dir = "papers".into();
+                g.sessions.clear();
+                g.vault_handle = raw.clone();
+            }
             // Clear stale remote-only error / previous bind errors when rebinding.
             if g.last_error.as_deref().is_some_and(|e| {
                 e.contains("remote vault is not supported")
@@ -974,8 +979,7 @@ impl ConnectorController {
         })?;
 
         let gate = {
-            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            g.parent_dir = parent.clone();
+            let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if g.vault_handle.is_none() {
                 return Err(AppError::message("No vault open"));
             }
@@ -992,8 +996,10 @@ impl ConnectorController {
             let session = g
                 .sessions
                 .get_mut(session_id)
+                .filter(|session| Arc::ptr_eq(&session.io_gate, &gate))
                 .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
             session.desired_parent = Some(parent.clone());
+            g.parent_dir = parent.clone();
         }
         self.apply_ready_session_target(session_id).await?;
         Ok(parent)

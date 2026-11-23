@@ -16,7 +16,7 @@ Host 在 **`127.0.0.1:23119`** 模拟 Zotero 桌面 Connector HTTP，官方浏�
 - 支持 **`saveStandaloneAttachment`**（在 PDF 标签页直接保存，无父书目条目）。
 - 支持 **`hasAttachmentResolvers`** / **`saveAttachmentFromResolver`**：浏览器直连 PDF
   失败时，用 DOI/arXiv 走 Crossref + Unpaywall 再尝试 OA 副本。
-- 绑定当前 Vault（本地路径或 `remote:<sessionId>`）。
+- 绑定当前 Vault（本地路径或 `remote:<sessionId>`）。切换 Vault 时，保存目标恢复为新 Vault 的 `papers/`，旧 Vault 的 Connector 保存会话失效。
 - `saveItems` 只在 session 创建时记录的 Library 作用域中写 paper 壳与 catalog；Chrome
   先通过 `saveAttachment` 上传 PDF，只有浏览器未取得附件时才进入 DOI/arXiv fallback。
 - 路径术语：`parent_dir` 是初始父目录；`desired_parent` 是请求父目录（该 session 最近一次
