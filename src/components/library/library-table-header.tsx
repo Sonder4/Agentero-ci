@@ -12,6 +12,8 @@
  */
 import {
 	Check,
+	ChevronsLeft,
+	ChevronsRight,
 	ListFilter,
 	MoreHorizontal,
 	Plus,
@@ -92,6 +94,8 @@ type LibraryTableHeaderProps = {
 	/** Column customization (drag reorder + show/hide menu). */
 	canCustomizeColumns: boolean;
 	onToggleColumn: (key: SortKey) => void;
+	/** Fold a column to a narrow strip, or expand it back (never `title`). */
+	onToggleCollapsed: (key: SortKey) => void;
 	onResetColumns: () => void;
 	onColumnReorder: (fromKey: SortKey, toKey: SortKey) => void;
 	onColumnResize: (key: SortKey, width: number | null, commit: boolean) => void;
@@ -123,6 +127,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 	onClearTagFilter,
 	canCustomizeColumns,
 	onToggleColumn,
+	onToggleCollapsed,
 	onResetColumns,
 	onColumnReorder,
 	onColumnResize,
@@ -189,12 +194,43 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 							const isTitle = col.key === "title";
 							const isTags = col.key === "tags";
 							const isPublication = col.key === "publication";
+							const columnLabel = col.key.startsWith("prop:")
+								? meta.labelKey
+								: t(meta.labelKey);
+							if (col.collapsed) {
+								// Folded strip: only the expand toggle; body cells are empty.
+								return (
+									<th key={col.key} className="relative p-0 font-medium">
+										<div className="flex h-10 items-center justify-center">
+											<button
+												type="button"
+												data-library-header-action
+												data-ui-action={`library.column.expand.${col.key}`}
+												className="flex size-6 items-center justify-center rounded-md hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+												aria-label={t("papersLibrary.expandColumn", {
+													column: columnLabel,
+												})}
+												title={t("papersLibrary.expandColumn", {
+													column: columnLabel,
+												})}
+												onClick={(e) => {
+													e.stopPropagation();
+													onToggleCollapsed(col.key);
+												}}
+												onMouseDown={(e) => e.stopPropagation()}
+											>
+												<ChevronsRight className="size-3.5" aria-hidden />
+											</button>
+										</div>
+									</th>
+								);
+							}
 							return (
 								<th
 									key={col.key}
 									className={cn(
 										meta.headerClassName,
-										"relative p-0 font-medium",
+										"group/th relative p-0 font-medium",
 										dragKey === col.key && "opacity-50",
 										isDragOver && "bg-muted",
 									)}
@@ -492,6 +528,33 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 													);
 												})()
 											: null}
+										{canCustomizeColumns && !isTitle ? (
+											<button
+												type="button"
+												data-library-header-action
+												data-ui-action={`library.column.collapse.${col.key}`}
+												tabIndex={showActions ? undefined : -1}
+												className={cn(
+													"ml-auto flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground",
+													"opacity-0 hover:bg-muted/60 hover:text-foreground group-hover/th:opacity-100 focus-visible:opacity-100",
+													"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+													!showActions && "pointer-events-none",
+												)}
+												aria-label={t("papersLibrary.collapseColumn", {
+													column: columnLabel,
+												})}
+												title={t("papersLibrary.collapseColumn", {
+													column: columnLabel,
+												})}
+												onClick={(e) => {
+													e.stopPropagation();
+													onToggleCollapsed(col.key);
+												}}
+												onMouseDown={(e) => e.stopPropagation()}
+											>
+												<ChevronsLeft className="size-3.5" aria-hidden />
+											</button>
+										) : null}
 									</div>
 									{canCustomizeColumns ? (
 										<LibraryColumnResizeHandle

@@ -51,8 +51,10 @@ export type LibraryColumnKey = BuiltinLibraryColumnKey | `prop:${string}`;
 export type LibraryColumnPref = {
 	key: LibraryColumnKey;
 	visible: boolean;
-	/** User-resized width in rem; omitted columns remain adaptive. */
+	/** User-resized width in rem; omitted columns use their natural width. */
 	widthRem?: number;
+	/** Folded to a narrow strip; `widthRem` is kept for when it expands. */
+	collapsed?: boolean;
 };
 
 /** Canonical column order (also the source of truth for reconciliation). */

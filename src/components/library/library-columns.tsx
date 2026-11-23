@@ -177,7 +177,8 @@ function VenueCell({ paper, ctx }: { paper: PaperLibraryRow; ctx: CellCtx }) {
 export const COLUMN_META = {
 	title: {
 		labelKey: "papersLibrary.colTitle",
-		widthWeight: 32,
+		naturalRem: 20,
+		flex: true,
 		headerClassName: "min-w-[240px]",
 		render: (p, ctx) => (
 			<td className="min-w-0 max-w-0 overflow-hidden px-3 py-2.5">
@@ -214,7 +215,7 @@ export const COLUMN_META = {
 	},
 	authors: {
 		labelKey: "papersLibrary.colAuthors",
-		widthWeight: 18,
+		naturalRem: 10,
 		headerClassName: "min-w-[140px]",
 		render: (p, ctx) => (
 			<td className="min-w-0 max-w-0 overflow-hidden px-3 py-2.5 text-muted-foreground text-xs">
@@ -240,7 +241,7 @@ export const COLUMN_META = {
 	},
 	date: {
 		labelKey: "papersLibrary.colDate",
-		widthWeight: 10,
+		naturalRem: 6.5,
 		headerClassName: "min-w-[92px]",
 		render: (p) => (
 			<td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-muted-foreground text-xs">
@@ -250,7 +251,7 @@ export const COLUMN_META = {
 	},
 	addedAt: {
 		labelKey: "papersLibrary.colAddedAt",
-		widthWeight: 10,
+		naturalRem: 6.5,
 		headerClassName: "min-w-[6.5rem]",
 		render: (p) => {
 			const date = addedDate(p.added_at);
@@ -268,13 +269,13 @@ export const COLUMN_META = {
 	},
 	publication: {
 		labelKey: "papersLibrary.colPublication",
-		widthWeight: 14,
+		naturalRem: 10,
 		headerClassName: "min-w-[120px]",
 		render: (p, ctx) => <VenueCell paper={p} ctx={ctx} />,
 	},
 	tags: {
 		labelKey: "papersLibrary.colTags",
-		widthWeight: 18,
+		naturalRem: 10,
 		headerClassName: "min-w-[120px]",
 		render: (p, { tags }) => (
 			<td className="min-w-0 max-w-0 overflow-hidden px-3 py-2.5">
@@ -292,7 +293,7 @@ export const COLUMN_META = {
 	},
 	id: {
 		labelKey: "papersLibrary.colId",
-		widthWeight: 14,
+		naturalRem: 10,
 		headerClassName: "min-w-[160px]",
 		render: (p, ctx) => {
 			const value = identifierValue(p);
@@ -313,7 +314,7 @@ export const COLUMN_META = {
 	},
 	citations: {
 		labelKey: "papersLibrary.colCitations",
-		widthWeight: 10,
+		naturalRem: 6,
 		headerClassName: "min-w-[80px]",
 		render: (p) => {
 			const count = p.citation_count;
@@ -346,7 +347,7 @@ export function getColumnMeta(key: SortKey): ColumnDef {
 			.properties.find((p) => p.id === propId);
 		return {
 			labelKey: prop?.name ?? propId,
-			widthWeight: 14,
+			naturalRem: 9,
 			headerClassName: "min-w-[120px]",
 			render: (p) => {
 				if (!prop) {
@@ -376,7 +377,7 @@ export function getColumnMeta(key: SortKey): ColumnDef {
 	}
 	return {
 		labelKey: key,
-		widthWeight: 10,
+		naturalRem: 7,
 		headerClassName: "min-w-[100px]",
 		render: () => (
 			<td className="px-3 py-2.5 text-xs text-muted-foreground">—</td>

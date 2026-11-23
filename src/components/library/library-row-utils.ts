@@ -198,6 +198,18 @@ export function toggleColumnVisibility(
 	return cols.map((c) => (c.key === key ? { ...c, visible: !c.visible } : c));
 }
 
+/** Collapse a column to a narrow strip, or expand it back (title is never collapsed). */
+export function toggleColumnCollapsed(
+	cols: LibraryColumnPref[],
+	key: SortKey,
+): LibraryColumnPref[] {
+	return cols.map((c) => {
+		if (c.key !== key) return c;
+		const { collapsed, ...rest } = c;
+		return collapsed ? rest : { ...rest, collapsed: true };
+	});
+}
+
 /** Narrow i18n helper for column renderers (avoids strict TFunction key unions). */
 export type CellT = (key: string, options?: Record<string, unknown>) => string;
 
@@ -210,7 +222,10 @@ export type CellCtx = {
 
 export type ColumnDef = {
 	labelKey: string;
-	widthWeight: number;
+	/** Default width in rem when the user has not resized the column. */
+	naturalRem: number;
+	/** Absorbs the leftover viewport width (the title column). */
+	flex?: boolean;
 	headerClassName: string;
 	render: (p: PaperLibraryRow, ctx: CellCtx) => ReactNode;
 };

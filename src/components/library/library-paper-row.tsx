@@ -104,11 +104,15 @@ export const LibraryPaperRow = memo(function LibraryPaperRow({
 					</div>
 				</td>
 			) : null}
-			{visibleColumns.map((col) => (
-				<Fragment key={col.key}>
-					{getColumnMeta(col.key).render(p, cellCtx)}
-				</Fragment>
-			))}
+			{visibleColumns.map((col) =>
+				col.collapsed ? (
+					<td key={col.key} className="p-0" aria-hidden />
+				) : (
+					<Fragment key={col.key}>
+						{getColumnMeta(col.key).render(p, cellCtx)}
+					</Fragment>
+				),
+			)}
 			<td className="w-9 min-w-9 p-0" />
 		</tr>
 	);

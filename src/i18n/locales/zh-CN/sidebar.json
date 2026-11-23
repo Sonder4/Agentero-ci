@@ -166,6 +166,8 @@
 		"colCitations": "被引量",
 		"heatmapTooltip": "{{total}} 次 · 高亮 {{highlights}} · 对话 {{asks}} · 翻译 {{translates}}",
 		"resizeColumn": "调整{{column}}列宽",
+		"collapseColumn": "折叠{{column}}列",
+		"expandColumn": "展开{{column}}列",
 		"sortBy": "按{{column}}排序",
 		"copyHint": "双击复制{{label}}",
 		"copied": "已复制{{label}}",

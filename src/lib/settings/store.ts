@@ -675,6 +675,10 @@ function normalizeLibraryColumns(raw: unknown): LibraryColumnPref[] {
 				...(typeof width === "number" && Number.isFinite(width) && width > 0
 					? { widthRem: Math.min(120, Math.max(5, width)) }
 					: {}),
+				...((item as { collapsed?: unknown }).collapsed === true &&
+				k !== "title"
+					? { collapsed: true }
+					: {}),
 			});
 		}
 	}

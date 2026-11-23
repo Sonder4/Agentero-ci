@@ -32,6 +32,7 @@ import {
 	reorderColumns,
 	type SortDir,
 	type SortKey,
+	toggleColumnCollapsed,
 	toggleColumnVisibility,
 } from "@/components/library/library-row-utils";
 import { paperSelectionKey } from "@/components/library/library-selection";
@@ -214,8 +215,9 @@ export function PapersLibrary({
 			resizing ??
 			resolveColumnWidths(
 				visibleColumns,
-				viewportRem,
-				(col) => getColumnMeta(col.key).widthWeight,
+				viewportRem - ACTIONS_COL_REM,
+				(col) => getColumnMeta(col.key).naturalRem,
+				(col) => getColumnMeta(col.key).flex === true,
 			),
 		[resizing, visibleColumns, viewportRem],
 	);
@@ -238,7 +240,10 @@ export function PapersLibrary({
 						const index = visibleColumns.findIndex(
 							(visible) => visible.key === col.key,
 						);
-						return index < 0 ? col : { ...col, widthRem: widths[index] };
+						// Collapsed strips keep their saved width for when they expand.
+						return index < 0 || col.collapsed
+							? col
+							: { ...col, widthRem: widths[index] };
 					}),
 				);
 			}
@@ -250,6 +255,14 @@ export function PapersLibrary({
 		(key: SortKey) => {
 			if (!onColumnsChange || key === "title") return;
 			onColumnsChange(toggleColumnVisibility(columns, key));
+		},
+		[columns, onColumnsChange],
+	);
+
+	const toggleCollapsed = useCallback(
+		(key: SortKey) => {
+			if (!onColumnsChange || key === "title") return;
+			onColumnsChange(toggleColumnCollapsed(columns, key));
 		},
 		[columns, onColumnsChange],
 	);
@@ -720,6 +733,7 @@ export function PapersLibrary({
 							onClearTagFilter={clearTagFilter}
 							canCustomizeColumns={Boolean(onColumnsChange)}
 							onToggleColumn={toggleColumn}
+							onToggleCollapsed={toggleCollapsed}
 							onResetColumns={resetColumns}
 							onColumnReorder={handleColumnReorder}
 							onColumnResize={resizeColumn}
