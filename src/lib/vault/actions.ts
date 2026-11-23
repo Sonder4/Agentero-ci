@@ -296,9 +296,7 @@ export function refreshAll(): void {
 }
 
 /**
- * After app updates, seed new bundled skills and safely upgrade managed
- * first-party skills (frontmatter `version` only). User-owned files
- * (no/higher/same version) stay put.
+ * Refresh the Vault's enabled global skills and seed missing onboarding files.
  */
 export function seedVaultSkills(path: string): void {
 	if (!isTauri() || !path) return;
@@ -334,8 +332,12 @@ export function seedVaultSkills(path: string): void {
 					{ id: "vault-skills-updated" },
 				);
 			}
-		} catch {
-			// Best-effort: opening the vault must not fail if seed is blocked.
+		} catch (error) {
+			if (getVaultPath() === path && !isRemoteVaultHandle(path)) {
+				notifyError(i18n.t("settings:skills.failed"), {
+					description: String(error),
+				});
+			}
 		}
 	})();
 }

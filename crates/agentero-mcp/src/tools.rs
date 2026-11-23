@@ -1515,7 +1515,7 @@ impl ServerHandler for AgenteroMcp {
             "Library organization: paper_move changes a paper's parent folder (or vault); file_move renames/moves any path with link updates. ",
             "file_delete defaults to the vault recycle bin; permanent=true is destructive. ",
             "Confirm with the user before replace of user-written NOTES or other files, and before moves or deletes. ",
-            "Optional: agentero://skills/agentero-cli for the bundled CLI skill body."
+            "Optional: agentero://skills/agentero-cli for the cross-platform CLI skill. Reference files are available in the installed or projected skill folder."
         ))
         .with_server_info(
             Implementation::new("agentero", env!("CARGO_PKG_VERSION"))

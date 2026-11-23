@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 struct DesktopMcpHost {
     app: AppHandle,
+    last_url: Mutex<Option<String>>,
 }
 
 #[async_trait::async_trait]
@@ -61,9 +62,23 @@ impl McpHost for DesktopMcpHost {
 
     fn on_status(&self, status: &McpStatus) {
         let _ = self.app.emit(MCP_STATUS_EVENT, status);
+        if let Ok(mut last_url) = self.last_url.lock() {
+            if *last_url != status.url {
+                last_url.clone_from(&status.url);
+                let app = self.app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    if let Err(error) = super::managed::sync_open(&app) {
+                        log::warn!("managed MCP loopback sync: {error}");
+                    }
+                });
+            }
+        }
     }
 }
 
 pub fn attach_app(ctrl: &McpController, app: AppHandle) {
-    ctrl.set_host(Arc::new(DesktopMcpHost { app }));
+    ctrl.set_host(Arc::new(DesktopMcpHost {
+        app,
+        last_url: Mutex::new(None),
+    }));
 }

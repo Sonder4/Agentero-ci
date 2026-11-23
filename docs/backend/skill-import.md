@@ -6,8 +6,9 @@
 
 - 魔棒输入的类型识别完全在 Host 侧：`crates/agentero-core/src/features/paper/scholar_api/sources/skill.rs` 的 `extract_skill_source()`（`SkillSource`，识别为 `skill` kind，不入 resolver 表，但由 `scholar_api::identifiers` 统一 re-export）和 `import::identifiers::extract_primary_identifier()`（其余标识符走 `scholar_api::identifiers::resolver` 静态表）。Skill 识别发生在普通 URL 分支之前，GitHub 链接不会再被送入 Translator `/web`。
 - 前端不做识别，只切分多条输入（`src/components/sidebar/vault-sidebar-header.tsx` `parseLookupTexts()`），经 `lookup_import_batch`（`src-tauri/src/features/paper/import/commands.rs`）进入 `import_by_identifier_batch`。
-- Skill 目录约定已存在：`vault/.agents/skills/<id>/SKILL.md`（YAML frontmatter `name` / `description`，解析见 `src-tauri/src/features/agent/prompt/skills.rs` `parse_skill_metadata`）；`ensure_vault()` 播种 bundled skills，并按 frontmatter 整数 `version` 升级第一方 Skill（盘上版本低于模板则覆盖；无 `version` / 同版本 / 更高版本不覆盖）。
+- Skill 使用 `vault/.agents/skills/<id>/SKILL.md` 的目录约定。创建或打开本地 Vault 会同步已启用的全局技能。同步仅更新带所有权标记且内容未修改的目录。魔棒直接导入到 Vault 的技能仍由该项目维护。设置 → 技能复用同一 GitHub 下载器，存入应用数据目录，并同步到本地项目。
 - 文件树中 `.agents` 是 eager 目录（`src/lib/vault/tree.ts` `TREE_EAGER_ROOT_NAMES` / `TREE_ALLOWED_DOT_NAMES`），写入后 `refreshTree` 即可见。
+- 托管技能从本地目录导入并投影到项目或 Pi 时保留文件的 Unix 可执行标志；写入权限规范为 `0755`（可执行）或 `0644`，不保留特殊权限位，Windows 忽略该标志。已有所有权标记和历史接管摘要继续仅按内容计算，避免权限元数据升级使已接管副本失效；投影比较包含执行标志。用户修改过内容的目录仍不覆盖。
 - 仓库内**没有任何 git clone / npm 逻辑**；候选发现与选中目录下载都走 GitHub REST API，不执行第三方代码。
 
 ### 社区规范（2026）

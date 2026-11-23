@@ -7,6 +7,7 @@
 mod host;
 
 pub mod commands;
+pub mod managed;
 pub mod tunnel;
 
 pub use agentero_mcp::{McpController, McpStatus, MCP_STATUS_EVENT};

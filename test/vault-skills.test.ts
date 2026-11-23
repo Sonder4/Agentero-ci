@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import { seededSkillIdsFromCreated } from "@/lib/vault";
 
 describe("seededSkillIdsFromCreated", () => {
-	it("extracts unique skill package ids from created paths", () => {
+	it("reports a single skill id for a projected package and its references", () => {
 		const ids = seededSkillIdsFromCreated([
 			"papers/",
 			".agents/skills/README.md",
 			".agents/skills/agentero-cli/SKILL.md",
+			".agents/skills/agentero-cli/references/commands.md",
+			".agents/skills/agentero-cli/references/desktop-ui.md",
+			".claude/skills/agentero-cli/SKILL.md",
 			".agents/skills/deep-research/SKILL.md",
 			".agents/skills/deep-research/LICENSE",
 			".agents/skills/deep-research/references/quality-gates.md",

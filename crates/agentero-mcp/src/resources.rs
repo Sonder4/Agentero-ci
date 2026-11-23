@@ -83,13 +83,7 @@ pub fn invariants_markdown() -> String {
 }
 
 pub fn skill_markdown() -> String {
-    vault::bundled_skill_files()
-        .iter()
-        .find_map(|(rel, content)| {
-            (*rel == ".agents/skills/agentero-cli/SKILL.md").then_some(*content)
-        })
-        .expect("agentero-cli skill bundled")
-        .to_string()
+    vault::AGENTERO_CLI_SKILL.to_owned()
 }
 
 pub fn read(uri: &str, ctrl: &McpController) -> Option<(String, &'static str)> {

@@ -4,6 +4,7 @@ import {
 	dirnameOf,
 	joinPath,
 	normalizePath,
+	normalizePathKey,
 	toVaultRelative,
 } from "@/lib/core/path";
 import { isMarkdownPath } from "@/lib/vault/fs";
@@ -101,12 +102,9 @@ export function vaultDisplayName(rootPath: string | null): string {
 
 // --- File-tree path helpers (unit-tested in test/vault-tree.test.ts) ---
 
-/** Normalize an absolute path for case-insensitive equality (forward slashes, no trailing slash). */
-export function normalizePathKey(path: string): string {
-	return normalizePath(path).toLowerCase();
-}
+export { normalizePathKey };
 
-/** Find a tree node by absolute path (case-insensitive, separator-agnostic). */
+/** Find a tree node by absolute path using platform filesystem identity. */
 export function treeFindNode(
 	nodes: FileNode[],
 	path: string,

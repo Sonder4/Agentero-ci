@@ -65,7 +65,18 @@ Codex / Inspector 也可直接打 loopback URL。stdio 子进程不是这条通�
 |---|---|---|
 | `agentero://vault` | Markdown | 当前路径、schemaVersion、papers、unread，以及已知 Vault 列表 |
 | `agentero://agent-invariants` | Markdown | MCP 专属规则 + `agentero-core::ops` 的通用 agent invariants（不含 CLI 命令；CLI 指引在 bundled Skill 正文，见 #1141） |
-| `agentero://skills/agentero-cli` | Markdown | 当前平台 bundled `agentero-cli` Skill 正文 |
+| `agentero://skills/agentero-cli` | Markdown | `src-tauri/skills/agentero-cli/SKILL.md` 的跨平台正文，参考文件随已安装或投影技能提供 |
+
+CLI flags 更新后运行 `pnpm cli:skill-ref`，并提高技能入口的整数 `version`。
+
+## 项目服务器管理
+
+- Claude Code 从项目根的 `.mcp.json` 读取 `mcpServers`，按自己的项目服务器批准流程启用。[Claude Code MCP](https://code.claude.com/docs/en/mcp)
+- Codex 从可信项目的 `.codex/config.toml` 读取 `[mcp_servers.*]`。信任由 Codex 管理，Agentero 不自动授予。[Codex MCP](https://developers.openai.com/codex/mcp) · [Codex 配置优先级](https://developers.openai.com/codex/config-basic)
+- DeepSeek Harness 的项目文件为 `.dsh/agentero-mcp.patch.yml`，使用 Cordis launcher 的 `--patch` 与 `@deepseek-ai/dsh-mcp-client`。从终端手动启动时须显式传该覆层路径。Agentero 启动 DSH 时使用同源的应用私有覆层。[DSH launcher](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/reference/README.md) · [DSH MCP client](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md)
+- 本机 Pi 1.6.0 的官方 MCP 集成从可信项目的 `.pi/mcp.json` 读 `mcpServers`，较早缺少官方 MCP 的版本无法读取。托管 Pi 从 Agentero 所有的 `PI_CODING_AGENT_DIR/mcp.json` 读取。[Pi MCP](https://github.com/earendil-works/pi/blob/v1.6.0/packages/coding-agent/docs/mcp.md)
+
+项目配置的 `agentero-*` 条目由相邻的 `*.agentero-managed.json` 记录所有权。手改的同名条目和无法解析的用户文件保留原样并报告。应用数据中的凭证按现有 owner-only 模式保存。项目文件只含引用，由 Agentero 启动的本地 Agent 接收环境变量。外部进程需自行提供对应变量。内置 loopback 与 ACP 每会话的 context/delegate 各自管理。
 
 无 Vault 时 `agentero://vault` 仍列出，`resources/read` 返回「未打开 Vault」正文。`initialize` instructions 提示先读 vault → invariants，再调用 tools。
 

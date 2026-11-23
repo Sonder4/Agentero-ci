@@ -29,7 +29,7 @@ pub fn skill_mention_style(template: &AgentTemplate) -> SkillMentionStyle {
         AgentTemplate::CodexAcp => SkillMentionStyle::Dollar,
         // pi-acp exposes skills as `/skill:<name>`, so a bare `/<name>` would name a
         // command that does not exist — rely on body injection instead.
-        AgentTemplate::Pi => SkillMentionStyle::InjectedOnly,
+        AgentTemplate::Pi | AgentTemplate::BuiltinPi => SkillMentionStyle::InjectedOnly,
         // All other agents use slash-style skill mentions.
         AgentTemplate::ClaudeAcp
         | AgentTemplate::AntigravityAcp

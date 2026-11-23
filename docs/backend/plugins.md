@@ -15,6 +15,12 @@
 
 密钥保存于应用配置目录，使用与 Host 设置相同的 owner-only 文件选项，从未通过插件状态或 UI 自动化返回。配置页入口为 `settings.plugins.image.configure` 与 `settings.plugins.search.configure`；Agent 菜单入口为 `agent.composer.add.generateImage` 与 `agent.composer.add.deepseek.<mode>`。取消会停止本机请求；供应商收到的请求可能继续处理。当前入口由用户手动操作，Agent 的 MCP 自动调用及参考图编辑见 [后续设计](../development/agent-image-search-plugins.md)。
 
+## Google Drive
+
+内置 Google Drive 连接由 `src-tauri/src/integration/plugins/google_drive.rs` 管理。Rust core 执行 Drive REST 请求，桌面使用系统浏览器、随机 state 和 PKCE 完成 OAuth。账号摘要只含稳定 ID、邮箱、昵称和连接状态。下载要求 Vault 内的明确相对路径，并以原子方式保留已有同名文件。PDF 导入沿用本地论文入库管线。
+
+默认仅桌面可使用连接。在桌面为账号打开移动访问后，已配对客户端可列出该账号、查看文件列表、将 PDF 导入共享 Vault。OAuth 凭据保留在桌面。使用方式见 [Google Drive](../usage/google-drive.md)。
+
 ## 使用
 
 1. 运行 `pnpm tauri dev`，打开本地 Vault，在「设置 → 插件」选择「从文件夹安装…」。示例目录是 `examples/plugins/reading-tools`。

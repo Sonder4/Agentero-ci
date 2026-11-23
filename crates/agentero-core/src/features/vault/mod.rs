@@ -17,6 +17,10 @@ pub const AGENTS_DIR_README: &str =
 pub const SKILLS_DIR_README: &str =
     include_str!("../../../../../templates/vault/.agents/skills/README.md");
 
+/// The shared CLI skill entry point shipped as a desktop bundle resource.
+pub const AGENTERO_CLI_SKILL: &str =
+    include_str!("../../../../../src-tauri/skills/agentero-cli/SKILL.md");
+
 /// Minimal LaTeX starter seeded into `thesis/` (only when the folder is absent).
 pub const THESIS_MAIN_TEX: &str = include_str!("../../../../../templates/vault/thesis/main.tex");
 
@@ -139,6 +143,7 @@ fn seed_file_if_missing(
 
 /// Seed a missing bundled file, or safely upgrade a managed first-party
 /// `SKILL.md` via frontmatter `version`.
+#[cfg(test)]
 fn seed_or_upgrade_bundled_file(
     root: &Path,
     rel: &str,
@@ -204,8 +209,8 @@ fn seed_onboarding_notes(
 ///
 /// Creates: `papers/`, `notes/`, `data/`, `.agentero/`, `.agents/` (+ `skills/`),
 /// `AGENTS.md` (if missing), seeds `.agents/README.md` and bundled skills from
-/// the app template, safely upgrades managed first-party skills (frontmatter
-/// `version`), seeds localized onboarding tutorial notes under `notes/`, seeds
+/// the app template, refreshes marked, unchanged skill copies,
+/// seeds localized onboarding tutorial notes under `notes/`, seeds
 /// the `thesis/` LaTeX starter when that folder is absent, and initializes
 /// `.agentero/catalog.sqlite`.
 /// Does **not** create `PAPERS.md` / `library.bib`.
@@ -229,7 +234,6 @@ pub fn ensure_vault(path: &Path, locale: &str) -> Result<CreateVaultResult, AppE
     }
 
     let mut created: Vec<String> = Vec::new();
-    let mut updated: Vec<String> = Vec::new();
     let opened_before = join_rel(path, ".agentero").exists();
 
     for dir in [
@@ -253,8 +257,7 @@ pub fn ensure_vault(path: &Path, locale: &str) -> Result<CreateVaultResult, AppE
         created.push("AGENTS.md".into());
     }
 
-    // Seed vault-local agent layout from `templates/vault/.agents/`. Missing
-    // files are created; known untouched first-party skills may be upgraded.
+    // Seed vault-local documentation and project the enabled skill library.
     seed_file_if_missing(path, ".agents/README.md", AGENTS_DIR_README, &mut created)?;
     seed_file_if_missing(
         path,
@@ -262,13 +265,9 @@ pub fn ensure_vault(path: &Path, locale: &str) -> Result<CreateVaultResult, AppE
         SKILLS_DIR_README,
         &mut created,
     )?;
-    for (rel, content) in bundled_skill_files() {
-        seed_or_upgrade_bundled_file(path, rel, content, &mut created, &mut updated)?;
-    }
-
-    // Agents that read their own skill directory (Claude Code) get a link to the
-    // skill root just seeded, so both sides see the same packages.
-    agent_links::ensure_vault_agent_links(path);
+    let skills = super::managed_skills::sync_project(path, &super::managed_skills::user_root())?;
+    created.extend(skills.created);
+    let updated = skills.updated;
 
     // Seed localized onboarding tutorial notes under `notes/` once: never
     // overwrite them, and never bring back one the user deleted.
@@ -372,7 +371,16 @@ mod tests {
         assert!(dir.join(".agents/README.md").is_file());
         assert!(dir.join(".agents/skills/README.md").is_file());
         assert!(dir.join(".agents/skills/paper-reader/SKILL.md").is_file());
-        assert!(dir.join(".agents/skills/agentero-cli/SKILL.md").is_file());
+        for placement in [".agents/skills", ".claude/skills"] {
+            let skill = dir.join(placement).join("agentero-cli");
+            assert_eq!(
+                fs::read_to_string(skill.join("SKILL.md")).unwrap(),
+                AGENTERO_CLI_SKILL
+            );
+            assert!(skill.join(".agentero-managed").is_file());
+            assert!(skill.join("references/commands.md").is_file());
+            assert!(skill.join("references/desktop-ui.md").is_file());
+        }
         assert!(dir.join(".agents/skills/openui-blocks/SKILL.md").is_file());
         assert!(dir.join(".agents/skills/idea-evaluator/SKILL.md").is_file());
         assert!(dir
@@ -427,33 +435,19 @@ mod tests {
     }
 
     #[test]
-    fn agentero_cli_skill_matches_host_platform() {
+    fn bundled_agentero_cli_skill_has_versioned_frontmatter() {
         let (_, content) = bundled_skill_files()
             .iter()
             .find(|(rel, _)| *rel == ".agents/skills/agentero-cli/SKILL.md")
             .expect("agentero-cli skill bundled");
-        #[cfg(windows)]
-        {
-            assert!(
-                content.contains("agentero-cli.cmd"),
-                "Windows variant expected"
-            );
-            assert!(
-                content.contains("AGENTERO_VAULT"),
-                "vault env resolution expected"
-            );
-        }
-        #[cfg(not(windows))]
-        {
-            assert!(
-                content.contains("~/.local/bin/agentero"),
-                "POSIX variant expected"
-            );
-            assert!(
-                content.contains("AGENTERO_VAULT"),
-                "vault env resolution expected"
-            );
-        }
+        assert_eq!(*content, AGENTERO_CLI_SKILL);
+        let frontmatter = crate::frontmatter::frontmatter_block(content).unwrap();
+        assert_eq!(
+            crate::frontmatter::scalar_field(frontmatter, "name").as_deref(),
+            Some("agentero-cli")
+        );
+        assert!(crate::frontmatter::scalar_field(frontmatter, "description").is_some());
+        assert!(parse_skill_frontmatter_version(content).is_some());
     }
 
     #[test]
@@ -679,7 +673,7 @@ mod tests {
     }
 
     #[test]
-    fn ensure_vault_upgrades_versioned_first_party_skills() {
+    fn ensure_vault_preserves_changed_skills_with_older_versions() {
         let dir = env::temp_dir().join(format!(
             "agentero-vault-ensure-version-{}",
             std::process::id()
@@ -693,20 +687,15 @@ mod tests {
         let bundled_v = parse_skill_frontmatter_version(&current).expect("bundled version");
         assert!(bundled_v >= 1);
 
-        // Simulate an older managed install (lower version, different body).
+        // A lower version alone does not grant permission to replace an edit.
         let older = "---\nname: paper-reader\nversion: 0\n---\n# stale paper-reader\n";
         fs::write(&paper, older).unwrap();
-        let r = ensure_vault(&dir, "en").expect("ensure upgrades by version");
-        assert!(
-            r.updated
-                .iter()
-                .any(|p| p == ".agents/skills/paper-reader/SKILL.md"),
-            "expected paper-reader in updated: {:?}",
-            r.updated
-        );
-        let after = fs::read_to_string(&paper).unwrap();
-        assert_eq!(parse_skill_frontmatter_version(&after), Some(bundled_v));
-        assert!(after.contains("# Paper Reader"));
+        let r = ensure_vault(&dir, "en").expect("ensure preserves edit");
+        assert!(!r
+            .updated
+            .iter()
+            .any(|p| p == ".agents/skills/paper-reader/SKILL.md"));
+        assert_eq!(fs::read_to_string(&paper).unwrap(), older);
 
         // User-edited skill without version must not be overwritten.
         fs::write(&paper, "# my custom paper-reader\n").unwrap();
@@ -749,7 +738,6 @@ mod tests {
     }
 }
 
-pub mod agent_links;
 pub mod doctor;
 pub mod rename;
 pub mod trash;

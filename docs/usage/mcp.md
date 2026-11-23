@@ -149,7 +149,7 @@ tunnel-client run --profile agentero
 - `layout_list` / `layout_get` — 侧栏图/表/公式索引（需先在 App 跑版面分析）
 - `vault_search {"query":"transformer attention","limit":10}` — 只读全库 Markdown 关键词 AND 搜索，非语义检索。返回相对 path、snippet、1-based line 和 truncated；用 `file_read {"path": hit.path}` 回读定位。不读 PDF，不服务 Remote Vault。
 - `file_list` / `file_read` / `file_write` — 读改 Vault 里 `papers/` 以外的文本，例如自己的 `drafts/main.tex`。一次只列一层目录；不碰 `.agentero`、PDF 和 `NOTES.md`（笔记仍用 `paper_notes_write`）
-- Resources：`agentero://vault`、`agentero://agent-invariants`、`agentero://skills/agentero-cli`
+- Resources：`agentero://vault`、`agentero://agent-invariants`、`agentero://skills/agentero-cli`。CLI 技能 URI 返回同一份跨平台说明，完整参考文件随桌面安装和项目技能同步提供。[CLI 技能维护方式](../backend/cli.md)
 
 ## 常见问题
 
