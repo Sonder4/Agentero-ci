@@ -156,6 +156,8 @@ macro_rules! common_commands {
             crate::core::usage::commands::usage_clear,
             crate::core::usage::commands::usage_board_query,
             crate::app::logging::logs_clear,
+            crate::app::logging::export::diagnostics_preview,
+            crate::app::logging::export::diagnostics_export,
             crate::features::paper::discovery::feeds::commands::feeds_list,
             crate::features::paper::discovery::feeds::commands::feeds_add,
             crate::features::paper::discovery::feeds::commands::feeds_remove,

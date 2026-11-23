@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import agenteroAppIcon from "@/assets/agentero-app-icon.svg";
 import { CompactCodeBlock } from "@/components/agent/rendering/code-block";
+import { AboutDiagnostics } from "@/components/settings/panes/about-diagnostics";
 import { AboutFeedback } from "@/components/settings/panes/about-feedback";
 import {
 	PageTitle,
@@ -38,7 +39,9 @@ import {
 	installCliCommand,
 	uninstallCliCommand,
 } from "@/lib/cli/api";
+import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
+import { callApi } from "@/lib/core/ipc";
 import { clearLogs } from "@/lib/core/logger";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
@@ -56,6 +59,12 @@ const CLI_BREW_INSTALL_COMMAND =
 	"brew tap poco-ai/agentero\nbrew install agentero";
 
 const GITHUB_REPO_URL = "https://github.com/poco-ai/Agentero";
+
+const loadDiagnostics = () => callApi(() => commands.diagnosticsPreview());
+const exportDiagnostics = (
+	path: string,
+	draft: { title: string; body: string },
+) => callApi(() => commands.diagnosticsExport(path, draft));
 
 export function AboutPane() {
 	const { t } = useTranslation("settings");
@@ -302,6 +311,12 @@ export function AboutPane() {
 				</div>
 			</SettingsGroup>
 			<UpdateSettings />
+			{showFeedback ? (
+				<AboutDiagnostics
+					loadPreview={loadDiagnostics}
+					exportBundle={exportDiagnostics}
+				/>
+			) : null}
 			{showFeedback ? <AboutFeedback /> : null}
 			{isTauri() ? (
 				<SettingsGroup>

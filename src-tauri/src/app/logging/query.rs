@@ -181,6 +181,43 @@ fn read_log(dir: &Path, path: &Path) -> io::Result<Vec<Row>> {
         .collect())
 }
 
+pub(super) fn read_logs(dir: &Path) -> io::Result<Vec<Row>> {
+    let mut rows = Vec::new();
+    for path in recent_logs(dir)? {
+        match read_log(dir, &path) {
+            // The log may rotate or be cleared between listing and reading.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            result => rows.extend(result?),
+        }
+    }
+    Ok(rows)
+}
+
+pub(super) fn read_timeline(dir: &Path) -> io::Result<Vec<Row>> {
+    if dir
+        .join(timeline::FILE_NAME)
+        .symlink_metadata()
+        .is_ok_and(|meta| meta.file_type().is_symlink())
+    {
+        return Ok(Vec::new());
+    }
+    Ok(timeline::read(dir)?
+        .into_iter()
+        .map(|entry| Row {
+            timestamp: entry.timestamp,
+            level: Level::Error,
+            source: clean(&entry.source, 160),
+            operation: Some(clean(&entry.operation, 160)),
+            code: entry.code.map(|value| clean(&value, 160)),
+            message: clean(&entry.message, 1000),
+            session: entry.session.map(|value| clean(&value, 160)),
+            window: entry.window.map(|value| clean(&value, 160)),
+            version: Some(clean(&entry.version, 160)),
+            platform: Some(clean(&entry.platform, 160)),
+        })
+        .collect())
+}
+
 pub(super) fn query(dir: &Path, filters: &Filters) -> io::Result<Results> {
     if matches!((filters.since, filters.until), (Some(since), Some(until)) if since > until) {
         return Err(io::Error::new(
@@ -189,36 +226,8 @@ pub(super) fn query(dir: &Path, filters: &Filters) -> io::Result<Results> {
         ));
     }
     let dir = dir.canonicalize()?;
-    let mut rows: Vec<Row> = if dir
-        .join(timeline::FILE_NAME)
-        .symlink_metadata()
-        .is_ok_and(|meta| meta.file_type().is_symlink())
-    {
-        Vec::new()
-    } else {
-        timeline::read(&dir)?
-            .into_iter()
-            .map(|entry| Row {
-                timestamp: entry.timestamp,
-                level: Level::Error,
-                source: clean(&entry.source, 160),
-                operation: Some(clean(&entry.operation, 160)),
-                code: entry.code.map(|value| clean(&value, 160)),
-                message: clean(&entry.message, 1000),
-                session: entry.session.map(|value| clean(&value, 160)),
-                window: entry.window.map(|value| clean(&value, 160)),
-                version: Some(clean(&entry.version, 160)),
-                platform: Some(clean(&entry.platform, 160)),
-            })
-            .collect()
-    };
-    for path in recent_logs(&dir)? {
-        match read_log(&dir, &path) {
-            // The log may rotate or be cleared between listing and reading.
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            result => rows.extend(result?),
-        }
-    }
+    let mut rows = read_timeline(&dir)?;
+    rows.extend(read_logs(&dir)?);
     let keyword = filters.keyword.as_ref().map(|text| text.to_lowercase());
     rows.retain(|row| {
         filters.since.is_none_or(|since| row.timestamp >= since)

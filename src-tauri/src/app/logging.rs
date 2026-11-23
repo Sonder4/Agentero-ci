@@ -1,5 +1,6 @@
 //! Tauri log plugin configuration and log-folder maintenance.
 
+pub(crate) mod export;
 mod query;
 mod timeline;
 

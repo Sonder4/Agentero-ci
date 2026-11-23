@@ -172,6 +172,8 @@ pub(crate) fn export_typescript_bindings() {
             crate::core::usage::commands::usage_board_query,
             crate::core::telemetry::commands::feedback_submit,
             crate::app::logging::logs_clear,
+            crate::app::logging::export::diagnostics_preview,
+            crate::app::logging::export::diagnostics_export,
             crate::features::paper::discovery::feeds::commands::feeds_list,
             crate::features::paper::discovery::feeds::commands::feeds_add,
             crate::features::paper::discovery::feeds::commands::feeds_remove,

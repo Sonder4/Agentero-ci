@@ -627,6 +627,8 @@ export const commands = {
 	usageBoardQuery: (args: UsageBoardArgs) => __TAURI_INVOKE<ApiResult<UsageBoard_Serialize>>("usage_board_query", { args }),
 	feedbackSubmit: (args: FeedbackSubmitArgs) => __TAURI_INVOKE<ApiResult<null>>("feedback_submit", { args }),
 	logsClear: () => __TAURI_INVOKE<ApiResult<number>>("logs_clear"),
+	diagnosticsPreview: () => __TAURI_INVOKE<ApiResult<DiagnosticsPreview>>("diagnostics_preview"),
+	diagnosticsExport: (path: string, draft: DiagnosticDraft) => __TAURI_INVOKE<ApiResult<null>>("diagnostics_export", { path, draft }),
 	feedsList: () => __TAURI_INVOKE<ApiResult<FeedList>>("feeds_list"),
 	feedsAdd: (args: FeedsAddArgs) => __TAURI_INVOKE<ApiResult<FeedSub>>("feeds_add", { args }),
 	feedsRemove: (args: FeedsIdArgs) => __TAURI_INVOKE<ApiResult<null>>("feeds_remove", { args }),
@@ -3256,6 +3258,24 @@ export type DevelopmentPluginInfo = {
 	pluginId: string,
 	commands: DevelopmentPluginCommand[],
 	manifest: Json,
+};
+
+export type DiagnosticDraft = {
+	title: string,
+	body: string,
+};
+
+export type DiagnosticErrorGroup = {
+	operation: string,
+	count: number,
+};
+
+export type DiagnosticsPreview = {
+	version: string,
+	platform: string,
+	architecture: string,
+	recentErrorCount: number,
+	errorGroups: DiagnosticErrorGroup[],
 };
 
 export type DictionaryEntry = {
