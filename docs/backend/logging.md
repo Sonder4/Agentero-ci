@@ -16,4 +16,6 @@
 - Settings → About「运行日志」提供：
   - **打开日志文件夹**：`appLogDir()` + opener `openPath`，便于报错时上传日志。
   - **清理日志**：Host `logs_clear` 删除目录内 `agentero*.log`（含轮转归档）；当前仍被 logger 占用的 `agentero.log` 删除失败时改为截断为空，返回清理的文件数。
+- 用户可见错误写入同一日志目录的 `agentero-errors.json`。时间线接收 `notifyError`、失败的 Host `OpTimer`、Rust panic 和 ACP 进程驱动错误。每条有 UTC 时间、来源、操作、错误消息或代码、应用版本和平台。能识别的会话/窗口也会写入。正常结束和用户取消不作为进程异常记录。
+- 时间线使用私有原子文件，保留最新至多 256 条、512 KiB。Settings → About「运行日志」的「清理日志」也会删除时间线。
 - 设了 `AGENTERO_PERF_TRACE` 时，同一条 `OpTimer` 会再写一行 JSON 到该文件。前端 span 走 `PERF {json}` 日志，由 Host 追加进同一个文件。用法见 [性能测试轨迹](../test/performance.md)。

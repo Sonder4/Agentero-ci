@@ -4,7 +4,7 @@ use crate::core::error::AppError;
 use crate::features::agent::acp::client::{
     acp_err, acp_terminals, agent_session_cwd, cancelled_payload, client_initialize_request,
     timed_acp_initialize, timed_acp_load_session, timed_acp_request, to_ready_acp_agent,
-    wait_for_cancellation,
+    wait_for_cancellation, ObservedAgent,
 };
 use crate::features::agent::acp::interaction::PermissionPolicy;
 use crate::features::agent::acp::terminal::AcpTerminalManager;
@@ -583,7 +583,7 @@ impl RunOnceContext {
     /// connect to the agent process, and run one prompt turn on the connection.
     async fn run(
         &self,
-        acp: agent_client_protocol::AcpAgent,
+        acp: ObservedAgent,
         params: RunOnceParams,
         prep: RunTurnPrep,
     ) -> Result<AgentResultPayload, agent_client_protocol::Error> {
@@ -1428,6 +1428,7 @@ pub async fn run_once(params: RunOnceParams) -> Result<AgentResultPayload, AppEr
     let warm_pool = params.warm_pool.clone();
     let mut state = RunOnceContext::new(&params, prep.cwd.clone());
     state.bind_context(&prep);
+    let acp = acp.with_scope(&params.session_id, params.app.window_label());
     let run_result = state.run(acp, params, prep).await;
 
     match run_result {

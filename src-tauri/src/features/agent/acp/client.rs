@@ -10,7 +10,9 @@ use agent_client_protocol::v1::schema::{
     ClientCapabilities, ClientSessionCapabilities, ElicitationCapabilities,
     ElicitationFormCapabilities, InitializeRequest, NoticeCapabilities,
 };
-use agent_client_protocol::{AcpAgent, AcpAgentConfig};
+use agent_client_protocol::{
+    AcpAgent, AcpAgentConfig, Agent, Channel, Client, ConnectTo, ConnectionDriver,
+};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -29,6 +31,69 @@ macro_rules! agentero_acp_builder {
     };
 }
 pub(crate) use agentero_acp_builder;
+
+pub(crate) struct ObservedAgent {
+    process: AcpAgent,
+    agent_id: String,
+    scope: Option<(String, String)>,
+}
+
+impl ObservedAgent {
+    fn new(process: AcpAgent, desc: &AgentDescriptor) -> Self {
+        Self {
+            process,
+            agent_id: desc.id.clone(),
+            scope: None,
+        }
+    }
+
+    pub(crate) fn with_scope(mut self, session: &str, window: String) -> Self {
+        self.scope = Some((session.to_owned(), window));
+        self
+    }
+
+    fn record_error(
+        agent_id: &str,
+        scope: Option<(String, String)>,
+        error: &agent_client_protocol::Error,
+    ) {
+        let detail = error.data.as_ref().and_then(serde_json::Value::as_str);
+        let exit = detail.and_then(|text| text.strip_prefix("Process exited with "));
+        // The SDK appends raw stderr after the status. Capture just the status.
+        let (operation, reason) = match exit {
+            Some(status) => (
+                "acp_process_exit",
+                status.split_once(": ").map_or(status, |(status, _)| status),
+            ),
+            None => ("acp_transport", error.message.as_str()),
+        };
+        crate::app::logging::agent_process_error(operation, agent_id, reason, scope);
+    }
+}
+
+impl ConnectTo<Client> for ObservedAgent {
+    async fn connect_to(self, client: impl ConnectTo<Agent>) -> agent_client_protocol::Result<()> {
+        let result = ConnectTo::<Client>::connect_to(self.process, client).await;
+        if let Err(error) = &result {
+            Self::record_error(&self.agent_id, self.scope, error);
+        }
+        result
+    }
+
+    fn into_channel_and_future(self) -> (Channel, Option<ConnectionDriver>) {
+        let (channel, driver) = ConnectTo::<Client>::into_channel_and_future(self.process);
+        let driver = driver.map(|driver| {
+            driver.map_future(move |drive| async move {
+                let result = drive.await;
+                if let Err(error) = &result {
+                    Self::record_error(&self.agent_id, self.scope, error);
+                }
+                result
+            })
+        });
+        (channel, driver)
+    }
+}
 
 /// Terminal manager for one ACP connection (`Some(cwd)` → Vault cwd default).
 pub(crate) fn acp_terminals(
@@ -328,7 +393,7 @@ fn plan_local_launch_with(
 pub(crate) fn to_acp_agent_local(
     desc: &AgentDescriptor,
     cwd: Option<&Path>,
-) -> Result<AcpAgent, AppError> {
+) -> Result<ObservedAgent, AppError> {
     use agentero_core::features::managed_mcp;
     let mut child_env = effective_local_agent_env(desc);
     // ZCode's adapter needs the desktop app's runtime provider table and a
@@ -374,11 +439,15 @@ pub(crate) fn to_acp_agent_local(
 
     let config = AcpAgentConfig::new(command).args(args).envs(child_env);
     let agent = AcpAgent::new(config);
-    if desc.template == AgentTemplate::BuiltinPi || has_mcp_secrets {
-        // Providers or MCP tools can echo credentials. Skip raw wire logging.
-        return Ok(agent);
-    }
-    Ok(acp_agent_with_debug(agent, &desc.name))
+    Ok(ObservedAgent::new(
+        if desc.template == AgentTemplate::BuiltinPi || has_mcp_secrets {
+            // Providers or MCP tools can echo credentials. Skip raw wire logging.
+            agent
+        } else {
+            acp_agent_with_debug(agent, &desc.name)
+        },
+        desc,
+    ))
 }
 
 /// Build ACP agent process. When `remote` is SSH, wrap launch as `ssh … 'cd vault && exec agent'`.
@@ -387,12 +456,15 @@ pub(crate) fn to_acp_agent(
     desc: &AgentDescriptor,
     cwd: Option<&Path>,
     remote: Option<&dyn crate::features::agent::remote_host::RemoteAgentLaunch>,
-) -> Result<AcpAgent, AppError> {
+) -> Result<ObservedAgent, AppError> {
     if let Some(r) = remote {
         if r.is_ssh() {
             let (program, args) = r.ssh_stdio(&desc.command, &desc.args, &desc.env)?;
             let config = AcpAgentConfig::new(program).args(args);
-            return Ok(acp_agent_with_debug(AcpAgent::new(config), &desc.name));
+            return Ok(ObservedAgent::new(
+                acp_agent_with_debug(AcpAgent::new(config), &desc.name),
+                desc,
+            ));
         }
         // A stale local-sim handle must not silently run against scratch (or
         // fail later with an opaque shell/ACP handshake error). SSH paths were
@@ -412,7 +484,7 @@ pub(crate) async fn to_ready_acp_agent(
     desc: &AgentDescriptor,
     cwd: Option<&Path>,
     remote: Option<&dyn crate::features::agent::remote_host::RemoteAgentLaunch>,
-) -> Result<AcpAgent, AppError> {
+) -> Result<ObservedAgent, AppError> {
     if desc.template == AgentTemplate::Dsh && remote.is_none() {
         crate::features::agent::doctor::validate_dsh_launcher(desc).await?;
     }
@@ -1140,7 +1212,7 @@ mod cwd_shell_wrap_tests {
         // SDK v5 owns the spawn and keeps `spawn_process` private. Mirror its
         // launch from the public config so a rejected drive entry or a batch
         // shim still fails here instead of inside the app (#772).
-        let config = agent.config();
+        let config = agent.process.config();
         let status = std::process::Command::new(config.command())
             .args(config.arguments())
             .envs(

@@ -9,7 +9,7 @@ pub(crate) mod command_util;
 #[cfg(any(test, feature = "bindings-export"))]
 pub(crate) mod events_contract;
 mod handlers;
-mod logging;
+pub(crate) mod logging;
 pub mod menu;
 pub mod vault_session;
 
@@ -342,6 +342,7 @@ pub fn run() {
     }
 
     builder = builder.setup(move |app| {
+        logging::init_error_timeline(app.handle());
         let setup = crate::core::log_util::OpTimer::start_with(
             "app_setup",
             format!("since_run_ms={}", run_start.elapsed().as_millis()),

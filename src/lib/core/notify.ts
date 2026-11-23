@@ -7,10 +7,13 @@
 
 import { toast } from "sonner";
 import { BACKGROUND_TASK_CANCELLED_MESSAGE } from "@/lib/core/background-tasks";
+import { reportNotificationError } from "@/lib/core/logger";
 
 export type NotifyOptions = {
 	/** Optional secondary line under the title. */
 	description?: string;
+	/** Diagnostic context when the caller knows the underlying operation. */
+	diagnostic?: { operation?: string; code?: string; session?: string };
 	/** Stable id collapses duplicates (same id replaces the previous toast). */
 	id?: string | number;
 	/** Auto-dismiss ms; default 7s for errors. */
@@ -28,6 +31,10 @@ export function notifyError(
 	if (!text) return "";
 	// User-initiated cancel is not an error — do not toast.
 	if (text === BACKGROUND_TASK_CANCELLED_MESSAGE) return "";
+	reportNotificationError(
+		opts.description ? `${text}\n${opts.description}` : text,
+		opts.diagnostic,
+	);
 	reportNetworkFailureIfLikely(text, opts.description);
 	return toast.error(text, {
 		description: opts.description,

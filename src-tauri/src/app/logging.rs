@@ -1,5 +1,7 @@
 //! Tauri log plugin configuration and log-folder maintenance.
 
+mod timeline;
+
 use crate::core::blocking::run_blocking;
 use crate::core::error::{map_err, ApiResult, AppError};
 use std::fs;
@@ -40,7 +42,12 @@ pub fn build_log_plugin() -> tauri_plugin_log::Builder {
         .target(Target::new(TargetKind::Stdout))
         .target(Target::new(TargetKind::LogDir {
             file_name: Some("agentero".into()),
-        }));
+        }))
+        .target(Target::new(TargetKind::Dispatch(
+            fern::Dispatch::new()
+                .filter(|metadata| metadata.level() == log::Level::Error)
+                .chain(fern::Output::call(timeline::capture)),
+        )));
 
     // Dev: also mirror into the webview console (frontend calls attachConsole).
     if cfg!(debug_assertions) {
@@ -62,7 +69,32 @@ pub fn build_log_plugin() -> tauri_plugin_log::Builder {
     builder
 }
 
-/// Clear files written by `tauri-plugin-log` under the app log directory.
+pub(super) fn init_error_timeline(app: &AppHandle) {
+    if let Ok(dir) = app.path().app_log_dir() {
+        timeline::init(dir);
+    }
+}
+
+pub(crate) fn agent_process_error(
+    operation: &str,
+    agent: &str,
+    reason: &str,
+    scope: Option<(String, String)>,
+) {
+    let (session, window) = scope.unzip();
+    let detail = timeline::Detail {
+        operation: operation.to_owned(),
+        code: Some(operation.to_owned()),
+        message: format!("Agent {agent}: {reason}"),
+        session,
+        window,
+    };
+    if let Ok(json) = serde_json::to_string(&detail) {
+        log::error!(target: "agentero::diagnostic::agent", "{json}");
+    }
+}
+
+/// Clear files written by `tauri-plugin-log` and the Host error timeline.
 ///
 /// Rotated / archived `*.log` (and defensive `*.log.bak`) files are deleted.
 /// The active `agentero.log` is truncated when deletion fails (common while the
@@ -80,11 +112,11 @@ pub fn clear_log_dir(dir: &Path) -> Result<u64, AppError> {
         )));
     }
 
-    let mut cleared = 0u64;
+    let mut cleared = u64::from(timeline::clear(dir)?);
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
-        if !path.is_file() {
+        if !entry.file_type()?.is_file() {
             continue;
         }
         let name = match path.file_name().and_then(|s| s.to_str()) {

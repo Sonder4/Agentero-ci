@@ -5,6 +5,7 @@
  * Plain browser / tests: `console.*` fallback.
  */
 
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApi } from "@/lib/core/ipc";
@@ -78,6 +79,23 @@ export const logger = {
 		void write("error", `${msg}${serializeFields(fields)}`);
 	},
 };
+
+/** Route user-visible failures through the existing Host log transport. */
+export function reportNotificationError(
+	message: string,
+	context: { operation?: string; code?: string; session?: string } = {},
+): void {
+	if (!isTauri()) return;
+	void write(
+		"error",
+		`DIAGNOSTIC_ERROR ${JSON.stringify({
+			...context,
+			operation: context.operation ?? "notifyError",
+			message: trunc(message, 1000),
+			window: getCurrentWindow().label,
+		})}`,
+	);
+}
 
 /** Delete / truncate Host log files under the app log directory. */
 export async function clearLogs(): Promise<number> {
