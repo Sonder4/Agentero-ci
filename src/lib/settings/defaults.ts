@@ -153,6 +153,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	institutionProxyCookie: "",
 	institutionProxyType: "auto",
 	networkProxyEnabled: false,
+	updateChannel: "stable",
+	updateAutomatically: true,
 	networkProxyUrl: DEFAULT_NETWORK_PROXY_URL,
 	paperTreeLabelMode: "title-author",
 	paperTreeSortMode: "folder",

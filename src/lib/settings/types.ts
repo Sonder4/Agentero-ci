@@ -188,6 +188,8 @@ export type AppSettings = {
 	/** Process-wide HTTP(S)/SOCKS proxy for Host requests and Agent traffic. */
 	networkProxyEnabled: boolean;
 	networkProxyUrl: string;
+	updateChannel: "stable" | "beta";
+	updateAutomatically: boolean;
 	/**
 	 * How paper folders are labeled in the file tree (display-only).
 	 * Default: title · author.

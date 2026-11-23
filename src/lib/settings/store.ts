@@ -380,6 +380,12 @@ function normalizePartial(
 	if (typeof parsed.networkProxyEnabled !== "boolean") {
 		merged.networkProxyEnabled = DEFAULT_SETTINGS.networkProxyEnabled;
 	}
+	if (parsed.updateChannel !== "stable" && parsed.updateChannel !== "beta") {
+		merged.updateChannel = DEFAULT_SETTINGS.updateChannel;
+	}
+	if (typeof parsed.updateAutomatically !== "boolean") {
+		merged.updateAutomatically = DEFAULT_SETTINGS.updateAutomatically;
+	}
 	if (
 		typeof parsed.networkProxyUrl !== "string" ||
 		!parsed.networkProxyUrl.trim()

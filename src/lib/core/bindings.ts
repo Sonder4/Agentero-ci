@@ -14,6 +14,8 @@ export const commands = {
 	 *  (see `app/mod.rs`), fired inside `store.set` with the redacted snapshot.
 	 */
 	settingsSet: (settings: AppSettings_Deserialize, base: ({
+	updateChannel?: UpdateChannel,
+	updateAutomatically?: boolean,
 	/**
 	 *  Preferences formerly stored only in the desktop WebView. Values are
 	 *  JSON objects or arrays owned by the corresponding frontend feature.
@@ -1908,6 +1910,8 @@ export type ApiResult<T> = {
 export type AppSettings = AppSettings_Serialize | AppSettings_Deserialize;
 
 export type AppSettings_Deserialize = {
+	updateChannel?: UpdateChannel,
+	updateAutomatically?: boolean,
 	/**
 	 *  Preferences formerly stored only in the desktop WebView. Values are
 	 *  JSON objects or arrays owned by the corresponding frontend feature.
@@ -2068,6 +2072,8 @@ export type AppSettings_Deserialize = {
 };
 
 export type AppSettings_Serialize = {
+	updateChannel: UpdateChannel,
+	updateAutomatically: boolean,
 	/**
 	 *  Preferences formerly stored only in the desktop WebView. Values are
 	 *  JSON objects or arrays owned by the corresponding frontend feature.
@@ -6441,6 +6447,8 @@ export type UninstallScopeInfo = {
 	npmCommands: string[],
 	dirs: string[],
 };
+
+export type UpdateChannel = "stable" | "beta";
 
 export type UpsertAgentRequest = UpsertAgentRequest_Serialize | UpsertAgentRequest_Deserialize;
 
