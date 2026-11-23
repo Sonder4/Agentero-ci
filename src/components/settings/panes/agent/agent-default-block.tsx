@@ -92,6 +92,7 @@ export function AgentDefaultBlock({
 						}
 					>
 						<SelectTrigger
+							data-ui-action="settings.agent.default"
 							aria-label={t("agent.defaultAgent.label")}
 							size="sm"
 							className="min-w-[220px] max-w-[300px]"
@@ -107,7 +108,11 @@ export function AgentDefaultBlock({
 								</SelectItem>
 							) : null}
 							{defaultAgentChoices.map((choice) => (
-								<SelectItem key={choice.value} value={choice.value}>
+								<SelectItem
+									key={choice.value}
+									value={choice.value}
+									data-ui-action={`settings.agent.default.${choice.value.replace(":", ".")}`}
+								>
 									<AgentChoiceLabel choice={choice} />
 								</SelectItem>
 							))}
@@ -120,10 +125,14 @@ export function AgentDefaultBlock({
 }
 
 function AgentChoiceLabel({ choice }: { choice: DefaultAgentChoice }) {
+	const { t } = useTranslation("agent");
 	return (
 		<span className="flex min-w-0 items-center gap-2">
 			<AgentLogo template={choice.template} />
-			<span className="min-w-0 truncate">{choice.name}</span>
+			<span className="min-w-0 truncate">
+				{choice.name}
+				{choice.repairRequired ? ` · ${t("acpStatus.needsRepair")}` : ""}
+			</span>
 		</span>
 	);
 }

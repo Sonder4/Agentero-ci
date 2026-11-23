@@ -70,7 +70,7 @@ pub async fn probe_catalog(
     registry: &AgentRegistry,
     template_id: &str,
 ) -> Result<ProbeResult, AppError> {
-    let desc = registry.ensure_catalog_agent(template_id, false)?;
+    let desc = registry.ensure_catalog_agent_for_probe(template_id)?;
     if !desc.available {
         let result = ProbeResult {
             agent_id: desc.id.clone(),
@@ -103,7 +103,20 @@ pub fn respond_permission(
     gate: &PermissionGate,
     request: PermissionResponseRequest,
 ) -> PermissionResponded {
-    let resolved = gate.resolve(&request.request_id, request.option_id);
+    let source = if request.option_id.is_some() {
+        "tauri-respond-command"
+    } else {
+        "tauri-cancel-or-unmount"
+    };
+    respond_permission_from(gate, request, source)
+}
+
+pub(crate) fn respond_permission_from(
+    gate: &PermissionGate,
+    request: PermissionResponseRequest,
+    source: &str,
+) -> PermissionResponded {
+    let resolved = gate.resolve_from(&request.request_id, request.option_id, source);
     PermissionResponded { resolved }
 }
 
@@ -112,12 +125,34 @@ pub fn respond_elicitation(
     gate: &ElicitationGate,
     request: ElicitationResponseRequest,
 ) -> PermissionResponded {
+    respond_elicitation_from(gate, request, "respond-command")
+}
+
+pub(crate) fn respond_elicitation_from(
+    gate: &ElicitationGate,
+    request: ElicitationResponseRequest,
+    source: &str,
+) -> PermissionResponded {
     let answer = match request.action.as_str() {
-        "accept" => ElicitationAnswer::Accept(request.content.unwrap_or_default()),
+        // Claude also uses form elicitation for native confirmations. Missing
+        // answers must not become an accepted confirmation through a default.
+        "accept" => match request.content {
+            Some(content)
+                if content.values().any(|value| match value {
+                    super::models::ElicitationFieldValue::String(value) => !value.trim().is_empty(),
+                    super::models::ElicitationFieldValue::StringArray(values) => {
+                        values.iter().any(|value| !value.trim().is_empty())
+                    }
+                }) =>
+            {
+                ElicitationAnswer::Accept(content)
+            }
+            _ => ElicitationAnswer::Cancel,
+        },
         "decline" => ElicitationAnswer::Decline,
         _ => ElicitationAnswer::Cancel,
     };
-    let resolved = gate.resolve(&request.request_id, answer);
+    let resolved = gate.resolve_from(&request.request_id, answer, source);
     PermissionResponded { resolved }
 }
 
@@ -140,7 +175,7 @@ pub fn respond_ask_user(
 /// context and collaborators are dropped, and the prompt says how the copy is
 /// reviewed.
 fn prepare_review_turn(
-    window: &tauri::WebviewWindow,
+    window: &tauri::Window,
     desc: &crate::features::agent::models::AgentDescriptor,
     request: &mut RunOnceRequest,
 ) -> Result<(), AppError> {
@@ -181,7 +216,7 @@ fn review_prompt(prompt: &str) -> String {
 /// streaming turn in the background and return the accepted ids.
 #[allow(clippy::too_many_arguments)]
 pub async fn accept_run_once(
-    window: &tauri::WebviewWindow,
+    window: &tauri::Window,
     registry: &AgentRegistry,
     runs: &AgentRunController,
     gate: &PermissionGate,
@@ -193,8 +228,9 @@ pub async fn accept_run_once(
     let op = OpTimer::start_with(
         "agent_run_once",
         format!(
-            "agent_id={} prompt_len={} images={}",
+            "agent_id={} model_id={} prompt_len={} images={}",
             request.agent_id.as_deref().unwrap_or("default"),
+            request.model_id.as_deref().unwrap_or("agent-default"),
             request.prompt.chars().count(),
             request.images.len()
         ),
@@ -278,6 +314,10 @@ pub async fn accept_run_once(
         message_id: message_id.clone(),
         agent_id: desc.id.clone(),
     };
+    let requested_model_for_log = request
+        .model_id
+        .clone()
+        .unwrap_or_else(|| "agent-default".to_string());
 
     let cancellation = match runs.register(&session_id) {
         Ok(cancellation) => cancellation,
@@ -441,9 +481,10 @@ pub async fn accept_run_once(
     });
 
     op.finish_ok_extra(format!(
-        "session_id={} agent_id={} accepted=true",
+        "session_id={} agent_id={} model_id={} accepted=true",
         trunc(&log_session_id, 48),
-        trunc(&log_agent_id, 48)
+        trunc(&log_agent_id, 48),
+        trunc(&requested_model_for_log, 120)
     ));
     Ok(accepted)
 }

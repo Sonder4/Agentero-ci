@@ -13,6 +13,7 @@ import type {
 	AgentPlanEntry,
 	AgentPlanEvent,
 	AgentResultPayload,
+	AgentSessionInfoEvent,
 	AgentStreamEvent,
 	AgentTemplate,
 	AgentToolEvent,
@@ -24,6 +25,7 @@ import {
 	inlineMarkupToPlain,
 } from "@/lib/agent/composer-inline-tokens";
 import {
+	displayHistoryTitle,
 	isVisualAnnotationPromptText,
 	stripPromptEnvelopeForDisplay,
 } from "@/lib/agent/prompt-display";
@@ -105,6 +107,24 @@ export type AskUserQuestionOption = {
 
 /** Keep multi-select answers structured until a provider's response boundary. */
 export type AskUserAnswer = string | string[];
+
+/** A negative choice in an ACP confirmation must cancel its provider request. */
+export function elicitationWasExplicitlyDeclined(
+	questions: AskUserQuestion[],
+	answers: AskUserAnswer[],
+): boolean {
+	return questions.some((question, index) => {
+		const value = answers[index];
+		const selected = Array.isArray(value) ? value : value ? [value] : [];
+		return selected.some((answer) =>
+			question.options.some(
+				(option) =>
+					option.label.trim() === answer.trim() &&
+					/^(cancel|decline|deny|reject|no)\b/i.test(option.label.trim()),
+			),
+		);
+	});
+}
 
 /** A question supplied by AskUserQuestion tool or form elicitation. */
 export type AskUserQuestion = {
@@ -228,6 +248,31 @@ export function providerSessionIdForHistoryLoad(
 	return item.providerSessionId?.trim() || item.id;
 }
 
+/** Bind identity before completion, independently of optional/locked titles. */
+export function applySessionInfoToHistory<
+	T extends ChatSessionHistoryItem & { visualTraceId?: string },
+>(sessions: T[], event: AgentSessionInfoEvent): T[] {
+	const providerId = event.providerSessionId?.trim();
+	const title = event.title ? displayHistoryTitle(event.title) : "";
+	let changed = false;
+	const next = sessions.map((item) => {
+		if (
+			item.agentId !== event.agentId ||
+			(item.id !== event.sessionId &&
+				(!providerId || item.providerSessionId !== providerId))
+		)
+			return item;
+		const nextProviderId = providerId || item.providerSessionId;
+		const nextTitle =
+			title && !item.titleLocked && !item.visualTraceId ? title : item.title;
+		if (nextProviderId === item.providerSessionId && nextTitle === item.title)
+			return item;
+		changed = true;
+		return { ...item, providerSessionId: nextProviderId, title: nextTitle };
+	});
+	return changed ? next : sessions;
+}
+
 /**
  * Publish a newly accepted runtime turn without splitting one provider
  * conversation into multiple Agentero history rows.
@@ -322,6 +367,7 @@ export type PendingTerminalEvent =
 	| { kind: "failed"; error: string };
 
 export type PendingSessionEvent =
+	| { kind: "session-info"; event: AgentSessionInfoEvent }
 	| { kind: "stream"; event: AgentStreamEvent }
 	| { kind: "tool"; event: AgentToolEvent }
 	| { kind: "plan"; event: AgentPlanEvent };
@@ -430,6 +476,7 @@ export type AgentOption = {
 	isDefault: boolean;
 	source: "registry" | "catalog";
 	template?: AgentTemplate;
+	repairRequired?: boolean;
 };
 
 function catalogTemplateFromId(templateId: string): AgentTemplate | undefined {
@@ -443,6 +490,7 @@ function catalogTemplateFromId(templateId: string): AgentTemplate | undefined {
 		case "qodercli":
 		case "grok-build":
 		case "pi":
+		case "builtin-pi":
 		case "dsh":
 		case "kimi-code":
 		case "zcode":
@@ -476,7 +524,7 @@ export function registryAgentUsable(a: {
 
 /**
  * Agents shown in the Chat header switcher.
- * Unavailable ACP backends are omitted entirely (not shown as disabled).
+ * Registered backends remain visible when they need repair.
  */
 export function buildOptions(
 	registry: AgentListResponse | null,
@@ -492,7 +540,8 @@ export function buildOptions(
 			const id = e.registeredId ?? null;
 			if (id) seenIds.add(id);
 			catalogTemplateIds.add(e.templateId);
-			if (!catalogEntryUsable(e)) continue;
+			if (e.dismissed || (!id && !e.binaryAvailable && !e.acpCommandAvailable))
+				continue;
 			options.push({
 				key: `catalog:${e.templateId}`,
 				id,
@@ -501,10 +550,10 @@ export function buildOptions(
 				isDefault: e.isDefault,
 				source: "catalog",
 				template: catalogTemplateFromId(e.templateId),
+				repairRequired: !catalogEntryUsable(e),
 			});
 		}
 		for (const a of catalog.customAgents) {
-			if (!registryAgentUsable(a)) continue;
 			if (seenIds.has(a.id)) continue;
 			seenIds.add(a.id);
 			tail.push({
@@ -515,13 +564,13 @@ export function buildOptions(
 				isDefault: catalog.defaultId === a.id,
 				source: "registry",
 				template: a.template,
+				repairRequired: !registryAgentUsable(a) || a.lastProbeOk === false,
 			});
 		}
 	}
 
 	if (registry) {
 		for (const a of registry.agents) {
-			if (!registryAgentUsable(a)) continue;
 			if (seenIds.has(a.id)) continue;
 			if (a.template !== "custom" && catalogTemplateIds.has(a.template)) {
 				continue;
@@ -535,6 +584,7 @@ export function buildOptions(
 				isDefault: registry.defaultId === a.id,
 				source: "registry",
 				template: a.template,
+				repairRequired: !registryAgentUsable(a) || a.lastProbeOk === false,
 			});
 		}
 	}
@@ -549,7 +599,7 @@ export function resolveSelected(
 	selectedId: string | null,
 	registry: AgentListResponse | null,
 ): AgentOption | undefined {
-	// options is already availability-filtered
+	// A broken selected/default agent stays selected so its repair error is visible.
 	if (selectedId) {
 		const byId = options.find((o) => o.id === selectedId);
 		if (byId) return byId;

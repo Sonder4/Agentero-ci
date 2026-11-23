@@ -31,6 +31,7 @@ import type { AcpDeleteSessionResult } from "@/lib/agent/api";
 import type { ChatLine, ChatSessionHistoryItem } from "@/lib/agent/chat-state";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
 import { errorText } from "@/lib/core/error";
+import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 
@@ -129,13 +130,24 @@ export function HistorySessionList({
 
 	const confirmRename = () => {
 		if (!renameTarget) return;
-		const next = renameHistorySessionTitle(
-			renameTarget,
-			renameTitle,
-			sessionStore,
-		);
-		if (!next) return;
-		setRenameTarget(null);
+		try {
+			const next = renameHistorySessionTitle(
+				renameTarget,
+				renameTitle,
+				sessionStore,
+			);
+			if (!next) return;
+			logger.info("agent_session_rename outcome=renamed", {
+				sessionId: renameTarget.id,
+			});
+			setRenameTarget(null);
+		} catch (error) {
+			logger.warn("agent_session_rename outcome=failed", {
+				sessionId: renameTarget.id,
+				error: errorText(error),
+			});
+			notifyError(errorText(error) || t("history.renameFailed"));
+		}
 	};
 
 	const confirmDelete = async () => {
@@ -143,13 +155,24 @@ export function HistorySessionList({
 		setDeleting(true);
 		try {
 			const result = await onDelete(deleteTarget);
+			logger.info("agent_session_delete outcome=deleted", {
+				sessionId: deleteTarget.id,
+			});
 			setDeleteTarget(null);
 			if (result.agentError) {
+				logger.warn("agent_session_delete outcome=agent_copy_failed", {
+					sessionId: deleteTarget.id,
+					error: result.agentError,
+				});
 				notifyError(t("history.deleteAgentFailed"), {
 					description: result.agentError,
 				});
 			}
 		} catch (error) {
+			logger.warn("agent_session_delete outcome=failed", {
+				sessionId: deleteTarget.id,
+				error: errorText(error),
+			});
 			notifyError(errorText(error) || t("history.deleteFailed"));
 		} finally {
 			setDeleting(false);
@@ -160,6 +183,7 @@ export function HistorySessionList({
 		<>
 			<div className="max-h-72 overflow-y-auto p-1.5">
 				{sessionHistory.map((item, index) => {
+					const rowKey = encodeURIComponent(item.id);
 					const isActive = item.id === activeTabId;
 					const label = labels[index];
 					const statusDot =
@@ -171,6 +195,7 @@ export function HistorySessionList({
 						<div key={item.id} className="group relative">
 							<button
 								type="button"
+								data-ui-action={`agent.session.open:${rowKey}`}
 								disabled={submitting}
 								className={cn(
 									"flex w-full flex-col gap-1 rounded-md py-2 pr-14 pl-2 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
@@ -201,21 +226,16 @@ export function HistorySessionList({
 									{item.startedAt}
 								</span>
 							</button>
-							<div
-								className={cn(
-									"pointer-events-none absolute inset-y-0 right-1 z-10 my-auto flex items-center",
-									"group-hover:pointer-events-auto",
-									"has-[:focus-visible]:pointer-events-auto",
-									"has-[[data-state=open]]:pointer-events-auto",
-								)}
-							>
+							{/* Opacity hides the chrome, not its hit targets: CLI actions do not hover. */}
+							<div className="absolute inset-y-0 right-1 z-10 my-auto flex items-center">
 								<button
 									type="button"
+									data-ui-action={`agent.session.rename:${rowKey}`}
 									className={cn(
 										// No translate: Button's active:translate-y-px would jump the icon.
 										"flex size-6 items-center justify-center rounded-[min(var(--radius-md),10px)] text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring",
 										"group-hover:opacity-100",
-										"focus-visible:opacity-100",
+										"group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
 										"disabled:pointer-events-none",
 									)}
 									aria-label={t("history.rename")}
@@ -235,10 +255,11 @@ export function HistorySessionList({
 									<PopoverTrigger asChild>
 										<button
 											type="button"
+											data-ui-action={`agent.session.delete:${rowKey}`}
 											className={cn(
 												"flex size-6 items-center justify-center rounded-[min(var(--radius-md),10px)] text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive focus-visible:ring-1 focus-visible:ring-ring data-[state=open]:opacity-100",
 												"group-hover:opacity-100",
-												"focus-visible:opacity-100",
+												"group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
 												"disabled:pointer-events-none",
 											)}
 											aria-label={t("history.delete")}
@@ -262,6 +283,7 @@ export function HistorySessionList({
 												type="button"
 												size="xs"
 												variant="ghost"
+												data-ui-action="agent.session.delete.cancel"
 												disabled={deleting}
 												onClick={() => setDeleteTarget(null)}
 											>
@@ -271,6 +293,7 @@ export function HistorySessionList({
 												type="button"
 												size="xs"
 												variant="destructive"
+												data-ui-action="agent.session.delete.confirm"
 												disabled={deleting}
 												onClick={() => void confirmDelete()}
 											>
@@ -295,6 +318,7 @@ export function HistorySessionList({
 						<DialogTitle>{t("history.rename")}</DialogTitle>
 					</DialogHeader>
 					<Input
+						data-ui-action="agent.session.rename.input"
 						value={renameTitle}
 						onChange={(event) => setRenameTitle(event.target.value)}
 						{...compositionProps}
@@ -311,12 +335,14 @@ export function HistorySessionList({
 						<Button
 							type="button"
 							variant="ghost"
+							data-ui-action="agent.session.rename.cancel"
 							onClick={() => setRenameTarget(null)}
 						>
 							{t("common:cancel")}
 						</Button>
 						<Button
 							type="button"
+							data-ui-action="agent.session.rename.save"
 							disabled={!renameTitle.trim()}
 							onClick={confirmRename}
 						>

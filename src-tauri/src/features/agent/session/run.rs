@@ -3,7 +3,7 @@
 use crate::core::error::AppError;
 use crate::features::agent::acp::client::{
     acp_err, acp_terminals, agent_session_cwd, cancelled_payload, client_initialize_request,
-    timed_acp_initialize, timed_acp_load_session, timed_acp_request, to_acp_agent,
+    timed_acp_initialize, timed_acp_load_session, timed_acp_request, to_ready_acp_agent,
     wait_for_cancellation,
 };
 use crate::features::agent::acp::interaction::PermissionPolicy;
@@ -17,8 +17,8 @@ use crate::features::agent::context_turn::{
     insert_context_block, insert_resume_transcript, prepare_context,
 };
 use crate::features::agent::models::{
-    AgentDescriptor, AgentFailedEvent, AgentResultPayload, AgentStatusEvent, AgentStreamEvent,
-    AgentStreamKind, AgentTemplate, PromptImage,
+    AgentDescriptor, AgentFailedEvent, AgentResultPayload, AgentSessionInfoEvent, AgentStatusEvent,
+    AgentStreamEvent, AgentStreamKind, AgentTemplate, PromptImage,
 };
 use crate::features::agent::prompt::envelope::{build_prompt, working_folder_note};
 use crate::features::agent::prompt::skills::{
@@ -27,7 +27,7 @@ use crate::features::agent::prompt::skills::{
 use crate::features::agent::runtime::events::AgentEventEmitter;
 use crate::features::agent::runtime::gates::{AskUserGate, ElicitationGate, PermissionGate};
 use crate::features::agent::runtime::stream::{StreamCoalescer, STREAM_COALESCE_WINDOW};
-use crate::features::agent::session::config::RunPreferences;
+use crate::features::agent::session::config::{agent_permission_config, RunPreferences};
 use crate::features::agent::session::handlers::{
     agentero_turn_builder, clear_turn, install_turn, new_registry, ActiveTurn, TurnRegistry,
 };
@@ -35,8 +35,9 @@ use crate::features::agent::session::pool::{pool_key, AgentWarmPool, PooledSlot}
 use crate::features::agent::session::warm::discard_unprompted_session;
 use agent_client_protocol::v1::schema::{
     CancelNotification, ContentBlock, ImageContent, LoadSessionRequest, NewSessionRequest,
-    PromptRequest, ResumeSessionRequest, SessionConfigId, SessionConfigOptionValue, SessionId,
-    SessionNotification, SessionUpdate, SetSessionConfigOptionRequest, TextContent,
+    PromptRequest, ResumeSessionRequest, SessionConfigId, SessionConfigKind,
+    SessionConfigOptionValue, SessionId, SessionNotification, SessionUpdate,
+    SetSessionConfigOptionRequest, TextContent,
 };
 use agent_client_protocol::{v1::ConnectionTo, Agent};
 use std::path::{Path, PathBuf};
@@ -339,6 +340,10 @@ pub(crate) struct RunOnceContext {
     /// codex-acp forwards instruction warnings as assistant text when the
     /// client has not negotiated a typed notice.
     is_codex: bool,
+    permission_policy: PermissionPolicy,
+    permission_template: AgentTemplate,
+    started: std::time::Instant,
+    first_token_logged: Arc<AtomicBool>,
     content_buf: Arc<Mutex<String>>,
     thought_buf: Arc<Mutex<String>>,
     coalescer: StreamCoalescer,
@@ -393,8 +398,15 @@ impl RunOnceContext {
             session_id: params.session_id.clone(),
             message_id: params.message_id.clone(),
             agent_id: params.desc.id.clone(),
-            is_pi: matches!(params.desc.template, AgentTemplate::Pi),
+            is_pi: matches!(
+                params.desc.template,
+                AgentTemplate::Pi | AgentTemplate::BuiltinPi
+            ),
             is_codex: matches!(params.desc.template, AgentTemplate::CodexAcp),
+            permission_policy: params.permission_policy,
+            permission_template: params.desc.template.clone(),
+            started: std::time::Instant::now(),
+            first_token_logged: Arc::new(AtomicBool::new(false)),
             content_buf: Arc::new(Mutex::new(String::new())),
             thought_buf: Arc::new(Mutex::new(String::new())),
             coalescer,
@@ -494,6 +506,9 @@ impl RunOnceContext {
                 }
             }
             if !drop_banner && !drop_codex_warning {
+                if !chunk.is_empty() && !self.first_token_logged.swap(true, Ordering::Relaxed) {
+                    log::info!(target: "agentero::agent", "agent first token session_id={} agent_id={} elapsed_ms={}", self.session_id, self.agent_id, self.started.elapsed().as_millis());
+                }
                 match kind {
                     AgentStreamKind::Message => {
                         if let Ok(mut buf) = self.content_buf.lock() {
@@ -683,6 +698,35 @@ impl RunOnceContext {
         full_prompt: String,
         prompt_images: Vec<PromptImage>,
     ) -> Result<AgentResultPayload, PromptPhaseError> {
+        // Bind before preferences/model output can block or fail. A first
+        // turn is already a durable conversation while still running.
+        if !self.suppress_transcript {
+            let _ = self.app.emit(
+                "agent:session-info",
+                AgentSessionInfoEvent {
+                    session_id: self.session_id.clone(),
+                    agent_id: self.agent_id.clone(),
+                    provider_session_id: Some(session.acp_session_id.to_string()),
+                    title: None,
+                    updated_at: None,
+                },
+            );
+        }
+        // The context grant is already attached to this ACP session. Remember
+        // its fingerprint before prompting so a provider-side failure can still
+        // resume the same session on the next turn.
+        if let (Some(vault), Some(fingerprint)) = (
+            self.context_vault.as_deref(),
+            self.context_fingerprint.as_deref(),
+        ) {
+            if let Err(error) = agentero_core::features::context::remember_session_fingerprint(
+                vault,
+                &session.acp_session_id.to_string(),
+                fingerprint,
+            ) {
+                log::warn!(target: "agentero::agent", "remember context fingerprint before prompt: {error}");
+            }
+        }
         let config_options = match self
             .apply_session_preferences(
                 connection,
@@ -739,6 +783,7 @@ impl RunOnceContext {
         }
 
         let session_id = session.acp_session_id.clone();
+        log::info!(target: "agentero::agent", "agent prompt session_id={} providerSessionId={} agent_id={} continued={}", self.session_id, session_id, self.agent_id, session.resume_id.is_some());
         // Status: the prompt is on the wire; the next signal is model output.
         if !self.suppress_transcript {
             let _ = self.app.emit(
@@ -883,6 +928,7 @@ impl RunOnceContext {
         can_resume: bool,
         mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
     ) -> Result<TurnPhase<ConnectedSession>, agent_client_protocol::Error> {
+        log::info!(target: "agentero::agent", "agent continue session_id={} providerSessionId={} agent_id={} method={}", self.session_id, rid, self.agent_id, if can_resume { "session/resume" } else { "session/load" });
         if can_resume {
             let resp = tokio::select! {
                 result = timed_acp_request(
@@ -978,7 +1024,7 @@ impl RunOnceContext {
                             config_options = response.config_options;
                         }
                         Err(e) => {
-                            log::debug!(
+                            log::warn!(
                                 target: "agentero::agent",
                                 "agent={} set model failed (listed={}): pref={} err={}",
                                 self.agent_id,
@@ -986,6 +1032,7 @@ impl RunOnceContext {
                                 pref,
                                 e
                             );
+                            return Err(e);
                         }
                     }
                 }
@@ -1061,6 +1108,40 @@ impl RunOnceContext {
                 }
             }
         }
+        if let Some((id, value)) = agent_permission_config(
+            &config_options,
+            &self.permission_template,
+            self.permission_policy,
+        )
+        .map_err(acp_err)?
+        {
+            log::info!(target: "agentero::permission", "permission native-mode session_id={} agent_id={} policy={:?} action=set value={:?} window={:?}", self.session_id, self.agent_id, self.permission_policy, value, self.app.window_label());
+            let response = tokio::select! {
+                result = timed_acp_request(
+                    "set permission mode",
+                    connection.send_request(SetSessionConfigOptionRequest::new(
+                        acp_session_id.clone(), id, value,
+                    )).block_task(),
+                ) => result?,
+                () = wait_for_cancellation(&mut *cancellation) => return_cancelled!(),
+            };
+            config_options = response.config_options;
+        } else {
+            log::info!(target: "agentero::permission", "permission native-mode session_id={} agent_id={} policy={:?} action=unchanged-or-unsupported window={:?}", self.session_id, self.agent_id, self.permission_policy, self.app.window_label());
+        }
+        let native_mode = config_options
+            .iter()
+            .find(|option| option.id.to_string() == "mode")
+            .and_then(|option| match &option.kind {
+                SessionConfigKind::Select(select) => Some(select.current_value.to_string()),
+                _ => None,
+            });
+        log::info!(target: "agentero::permission", "permission native-mode-observed session_id={} agent_id={} policy={:?} mode={:?} window={:?}", self.session_id, self.agent_id, self.permission_policy, native_mode, self.app.window_label());
+        let actual_model =
+            models_from_config_options(&self.session_id, &self.agent_id, &config_options)
+                .map(|event| event.current_id)
+                .unwrap_or_else(|| "agent-default".to_string());
+        log::info!(target: "agentero::agent", "agent run model session_id={} agent_id={} requested_model_id={} model_id={}", self.session_id, self.agent_id, prefs.model_id.as_deref().unwrap_or("agent-default"), actual_model);
         Ok(TurnPhase::Ready(config_options))
     }
 
@@ -1077,18 +1158,6 @@ impl RunOnceContext {
             .lock()
             .map(|g| g.clone())
             .unwrap_or_default();
-        if let (Some(vault), Some(fingerprint)) = (
-            self.context_vault.as_deref(),
-            self.context_fingerprint.as_deref(),
-        ) {
-            if let Err(error) = agentero_core::features::context::remember_session_fingerprint(
-                vault,
-                &acp_session_id.to_string(),
-                fingerprint,
-            ) {
-                log::warn!(target: "agentero::agent", "remember context fingerprint: {error}");
-            }
-        }
         let sources = self
             .context_usage
             .as_deref()
@@ -1283,6 +1352,17 @@ async fn run_on_pooled(
 /// One-shot prompt: spawn → initialize → session → prompt → stream events → completed/failed.
 /// A healthy pooled warm connection short-circuits the spawn chain.
 pub async fn run_once(params: RunOnceParams) -> Result<AgentResultPayload, AppError> {
+    let _agy_turn = match crate::features::agent::registry::antigravity::lease(
+        &params.desc,
+        params.remote.is_none(),
+        true,
+    ) {
+        Ok(lease) => lease,
+        Err(error) => {
+            emit_run_failed(&params.app, &params.session_id, &error);
+            return Err(AppError::message(error));
+        }
+    };
     // Phase 1 — prompt: skill instructions + template envelope + cwd.
     let prep = prepare_run_turn(&params).await?;
 
@@ -1307,7 +1387,10 @@ pub async fn run_once(params: RunOnceParams) -> Result<AgentResultPayload, AppEr
                 params.remote.as_ref(),
                 variant,
             );
-            if let Some(slot) = pool.take(&key).await {
+            if params.desc.template == AgentTemplate::AntigravityAcp && params.remote.is_none() {
+                pool.retire_idle(&key);
+            }
+            if let Some(slot) = pool.take(&key, prep.resume_session_id.as_deref()).await {
                 match run_on_pooled(&pool, slot, &params, &prep).await {
                     PooledOutcome::Done(result) => {
                         return match result {
@@ -1332,13 +1415,14 @@ pub async fn run_once(params: RunOnceParams) -> Result<AgentResultPayload, AppEr
     }
 
     // Phase 2 — spawn the ACP agent process (local, or SSH wrapper for remote).
-    let acp = match to_acp_agent(&params.desc, Some(&prep.cwd), params.remote.as_deref()) {
-        Ok(agent) => agent,
-        Err(error) => {
-            emit_run_failed(&params.app, &params.session_id, &error);
-            return Err(error);
-        }
-    };
+    let acp =
+        match to_ready_acp_agent(&params.desc, Some(&prep.cwd), params.remote.as_deref()).await {
+            Ok(agent) => agent,
+            Err(error) => {
+                emit_run_failed(&params.app, &params.session_id, &error);
+                return Err(error);
+            }
+        };
 
     // Phase 3 — connect, stream one turn, and finalize.
     let warm_pool = params.warm_pool.clone();
@@ -1398,6 +1482,17 @@ async fn serve_delegate_connection(
     first: DelegatePrompt,
     mut incoming: tokio::sync::mpsc::Receiver<DelegatePrompt>,
 ) -> Result<(), String> {
+    let _agy_turn = match crate::features::agent::registry::antigravity::lease(
+        &base.desc,
+        base.remote.is_none(),
+        true,
+    ) {
+        Ok(lease) => lease,
+        Err(error) => {
+            let _ = first.reply.send(Err(error.clone()));
+            return Err(error);
+        }
+    };
     apply_delegate_prompt(&mut base, &first);
     let prep = match prepare_run_turn(&base).await {
         Ok(prep) => prep,
@@ -1407,7 +1502,7 @@ async fn serve_delegate_connection(
             return Err(message);
         }
     };
-    let acp = match to_acp_agent(&base.desc, Some(&prep.cwd), base.remote.as_deref()) {
+    let acp = match to_ready_acp_agent(&base.desc, Some(&prep.cwd), base.remote.as_deref()).await {
         Ok(acp) => acp,
         Err(error) => {
             let message = error.to_string();

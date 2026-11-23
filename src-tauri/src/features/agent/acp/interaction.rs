@@ -5,7 +5,7 @@ use crate::features::agent::acp::ask_user::{
 use crate::features::agent::models::ElicitationFieldValue;
 use crate::features::agent::runtime::events::AgentEventEmitter;
 use crate::features::agent::runtime::gates::{
-    AskUserAnswer, AskUserGate, ElicitationAnswer, ElicitationGate, PermissionGate,
+    AskUserAnswer, AskUserGate, ElicitationAnswer, ElicitationGate, PermissionAudit, PermissionGate,
 };
 use agent_client_protocol::v1::schema::{
     CreateElicitationRequest, CreateElicitationResponse, ElicitationAcceptAction,
@@ -102,7 +102,7 @@ mod elicitation_tests {
 }
 
 /// How ACP permission requests are handled for a run.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PermissionPolicy {
     /// Decline every request (safe default).
     Restricted,
@@ -492,7 +492,13 @@ pub(crate) async fn await_user_elicitation(
     let provider_session = session_id_from_elicitation(request);
     let tool_call_id = tool_call_id_from_elicitation(request);
 
-    let rx = gate.register(&request_id);
+    let rx = gate.register_audited(
+        &request_id,
+        runtime_session_id,
+        &app.window_label(),
+        tool_call_id.clone(),
+    );
+    let _cleanup = gate.cleanup(&request_id);
     let _ = app.emit(
         "agent:elicitation-request",
         ElicitationRequestEvent {
@@ -508,12 +514,63 @@ pub(crate) async fn await_user_elicitation(
     let answer = tokio::time::timeout(std::time::Duration::from_secs(300), rx).await;
     match answer {
         Ok(Ok(user)) => elicitation_response_from_answer(user),
-        _ => CreateElicitationResponse::new(ElicitationAction::Cancel),
+        _ => {
+            gate.resolve_from(
+                &request_id,
+                ElicitationAnswer::Cancel,
+                "timeout-or-receiver-closed",
+            );
+            CreateElicitationResponse::new(ElicitationAction::Cancel)
+        }
     }
 }
 
-/// Ask mode: forward the request to the frontend and await the user's choice.
-/// Falls back to cancelling when the user does not answer within the timeout.
+/// Metadata safe to retain in the permission audit log (no tool input or content).
+pub(crate) fn permission_audit(
+    app: &AgentEventEmitter,
+    session_id: &str,
+    request: &RequestPermissionRequest,
+) -> PermissionAudit {
+    PermissionAudit {
+        session_id: session_id.to_owned(),
+        window_label: app.window_label(),
+        tool_kind: request.tool_call.fields.kind.as_ref().map_or_else(
+            || "unknown".into(),
+            |kind| format!("{kind:?}").to_lowercase(),
+        ),
+        option_kinds: request
+            .options
+            .iter()
+            .map(|option| {
+                (
+                    option.option_id.to_string(),
+                    option_kind_label(&option.kind).to_owned(),
+                )
+            })
+            .collect(),
+    }
+}
+
+pub(crate) fn log_permission_policy(
+    app: &AgentEventEmitter,
+    session_id: &str,
+    request: &RequestPermissionRequest,
+    response: &RequestPermissionResponse,
+    source: &str,
+) {
+    let answer = match &response.outcome {
+        RequestPermissionOutcome::Selected(value) => Some(value.option_id.to_string()),
+        _ => None,
+    };
+    permission_audit(app, session_id, request).log(
+        &uuid::Uuid::new_v4().to_string(),
+        &answer,
+        source,
+        true,
+    );
+}
+
+/// Ask the user; timeout or teardown cancels the request.
 pub(crate) async fn await_user_permission(
     app: &AgentEventEmitter,
     gate: &PermissionGate,
@@ -554,7 +611,10 @@ pub(crate) async fn await_user_permission(
         })
         .collect();
 
-    let rx = gate.register(&request_id);
+    let audit = permission_audit(app, session_id, request);
+    log::info!(target: "agentero::permission", "permission pending session_id={:?} request_id={} tool_kind={} window={:?}", session_id, request_id, audit.tool_kind, audit.window_label);
+    let rx = gate.register_audited(&request_id, audit);
+    let _cleanup = gate.cleanup(&request_id);
     if let Some(wait) = user_wait {
         if let Ok(mut id) = wait.request_id.lock() {
             *id = Some(request_id.clone());
@@ -576,6 +636,9 @@ pub(crate) async fn await_user_permission(
     );
 
     let answer = tokio::time::timeout(std::time::Duration::from_secs(300), rx).await;
+    if answer.is_err() {
+        gate.cancel_pending(&request_id, "timeout");
+    }
     if let Some(wait) = user_wait {
         wait.waiting
             .store(false, std::sync::atomic::Ordering::SeqCst);

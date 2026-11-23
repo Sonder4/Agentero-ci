@@ -9,6 +9,7 @@ import {
 	type UpsertAgentRequest_Deserialize,
 } from "@/lib/core/bindings";
 import { callApi, callApiResult } from "@/lib/core/ipc";
+import { logger } from "@/lib/core/logger";
 import { PREFERENCE_STORAGE_KEYS } from "@/lib/core/preference-keys";
 import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { loadSettings } from "@/lib/settings";
@@ -32,6 +33,7 @@ export type AgentTemplate =
 	| "qodercli"
 	| "grok-build"
 	| "pi"
+	| "builtin-pi"
 	| "dsh"
 	| "kimi-code"
 	| "zcode"
@@ -778,11 +780,22 @@ export async function cancelAgentRun(sessionId: string): Promise<void> {
 export async function respondPermission(
 	requestId: string,
 	optionId: string | null,
+	source: "composer-button" | "overlay-dismiss" = "composer-button",
 ): Promise<void> {
-	await callApi(
+	logger.info("permission response requested", {
+		request_id: requestId,
+		source,
+		selection: optionId === null ? "cancelled" : "option",
+	});
+	const result = await callApi(
 		() => commands.agentRespondPermission({ requestId, optionId }),
 		AGENT_CALL_OPTS,
 	);
+	logger.info("permission response acknowledged", {
+		request_id: requestId,
+		source,
+		resolved: result.resolved,
+	});
 }
 
 /** Answer a pending ACP form elicitation. */
@@ -791,7 +804,12 @@ export async function respondElicitation(request: {
 	action: "accept" | "decline" | "cancel";
 	content?: Record<string, string | string[]>;
 }): Promise<void> {
-	await callApi(
+	logger.info("agent elicitation response requested", {
+		request_id: request.requestId,
+		action: request.action,
+		source: "frontend",
+	});
+	const response = await callApi(
 		() =>
 			commands.agentRespondElicitation({
 				requestId: request.requestId,
@@ -800,6 +818,13 @@ export async function respondElicitation(request: {
 			}),
 		AGENT_CALL_OPTS,
 	);
+	logger.info("agent elicitation response acknowledged", {
+		request_id: request.requestId,
+		action: request.action,
+		resolved: response.resolved,
+	});
+	if (!response.resolved)
+		throw new Error(i18n.t("agent:askUserQuestion.expired"));
 }
 
 /** Answer a pending Grok `_x.ai/ask_user_question` extension request. */

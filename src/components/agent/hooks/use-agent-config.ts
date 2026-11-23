@@ -49,6 +49,7 @@ import {
 	mergeModelChoices,
 } from "@/lib/agent/chat-state";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
+import { logger } from "@/lib/core/logger";
 import { isTauri } from "@/lib/core/tauri";
 import { lifecycle } from "@/lib/lifecycle";
 
@@ -148,6 +149,7 @@ export function useAgentConfig({
 }: UseAgentConfigOptions): AgentConfig {
 	const [registry, setRegistry] = useState<AgentListResponse | null>(null);
 	const [catalog, setCatalog] = useState<CatalogScanResponse | null>(null);
+	const [registryRevision, setRegistryRevision] = useState(0);
 	const [skills, setSkills] = useState<AgentSkill[]>([]);
 	const [usage, setUsage] = useState<{ used: number; size: number } | null>(
 		null,
@@ -213,7 +215,7 @@ export function useAgentConfig({
 			if (cur && cur !== ev.agentId) return;
 			setModelId((prev) => {
 				const prevId = prev?.trim() || null;
-				const next = pref || prevId || current || catalogModels[0]?.id || null;
+				const next = pref || current || prevId || catalogModels[0]?.id || null;
 				// Nested setState: keep free-form selection visible in the picker.
 				setModels(ensureModelsInclude(catalogModels, [next, prevId]));
 				return next;
@@ -308,6 +310,7 @@ export function useAgentConfig({
 		const off = lifecycle.on("agent:registry-changed", () => {
 			window.clearTimeout(timer);
 			timer = window.setTimeout(() => {
+				setRegistryRevision((revision) => revision + 1);
 				void refresh();
 			}, 150);
 		});
@@ -379,12 +382,6 @@ export function useAgentConfig({
 			generation: number;
 			/** Apply models/usage only when still the intended warm target. */
 			stillValid: () => boolean;
-			/**
-			 * Clear the warming spinner when this generation is still current.
-			 * Defaults to `stillValid`; model-switch uses a looser check so a
-			 * superseded model pref does not leave the spinner stuck.
-			 */
-			stillWarming?: () => boolean;
 		}) => {
 			setWarming(true);
 			try {
@@ -405,11 +402,21 @@ export function useAgentConfig({
 				) {
 					setUsage({ used: result.usageUsed, size: result.usageSize });
 				}
-			} catch {
-				// Warm is best-effort; first message can still discover models.
+				if (!result.ok) {
+					logger.warn("agent warm failed", {
+						agent_id: args.agentId,
+						error: result.error,
+					});
+				}
+			} catch (error) {
+				logger.warn("agent warm failed", {
+					agent_id: args.agentId,
+					error: errorText(error),
+				});
 			} finally {
-				const keepWarmingCheck = args.stillWarming ?? args.stillValid;
-				if (args.generation === warmGenRef.current && keepWarmingCheck()) {
+				// Result applicability and spinner ownership differ: a cancelled
+				// target must still release its spinner if no newer warm owns it.
+				if (args.generation === warmGenRef.current) {
 					setWarming(false);
 				}
 			}
@@ -422,6 +429,10 @@ export function useAgentConfig({
 		if (!isTauri() || !selectedAgentId || !agentListenersReady) return;
 		// Supersede any in-flight warm immediately (its results are dropped)…
 		const gen = ++warmGenRef.current;
+		logger.debug("agent warm scheduled", {
+			agent_id: selectedAgentId,
+			registry_revision: registryRevision,
+		});
 		let cancelled = false;
 		// …but debounce the spawn itself: warm_agent cannot be cancelled, so a
 		// rapid agent/vault switch must not start one ACP process per change.
@@ -447,6 +458,7 @@ export function useAgentConfig({
 	}, [
 		selectedAgentId,
 		vaultPath,
+		registryRevision,
 		runWarmAgent,
 		agentListenersReady,
 		selectedAgentIdRef,
@@ -512,12 +524,19 @@ export function useAgentConfig({
 	const pickModel = (id: string) => {
 		const next = id.trim();
 		if (!next) return;
+		// Selecting the displayed default is still an explicit preference.
+		logger.info("agent model preference choice", {
+			agent_id: selectedAgentId ?? "unbound",
+			model_id: next,
+			previous_model_id: modelId,
+		});
+		// Persist it even when no state change (or warm-up) is needed.
+		if (selectedAgentId) saveModelPref(selectedAgentId, next);
 		if (next === modelId) return;
 		// Free-form / third-party ids may not be in the advertised catalog yet.
 		setModels((prev) => ensureModelsInclude(prev, [next]));
 		setModelId(next);
 		if (!selectedAgentId) return;
-		saveModelPref(selectedAgentId, next);
 		if (!isTauri() || !agentListenersReady) return;
 
 		const agentId = selectedAgentId;
@@ -538,9 +557,6 @@ export function useAgentConfig({
 				selectedAgentIdRef.current === agentId &&
 				vaultPathRef.current === requestVaultPath &&
 				loadModelPref(agentId) === next,
-			stillWarming: () =>
-				selectedAgentIdRef.current === agentId &&
-				vaultPathRef.current === requestVaultPath,
 		});
 	};
 

@@ -6,14 +6,77 @@
 //! and `agent:completed` emission.
 
 use crate::features::agent::acp::client::timed_acp_request;
+use crate::features::agent::acp::interaction::PermissionPolicy;
 use crate::features::agent::acp::updates::{
     collaboration_from_config_options, models_from_config_options,
 };
+use crate::features::agent::models::AgentTemplate;
 use agent_client_protocol::v1::schema::{
-    SessionConfigId, SessionConfigOption, SessionConfigOptionValue, SessionId,
-    SetSessionConfigOptionRequest,
+    SessionConfigId, SessionConfigKind, SessionConfigOption, SessionConfigOptionValue,
+    SessionConfigSelectOptions, SessionId, SetSessionConfigOptionRequest,
 };
 use agent_client_protocol::{v1::ConnectionTo, Agent};
+
+/// Select the native approval preset before sending a prompt. Host-side
+/// permission handlers cannot intercept tools the agent approves internally.
+pub(crate) fn agent_permission_config(
+    options: &[SessionConfigOption],
+    template: &AgentTemplate,
+    policy: PermissionPolicy,
+) -> Result<Option<(SessionConfigId, SessionConfigOptionValue)>, String> {
+    let (name, desired) = match template {
+        AgentTemplate::CodexAcp => (
+            "Codex",
+            if policy == PermissionPolicy::Auto {
+                "agent-full-access"
+            } else {
+                "read-only"
+            },
+        ),
+        AgentTemplate::ClaudeAcp => (
+            "Claude",
+            if policy == PermissionPolicy::Auto {
+                "bypassPermissions"
+            } else {
+                "default"
+            },
+        ),
+        _ => return Ok(None),
+    };
+    let option = options
+        .iter()
+        .find(|option| option.id.to_string() == "mode")
+        .ok_or_else(|| {
+            format!("{name} does not advertise its permission mode; update its ACP adapter")
+        })?;
+    let SessionConfigKind::Select(select) = &option.kind else {
+        return Err(format!("{name} permission mode is not selectable"));
+    };
+    let supported = match &select.options {
+        SessionConfigSelectOptions::Ungrouped(values) => values
+            .iter()
+            .any(|value| value.value.to_string() == desired),
+        SessionConfigSelectOptions::Grouped(groups) => groups.iter().any(|group| {
+            group
+                .options
+                .iter()
+                .any(|value| value.value.to_string() == desired)
+        }),
+        _ => false,
+    };
+    if !supported {
+        return Err(format!(
+            "{name} does not support permission mode {desired}; update its ACP adapter"
+        ));
+    }
+    if select.current_value.to_string() == desired {
+        return Ok(None);
+    }
+    Ok(Some((
+        option.id.clone(),
+        SessionConfigOptionValue::value_id(desired),
+    )))
+}
 
 /// User-selected session preferences applied after the session opens.
 #[derive(Debug, Clone, Default)]

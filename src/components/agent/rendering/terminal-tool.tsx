@@ -12,7 +12,10 @@ import {
 	TraceTitle,
 } from "@/components/ui/trace";
 import type { ToolUiState } from "@/lib/agent/chat-state";
-import type { TerminalToolData } from "@/lib/agent/terminal-tool";
+import {
+	type TerminalToolData,
+	terminalCommandSummary,
+} from "@/lib/agent/terminal-tool";
 import { cn } from "@/lib/core/utils";
 
 /** Terminal pattern composed from upstream primitives; ACP remains in business code. */
@@ -59,8 +62,8 @@ export function TerminalTool({
 						<TraceIcon>
 							<TerminalIcon />
 						</TraceIcon>
-						<TraceTitle className="font-mono text-xs">
-							{data.command}
+						<TraceTitle className="font-mono text-xs" title={data.command}>
+							{terminalCommandSummary(data.command)}
 						</TraceTitle>
 						<span className="sr-only">
 							{t(
@@ -84,6 +87,11 @@ export function TerminalTool({
 							{data.cwd}
 						</p>
 					) : null}
+					<CodeBlock size="sm">
+						<CodeBlockContent wrap className="max-h-32">
+							{data.command}
+						</CodeBlockContent>
+					</CodeBlock>
 					<CodeBlock size="sm" variant={failed ? "destructive" : "default"}>
 						<CodeBlockContent wrap className="max-h-64">
 							{data.output}

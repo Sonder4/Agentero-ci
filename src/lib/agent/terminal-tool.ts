@@ -8,6 +8,17 @@ export type TerminalToolData = {
 	metadata?: Record<string, unknown>;
 };
 
+/** Shorten only the executable path; keep the full command for expanded view. */
+export function terminalCommandSummary(command: string): string {
+	const match = /^(?:"([^"]+)"|'([^']+)'|([^\s]+))([\s\S]*)$/.exec(
+		command.trim(),
+	);
+	if (!match) return command;
+	const executable = match[1] ?? match[2] ?? match[3];
+	const name = executable.split(/[\\/]/).pop();
+	return name && name !== executable ? name + match[4] : command;
+}
+
 function record(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }

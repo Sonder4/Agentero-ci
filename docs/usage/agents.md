@@ -23,6 +23,8 @@ Agentero 使用 **BYOA**（Bring Your Own Agent）：Agent 由你安装和登录
 
 请先按对应 Agent 的官方说明完成安装和登录。
 
+Antigravity 使用官方 `agy acp`。设置 → Agent 可安装、查看本机/最新版本并在有新版时更新；更新调用该 CLI 自身的 `agy update`，保留官方后台自更新，不固定版本。安装后无需重启 Agentero。运行中的 Antigravity 回合需先结束或停止才能更新/卸载。已通过 Antigravity IDE 登录且可正常使用时不需重复登录；只有真正的认证失败才使用行内登录入口。卸载仅移除当前检测到的 CLI 文件，不删除登录、会话、模型或其它用户配置。
+
 若要把当前 Vault 接到 ChatGPT 或其它 MCP 客户端（不走应用内 ACP 面板），见 [用 MCP 连接外部 Agent](mcp.md)。
 
 ### 暂不直接支持的 Agent

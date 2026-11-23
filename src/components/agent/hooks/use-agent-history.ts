@@ -62,6 +62,7 @@ import {
 	stripPromptEnvelopeForDisplay,
 } from "@/lib/agent/prompt-display";
 import { mergeWorkingDirectoryHistory } from "@/lib/agent/working-dir";
+import { logger } from "@/lib/core/logger";
 import { isTauri } from "@/lib/core/tauri";
 import { mapLimit } from "@/lib/core/utils";
 import { nextLineId } from "@/lib/pdf-visual/ids";
@@ -281,7 +282,6 @@ export async function deleteHistorySession(
 	vaultPath: string | null,
 	store: AgentSessionStoreApi = agentSessionStore,
 ): Promise<AcpDeleteSessionResult> {
-	const providerId = item.providerSessionId?.trim() || item.id;
 	if (item.status === "running") {
 		try {
 			await cancelAgentRun(item.id);
@@ -289,6 +289,22 @@ export async function deleteHistorySession(
 			// The turn may already have finished. Still hide the row.
 		}
 	}
+	// The provider binding may arrive while cancelling the first turn, or
+	// after the drawer captured its row. Delete using the live identity.
+	const current = store
+		.getState()
+		.sessions.find(
+			(session) => session.id === item.id && session.agentId === item.agentId,
+		);
+	const providerId =
+		current?.providerSessionId?.trim() ||
+		item.providerSessionId?.trim() ||
+		item.id;
+	logger.info("agent history deleting", {
+		session_id: item.id,
+		providerSessionId: providerId,
+		agent_id: item.agentId,
+	});
 	const result = await deleteSession({
 		agentId: item.agentId,
 		sessionId: providerId,
@@ -653,7 +669,20 @@ export function useAgentHistory({
 
 	const openHistorySession = (item: ChatSessionHistoryItem): boolean => {
 		if (submittingRef.current) return false;
+		item =
+			sessionStore
+				.getState()
+				.sessions.find(
+					(session) =>
+						session.id === item.id && session.agentId === item.agentId,
+				) ?? item;
 		const providerSessionId = providerSessionIdForHistoryLoad(item);
+		logger.info("agent history opened", {
+			session_id: item.id,
+			providerSessionId,
+			agent_id: item.agentId,
+			method: item.lines.length > 0 ? "local-hydrate" : "session/load",
+		});
 		const hydrationGeneration = ++historyHydrationGenRef.current;
 		setHistoryOpen(false);
 		clearMessageQueue();
@@ -842,6 +871,9 @@ export function useAgentHistory({
 				sessionStore,
 			);
 			if (active) {
+				// Cancellation/identity events may have rebound it while the
+				// delete RPC was pending. The resulting draft must stay fresh.
+				activeConversationRef.current = null;
 				activeTabRef.current = "draft";
 				activateComposerSession("draft");
 			}

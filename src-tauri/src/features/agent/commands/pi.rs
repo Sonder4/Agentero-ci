@@ -5,6 +5,7 @@
 //! user explicitly asks. The global Pi `settings.json` is read-only here.
 
 use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::log_util::OpTimer;
 use crate::features::agent::acp::client::effective_local_agent_env;
 use crate::features::agent::models::AgentTemplate;
 use crate::features::agent::pi_trust::{self, PiProjectTrustStatus};
@@ -12,14 +13,51 @@ use crate::features::agent::{AgentRegistry, AgentWarmPool};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::State;
+use tauri::{AppHandle, State};
+
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_managed_pi_get() -> ApiResult<super::super::managed_pi::PiSettings> {
+    super::super::managed_pi::settings().map_or_else(map_err, ApiResult::ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_managed_pi_save(
+    app: AppHandle,
+    pool: State<'_, Arc<AgentWarmPool>>,
+    queries: State<'_, Arc<crate::features::agent::session::query::AgentQueryPool>>,
+    settings: super::super::managed_pi::PiSettings,
+) -> Result<ApiResult<super::super::managed_pi::PiSettings>, String> {
+    use super::super::managed_pi;
+    let op = OpTimer::start("managed_pi_save");
+    let saved = match managed_pi::save_settings(settings).await {
+        Ok(value) => value,
+        Err(error) => return Ok(op.finish_result(Err(error))),
+    };
+    pool.discard_agent(managed_pi::ID);
+    queries.discard_agent(managed_pi::ID);
+    let prepare_error = if saved.enabled && !saved.base_url.is_empty() {
+        managed_pi::prepare_configured().await.err()
+    } else {
+        None
+    };
+    super::super::service::emit_registry_changed(&app);
+    if let Some(error) = prepare_error {
+        return Ok(op.finish_result(Err(error)));
+    }
+    Ok(op.finish_result(Ok(saved)))
+}
 
 fn pi_agent_env(
     registry: &AgentRegistry,
     agent_id: &str,
 ) -> Result<HashMap<String, String>, AppError> {
     let descriptor = registry.resolve_default(Some(agent_id))?;
-    if descriptor.template != AgentTemplate::Pi {
+    if !matches!(
+        descriptor.template,
+        AgentTemplate::Pi | AgentTemplate::BuiltinPi
+    ) {
         return Err(AppError::domain(
             "not_pi_agent",
             format!("agent is not a Pi agent: {agent_id}"),

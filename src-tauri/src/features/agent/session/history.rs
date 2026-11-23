@@ -27,6 +27,32 @@ pub const LIST_SESSIONS_BUDGET: std::time::Duration = std::time::Duration::from_
 pub const LIST_SESSIONS_MAX_PAGES: usize = 200;
 pub const LIST_SESSIONS_MAX: usize = 500;
 
+/// ACP agents may serialize Windows paths as URL-like `/C:/...` strings and
+/// percent-encode non-ASCII path components. Compare those values using the
+/// host filesystem spelling before applying the cwd/subdirectory filter.
+fn normalize_session_cwd(path: &std::path::Path) -> std::path::PathBuf {
+    let raw = path.to_string_lossy().replace('\\', "/");
+    #[cfg(windows)]
+    let decoded = urlencoding::decode(&raw)
+        .map(|value| value.into_owned())
+        .unwrap_or(raw);
+    #[cfg(not(windows))]
+    let decoded = raw;
+    #[cfg(windows)]
+    let decoded = decoded
+        .strip_prefix('/')
+        .filter(|value| value.as_bytes().get(1) == Some(&b':'))
+        .unwrap_or(&decoded)
+        .to_string();
+    std::path::PathBuf::from(decoded)
+}
+
+fn session_cwd_matches(session_cwd: &std::path::Path, requested_cwd: &std::path::Path) -> bool {
+    let session_cwd = normalize_session_cwd(session_cwd);
+    let requested_cwd = normalize_session_cwd(requested_cwd);
+    session_cwd == requested_cwd || session_cwd.starts_with(&requested_cwd)
+}
+
 /// Stop paging `session/list`. An empty page is *not* a stop condition: codex-acp
 /// pages over a global time window and filters by cwd inside each page, so pages
 /// for one vault are often empty while more sessions remain behind the cursor.
@@ -98,14 +124,18 @@ pub async fn list_acp_sessions(
             }
             // Some ACP agents (e.g. codex-acp) return sessions whose cwd is a
             // parent or sibling of the requested vault. Filter to the requested
-            // cwd and its subdirectories so history only shows this vault.
+            // cwd and its subdirectories so history only shows this vault. ACP
+            // agents can return URL-encoded Windows paths, so normalize both
+            // sides before comparing them.
             let session_cwd = PathBuf::from(s.cwd.to_string_lossy().as_ref());
-            if session_cwd != cwd && !session_cwd.starts_with(&cwd) {
+            if !session_cwd_matches(&session_cwd, &cwd) {
                 continue;
             }
             sessions.push(AcpSessionInfo {
                 session_id,
-                cwd: s.cwd.to_string_lossy().to_string(),
+                cwd: normalize_session_cwd(&session_cwd)
+                    .to_string_lossy()
+                    .into_owned(),
                 title: s.title,
                 updated_at: s.updated_at,
             });

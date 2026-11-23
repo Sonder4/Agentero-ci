@@ -252,7 +252,7 @@ export function useAgentPanel({
 	/** Last-seen vault path; drives the vault-switch reset effect below. */
 	const previousVaultPathRef = useRef(vaultPath);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		vaultPathRef.current = vaultPath;
 	}, [vaultPath, vaultPathRef]);
 
@@ -528,7 +528,7 @@ export function useAgentPanel({
 	});
 
 	// Vault switch: cancel running sessions and reset the whole panel context.
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (previousVaultPathRef.current === vaultPath) return;
 		previousVaultPathRef.current = vaultPath;
 		for (const session of sessionHistoryRef.current) {
@@ -742,6 +742,10 @@ export function useAgentPanel({
 
 	const newConversation = () => {
 		if (submittingRef.current) return;
+		if (registry?.defaultId && registry.defaultId !== selectedAgentId) {
+			selectedAgentIdRef.current = registry.defaultId;
+			setSelectedAgentId(registry.defaultId);
+		}
 		historyHydrationGenRef.current += 1;
 		startDraft();
 		resetComposerSession("draft");

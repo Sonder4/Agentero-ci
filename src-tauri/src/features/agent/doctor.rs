@@ -99,6 +99,25 @@ struct CommandOutput {
     stderr: String,
 }
 
+/// A PATH shim can exist after its npm runtime was moved. Diagnose that before
+/// ACP turns the launcher's exit into an opaque transport-closed error.
+pub(crate) async fn validate_dsh_launcher(desc: &AgentDescriptor) -> Result<(), AppError> {
+    let environment = effective_local_agent_env(desc);
+    let path = resolve_command_in_agent_env(&desc.command, &environment)
+        .ok_or_else(|| AppError::message("Dsh launcher is not installed"))?;
+    let result = run_command(&path, &["--version"], &environment).await;
+    match result {
+        Ok(output) if output.success => Ok(()),
+        Ok(output) => Err(AppError::message(format!(
+            "Dsh launcher is installed but broken at {} (exit {}). Repair the @deepseek-ai/dsh installation, or configure the moved runtime before retrying",
+            path.display(), output.code.map_or_else(|| "unknown".to_string(), |code| code.to_string()),
+        ))),
+        Err(error) => Err(AppError::message(format!(
+            "Dsh launcher is installed but cannot run at {}: {error}. Repair the @deepseek-ai/dsh installation", path.display(),
+        ))),
+    }
+}
+
 fn codex_descriptor(registry: &AgentRegistry) -> Result<AgentDescriptor, AppError> {
     if let Some(descriptor) = registry
         .snapshot()?

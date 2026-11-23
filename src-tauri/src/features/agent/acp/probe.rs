@@ -1,6 +1,6 @@
 use crate::features::agent::acp::client::{
     acp_err, acp_terminals, agent_spawn_cwd, agentero_acp_builder, client_initialize_request,
-    to_acp_agent, ACP_INITIALIZE_TIMEOUT,
+    to_ready_acp_agent, ACP_INITIALIZE_TIMEOUT,
 };
 use crate::features::agent::acp::interaction::permission_response;
 use crate::features::agent::doctor::{diagnose_claude_auth, diagnose_codex_auth, CodexAuthStatus};
@@ -18,6 +18,20 @@ pub async fn probe_agent(
     remote: Option<&dyn crate::features::agent::remote_host::RemoteAgentLaunch>,
 ) -> ProbeResult {
     let agent_id = desc.id.clone();
+    let _agy_process =
+        match crate::features::agent::registry::antigravity::lease(desc, remote.is_none(), false) {
+            Ok(lease) => lease,
+            Err(error) => {
+                return ProbeResult {
+                    agent_id,
+                    available: false,
+                    agent_name: None,
+                    protocol_version: None,
+                    error: Some(error),
+                    session_capabilities: None,
+                }
+            }
+        };
     // Unix probes use scratch (or the remote vault) instead of inheriting `/`
     // from LaunchServices. Windows probes keep their original direct launch:
     // no cwd wrapper is added; launcher descendants may outlive SDK cleanup.
@@ -26,7 +40,11 @@ pub async fn probe_agent(
     } else {
         agent_spawn_cwd(remote, None).map(Some)
     };
-    let acp = match cwd.and_then(|cwd| to_acp_agent(desc, cwd.as_deref(), remote)) {
+    let launch = match cwd {
+        Ok(cwd) => to_ready_acp_agent(desc, cwd.as_deref(), remote).await,
+        Err(error) => Err(error),
+    };
+    let acp = match launch {
         Ok(a) => a,
         Err(e) => {
             return ProbeResult {

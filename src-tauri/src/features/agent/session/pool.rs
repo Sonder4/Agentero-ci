@@ -55,6 +55,12 @@ pub(crate) fn pool_key(
     remote: Option<&Arc<dyn RemoteAgentLaunch>>,
     variant: Option<String>,
 ) -> PoolKey {
+    let variant = variant.or_else(|| {
+        remote
+            .is_none()
+            .then(|| crate::features::agent::registry::antigravity::startup_variant(agent_id))
+            .flatten()
+    });
     PoolKey {
         agent_id: agent_id.to_string(),
         cwd,
@@ -494,14 +500,27 @@ impl AgentWarmPool {
 
     /// Take a matching slot, waiting only while a matching setup can publish.
     /// Subscribe before inspecting state so publication cannot lose a wakeup.
-    pub(crate) async fn take(&self, key: &PoolKey) -> Option<PooledSlot> {
+    pub(crate) async fn take(
+        &self,
+        key: &PoolKey,
+        resume_session_id: Option<&str>,
+    ) -> Option<PooledSlot> {
         let deadline = tokio::time::Instant::now() + POOL_TAKE_WAIT;
         loop {
             let changed = self.changed.notified();
             tokio::pin!(changed);
             changed.as_mut().enable();
             match self.take_state(key) {
-                TakeState::Ready(slot) => return Some(*slot),
+                TakeState::Ready(slot) => {
+                    // No continue target means New, never the conversation
+                    // left on a socket by a previous prompt (including tools).
+                    if resume_session_id.is_none() && slot.used.load(Ordering::SeqCst) {
+                        log::debug!(target: "agentero::agent", "agent={} warm session already used; fresh session required", key.agent_id);
+                        slot.stop();
+                        return None;
+                    }
+                    return Some(*slot);
+                }
                 TakeState::Unavailable => return None,
                 TakeState::Pending(cancellation) => {
                     tokio::select! {
@@ -702,9 +721,9 @@ mod slot_map_tests {
         let pool = std::sync::Arc::new(super::AgentWarmPool::new());
         let wanted = key("codex", "/vault-a");
         let start = tokio::time::Instant::now();
-        assert!(pool.take(&wanted).await.is_none());
+        assert!(pool.take(&wanted, None).await.is_none());
         let other = pool.start_warm(&key("codex", "/vault-b"));
-        assert!(pool.take(&wanted).await.is_none());
+        assert!(pool.take(&wanted, None).await.is_none());
         drop(other);
         let taken = pool.start_warm(&wanted);
         pool.tasks
@@ -713,7 +732,7 @@ mod slot_map_tests {
             .get_mut(&taken.id)
             .unwrap()
             .published = true;
-        assert!(pool.take(&wanted).await.is_none());
+        assert!(pool.take(&wanted, None).await.is_none());
         assert_eq!(tokio::time::Instant::now(), start);
     }
 
@@ -725,7 +744,7 @@ mod slot_map_tests {
             let warm = pool.start_warm(&wanted);
             let start = tokio::time::Instant::now();
             let waiter_pool = pool.clone();
-            let waiter = tokio::spawn(async move { waiter_pool.take(&wanted).await });
+            let waiter = tokio::spawn(async move { waiter_pool.take(&wanted, None).await });
             tokio::task::yield_now().await;
             assert!(!waiter.is_finished());
             match outcome {
@@ -744,7 +763,7 @@ mod slot_map_tests {
         let wanted = key("codex", "/vault-a");
         let _warm = pool.start_warm(&wanted);
         let start = tokio::time::Instant::now();
-        assert!(pool.take(&wanted).await.is_none());
+        assert!(pool.take(&wanted, None).await.is_none());
         assert_eq!(start.elapsed(), super::POOL_TAKE_WAIT);
     }
 
@@ -761,7 +780,7 @@ mod slot_map_tests {
                 for _ in 0..8 {
                     let pool = pool.clone();
                     let wanted = wanted.clone();
-                    waiters.push(tokio::spawn(async move { pool.take(&wanted).await }));
+                    waiters.push(tokio::spawn(async move { pool.take(&wanted, None).await }));
                 }
                 tokio::task::yield_now().await;
                 let (end, _end_rx) = tokio::sync::watch::channel(false);

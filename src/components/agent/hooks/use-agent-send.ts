@@ -97,6 +97,7 @@ import {
 	visualDraftsForSession,
 } from "@/lib/agent/visual-context-store";
 import { newConversationWorkingDir } from "@/lib/agent/working-dir";
+import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import type { PaperMetadata } from "@/lib/paper";
@@ -288,6 +289,7 @@ export function useAgentSend({
 		acpCommandsByAgent,
 	},
 	runtime: {
+		applySessionInfoEvent,
 		applyStreamEvent,
 		applyToolEvent,
 		applyPlanEvent,
@@ -386,6 +388,8 @@ export function useAgentSend({
 		}
 
 		if (!agentId) {
+			logger.warn("agent send rejected", { reason: "no-agent" });
+			notifyError(t("messages.noAgent"));
 			setLines((p) => [
 				...p,
 				{
@@ -401,13 +405,26 @@ export function useAgentSend({
 			selectedAgentIdRef.current = agentId;
 			setSelectedAgentId(agentId);
 		}
+		const storedModel = loadModelPref(agentId);
+		const requestedModel =
+			options?.modelId?.trim() ||
+			(agentId === selected?.id ? modelId : null) ||
+			storedModel ||
+			undefined;
+		logger.info("agent model preference read", {
+			agent_id: agentId,
+			requested_model_id: requestedModel,
+			stored_model_id: storedModel,
+			composer_model_id: agentId === selected?.id ? modelId : undefined,
+			source: options?.modelId?.trim()
+				? "override"
+				: storedModel
+					? "preference"
+					: "composer",
+		});
 		return {
 			agentId,
-			modelId:
-				options?.modelId?.trim() ||
-				(agentId === selected?.id ? modelId : null) ||
-				loadModelPref(agentId) ||
-				undefined,
+			modelId: requestedModel,
 			preferredEffort: loadReasoningEffortPref(agentId),
 		};
 	};
@@ -610,7 +627,7 @@ export function useAgentSend({
 		});
 		completeComposerSubmission(turn.sessionId, turn.submittedComposerState);
 		// Runtime session id is the stream correlation key; durable continue
-		// uses providerSessionId set on agent:completed (via session/load|resume).
+		// uses providerSessionId bound before the prompt (via session/load|resume).
 		activeTabRef.current = turn.sessionId;
 		setActiveTabId(turn.sessionId);
 		knownSessionIdsRef.current.add(turn.sessionId);
@@ -625,7 +642,7 @@ export function useAgentSend({
 				formatLocaleTimestamp(new Date(), i18nLanguage),
 			lines: historyLines,
 			status: "running",
-			// Carry over pin session provider id until completed event.
+			// Carry over the provider id until this turn's identity event arrives.
 			providerSessionId: turn.activeHistory?.providerSessionId ?? null,
 			resumeable: true,
 			...(turn.workingDir ? { workingDir: turn.workingDir } : {}),
@@ -667,7 +684,9 @@ export function useAgentSend({
 		pendingTerminal: PendingTerminalEvent | undefined,
 	): boolean => {
 		for (const pendingEvent of pendingSessionEvents) {
-			if (pendingEvent.kind === "stream") {
+			if (pendingEvent.kind === "session-info") {
+				applySessionInfoEvent(pendingEvent.event);
+			} else if (pendingEvent.kind === "stream") {
 				applyStreamEvent(pendingEvent.event);
 			} else if (pendingEvent.kind === "tool") {
 				applyToolEvent(pendingEvent.event);
@@ -711,13 +730,18 @@ export function useAgentSend({
 			snap.mentionedPaths.length > 0 ||
 			snap.selectedSkillIds.length > 0 ||
 			(snap.includeSelectedFile && Boolean(selectedVaultPath));
-		if (
-			(!text && !hasVisualDrafts && !hasAttachedImages && !hasInlineContext) ||
-			activeTabIsRunning ||
-			switchingRef.current ||
-			submittingRef.current
-		)
+		if (!text && !hasVisualDrafts && !hasAttachedImages && !hasInlineContext)
 			return false;
+		if (activeTabIsRunning || switchingRef.current || submittingRef.current) {
+			const reason = activeTabIsRunning
+				? "session-running"
+				: switchingRef.current
+					? "switching"
+					: "submitting";
+			logger.warn("agent send rejected", { reason, session_id: activeTabId });
+			notifyError(t("composer.commandBusy"));
+			return false;
+		}
 		const submittedComposerState = fromQueue
 			? {
 					text: textRaw,
@@ -771,8 +795,7 @@ export function useAgentSend({
 
 			const agent = await resolveTurnAgentAndModel(options, forceNewSession);
 			if (!agent) return false;
-			// Options are availability-filtered in buildOptions; unavailable agents
-			// never appear in the switcher. Match both `/name` and `$name` so a
+			// Match both `/name` and `$name` so a
 			// skill inserted by either prefix is sent in the advertised form.
 			const acpCommand = matchAcpCommandText(
 				acpCommandsByAgent[agent.agentId] ?? [],
@@ -952,18 +975,25 @@ export function useAgentSend({
 				pendingTerminal,
 			);
 		} catch (e) {
+			logger.error("agent send failed", {
+				agent_id: selectedAgentIdRef.current,
+				error: errorText(e),
+				context_changed:
+					sessionContextGeneration !== sessionContextGenRef.current ||
+					requestVaultPath !== vaultPathRef.current,
+			});
+			notifyError(
+				e instanceof Error &&
+					"code" in e &&
+					e.code === "agent_working_dir_invalid"
+					? t("composer.workingDir.invalid")
+					: errorText(e),
+			);
 			if (
 				sessionContextGeneration === sessionContextGenRef.current &&
 				requestVaultPath === vaultPathRef.current
 			) {
 				if (optimisticBase) setLines(optimisticBase);
-				notifyError(
-					e instanceof Error &&
-						"code" in e &&
-						e.code === "agent_working_dir_invalid"
-						? t("composer.workingDir.invalid")
-						: errorText(e),
-				);
 			}
 			return false;
 		} finally {
@@ -1054,7 +1084,13 @@ export function useAgentSend({
 		workflow?: string,
 		images?: PromptImage[],
 	): Promise<boolean> => {
-		if (switchingRef.current || submittingRef.current) return false;
+		if (switchingRef.current || submittingRef.current) {
+			logger.warn("agent send rejected", {
+				reason: switchingRef.current ? "switching" : "submitting",
+			});
+			notifyError(t("composer.commandBusy"));
+			return false;
+		}
 		resetPromptHistoryBrowse();
 		if (activeTabIsRunning) {
 			return enqueueMessage(textRaw, workflow, images);
@@ -1081,6 +1117,11 @@ export function useAgentSend({
 		resetPromptHistoryBrowse();
 		const text = input.answer.trim();
 		if (!text) return false;
+		logger.info("agent tool question answered", {
+			session_id: activeTabId,
+			tool_call_id: input.toolCallId,
+			source: "explicit-form-submit",
+		});
 
 		const completedLines = applyToolToLines(lines, {
 			id: input.toolCallId,

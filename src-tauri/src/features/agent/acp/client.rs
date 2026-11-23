@@ -149,7 +149,11 @@ pub(crate) fn build_child_env(
 }
 
 pub(crate) fn effective_local_agent_env(desc: &AgentDescriptor) -> HashMap<String, String> {
-    build_child_env(std::env::vars(), login_shell_env().as_deref(), &desc.env)
+    let mut env = build_child_env(std::env::vars(), login_shell_env().as_deref(), &desc.env);
+    if desc.template == AgentTemplate::BuiltinPi {
+        crate::features::agent::managed_pi::isolate_env(&mut env);
+    }
+    env
 }
 
 /// Merged process + login-shell environment without any per-agent overrides.
@@ -248,6 +252,12 @@ pub(crate) fn plan_local_launch(
     desc: &AgentDescriptor,
     child_env: &mut HashMap<String, String>,
 ) -> Result<(AgentDescriptor, PathBuf), AppError> {
+    if desc.template == AgentTemplate::BuiltinPi {
+        let (node, entry) = crate::features::agent::managed_pi::launch(child_env)?;
+        let mut launch = desc.clone();
+        launch.args = vec![entry.to_string_lossy().into_owned()];
+        return Ok((launch, node));
+    }
     plan_local_launch_with(desc, child_env, registry_bundled_spawn)
 }
 
@@ -267,6 +277,16 @@ fn plan_local_launch_with(
     bundled_spawn: BundledSpawnFn,
 ) -> Result<(AgentDescriptor, PathBuf), AppError> {
     if let Some(path) = resolve_acp_entry(&desc.command, child_env) {
+        if desc.template == AgentTemplate::ClaudeAcp {
+            for (key, value) in crate::features::agent::registry::bundled::host_env_injection(
+                desc.template.as_str(),
+                child_env,
+            )
+            .map_err(AppError::message)?
+            {
+                child_env.insert(key, value);
+            }
+        }
         #[cfg(windows)]
         if desc.template == AgentTemplate::Dsh {
             if let Some((node, entry)) = crate::features::agent::registry::dsh::npm_launch(
@@ -309,6 +329,7 @@ pub(crate) fn to_acp_agent_local(
     desc: &AgentDescriptor,
     cwd: Option<&Path>,
 ) -> Result<AcpAgent, AppError> {
+    use agentero_core::features::managed_mcp;
     let mut child_env = effective_local_agent_env(desc);
     // ZCode's adapter needs the desktop app's runtime provider table and a
     // backend CLI that still supports the provider-registry push. Skip keys
@@ -319,7 +340,31 @@ pub(crate) fn to_acp_agent_local(
             child_env.entry(key).or_insert(value);
         }
     }
-    let (launch_desc, command) = plan_local_launch(desc, &mut child_env)?;
+    let (mut launch_desc, command) = plan_local_launch(desc, &mut child_env)?;
+    let manages_mcp = matches!(
+        desc.template,
+        AgentTemplate::ClaudeAcp
+            | AgentTemplate::CodexAcp
+            | AgentTemplate::Dsh
+            | AgentTemplate::Pi
+            | AgentTemplate::BuiltinPi
+    );
+    let has_mcp_secrets = manages_mcp
+        && managed_mcp::add_credentials(&mut child_env, desc.template == AgentTemplate::CodexAcp)?;
+    if desc.template == AgentTemplate::Dsh && cwd.is_some() {
+        let loopback = managed_mcp::configured_loopback();
+        if let Some(patch) = managed_mcp::dsh_launch_patch(loopback.as_deref())? {
+            let patch = windows_shell_path(&patch).to_string_lossy().into_owned();
+            let boundary = launch_desc
+                .args
+                .iter()
+                .position(|arg| arg == "--")
+                .unwrap_or(launch_desc.args.len());
+            launch_desc
+                .args
+                .splice(boundary..boundary, ["--patch".into(), patch]);
+        }
+    }
 
     // Unix agents must not inherit `/` from a Finder-launched app (#570).
     // Windows wraps only Pi, Custom, and Zcode. Zcode's serve mode reads the
@@ -328,7 +373,12 @@ pub(crate) fn to_acp_agent_local(
     let (command, args) = local_launch_command(&launch_desc, command, &mut child_env, cwd);
 
     let config = AcpAgentConfig::new(command).args(args).envs(child_env);
-    Ok(acp_agent_with_debug(AcpAgent::new(config), &desc.name))
+    let agent = AcpAgent::new(config);
+    if desc.template == AgentTemplate::BuiltinPi || has_mcp_secrets {
+        // Providers or MCP tools can echo credentials. Skip raw wire logging.
+        return Ok(agent);
+    }
+    Ok(acp_agent_with_debug(agent, &desc.name))
 }
 
 /// Build ACP agent process. When `remote` is SSH, wrap launch as `ssh … 'cd vault && exec agent'`.
@@ -356,6 +406,25 @@ pub(crate) fn to_acp_agent(
         }
     }
     to_acp_agent_local(desc, cwd)
+}
+
+pub(crate) async fn to_ready_acp_agent(
+    desc: &AgentDescriptor,
+    cwd: Option<&Path>,
+    remote: Option<&dyn crate::features::agent::remote_host::RemoteAgentLaunch>,
+) -> Result<AcpAgent, AppError> {
+    if desc.template == AgentTemplate::Dsh && remote.is_none() {
+        crate::features::agent::doctor::validate_dsh_launcher(desc).await?;
+    }
+    if desc.template == AgentTemplate::BuiltinPi {
+        if remote.is_some_and(|host| host.is_ssh()) {
+            return Err(AppError::message(
+                "Managed Pi is available on the local computer only",
+            ));
+        }
+        crate::features::agent::managed_pi::prepare_launch().await?;
+    }
+    to_acp_agent(desc, cwd, remote)
 }
 
 pub(crate) async fn wait_for_cancellation(cancellation: &mut watch::Receiver<bool>) {
@@ -790,7 +859,7 @@ mod cwd_shell_wrap_tests {
 
     #[cfg(windows)]
     #[test]
-    fn bundled_claude_rejects_invalid_override_but_path_adapter_keeps_priority() {
+    fn claude_rejects_invalid_host_override_for_bundled_and_path_adapters() {
         let (_tmp, mut env) = fake_agent_bin(&["claude"]);
         let desc = descriptor(AgentTemplate::ClaudeAcp);
         env.insert(
@@ -803,8 +872,9 @@ mod cwd_shell_wrap_tests {
             "CLAUDE_CODE_EXECUTABLE".to_string(),
             "missing-claude.cmd".to_string(),
         );
-        let (_, command) = plan_local_launch_with(&desc, &mut env, fake_bundled_claude).unwrap();
-        assert!(command.to_string_lossy().contains("claude-agent-acp"));
+        let error = plan_local_launch_with(&desc, &mut env, fake_bundled_claude).unwrap_err();
+        assert!(error.to_string().contains("CLAUDE_CODE_EXECUTABLE"));
+        assert!(error.to_string().contains("Remove and restore"));
         assert_eq!(env["CLAUDE_CODE_EXECUTABLE"], "missing-claude.cmd");
     }
 

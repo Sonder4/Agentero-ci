@@ -17,7 +17,7 @@
 use crate::core::error::AppError;
 use crate::features::agent::acp::client::{
     acp_terminals, agentero_acp_builder, client_initialize_request, timed_acp_initialize,
-    to_acp_agent, ACP_INITIALIZE_TIMEOUT,
+    to_ready_acp_agent, ACP_INITIALIZE_TIMEOUT,
 };
 use crate::features::agent::acp::interaction::permission_response;
 use crate::features::agent::models::AgentDescriptor;
@@ -137,11 +137,14 @@ impl AgentQueryPool {
             None
         };
         let key = pool_key(&desc.id, cwd.clone(), remote, variant);
+        let agy_process =
+            crate::features::agent::registry::antigravity::lease(desc, remote.is_none(), false)
+                .map_err(AppError::message)?;
         if let Some(existing) = self.reusable(&key) {
             return Ok(existing);
         }
 
-        let acp = to_acp_agent(desc, Some(&cwd), remote.map(|host| host.as_ref()))?;
+        let acp = to_ready_acp_agent(desc, Some(&cwd), remote.map(|host| host.as_ref())).await?;
         let terminals = acp_terminals(Some(cwd));
         let sinks: SinkMap = Arc::new(Mutex::new(HashMap::new()));
         let (ready_tx, ready_rx) =
@@ -184,6 +187,7 @@ impl AgentQueryPool {
         let keepalive_used = last_used.clone();
         let log_agent_id = desc.id.clone();
         tauri::async_runtime::spawn(async move {
+            let _agy_process = agy_process;
             let result = builder
                 .connect_with(acp, move |connection: ConnectionTo<Agent>| async move {
                     let init = timed_acp_initialize(

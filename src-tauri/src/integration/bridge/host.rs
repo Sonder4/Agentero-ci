@@ -780,6 +780,53 @@ async fn dispatch_rpc(
             &app.state::<crate::features::paper::catalog::CapsCache>(),
         )),
         "paper_list" => to_value(papers::list_all(vault_root)?),
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        "gdrive_accounts" => to_value(
+            agentero_core::features::google_drive::accounts()?
+                .into_iter()
+                .filter(|account| account.mobile_access)
+                .collect::<Vec<_>>(),
+        ),
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        "gdrive_list" => {
+            use crate::integration::plugins::google_drive;
+            use agentero_core::features::google_drive::require_mobile_access;
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Params {
+                account_id: String,
+                folder_id: Option<String>,
+                search: Option<String>,
+                page_token: Option<String>,
+            }
+            let args: Params = serde_json::from_value(params)?;
+            require_mobile_access(&args.account_id)?;
+            let page = google_drive::list(
+                &args.account_id,
+                args.folder_id.as_deref(),
+                args.search.as_deref(),
+                args.page_token.as_deref(),
+            )
+            .await?;
+            require_mobile_access(&args.account_id)?;
+            to_value(page)
+        }
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        "gdrive_import" => {
+            use crate::integration::plugins::google_drive;
+            use agentero_core::features::google_drive::require_mobile_access;
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Params {
+                account_id: String,
+                file_id: String,
+            }
+            let args: Params = serde_json::from_value(params)?;
+            require_mobile_access(&args.account_id)?;
+            let prepared = google_drive::prepare_import(&args.account_id, &args.file_id).await?;
+            require_mobile_access(&args.account_id)?;
+            to_value(google_drive::import_pdf(app, vault_root, prepared).await?)
+        }
         "vault_search" => {
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]
@@ -939,8 +986,8 @@ async fn dispatch_agent_rpc(
             request.vault_path = vault_path;
             request.hide_from_chat_history = false;
             let window = app
-                .get_webview_window("main")
-                .or_else(|| app.webview_windows().into_values().next())
+                .get_window("main")
+                .or_else(|| app.windows().into_values().next())
                 .ok_or_else(|| AppError::message("No desktop window is available for Agent"))?;
             let remote_hosts = app.state::<std::sync::Arc<dyn RemoteAgentHosts>>();
             let result = agent_service::accept_run_once(
@@ -966,17 +1013,19 @@ async fn dispatch_agent_rpc(
         }
         "agent_respond_permission" => {
             let request: PermissionResponseRequest = serde_json::from_value(params)?;
-            api_result_data(ApiResult::ok(agent_service::respond_permission(
+            api_result_data(ApiResult::ok(agent_service::respond_permission_from(
                 app.state::<PermissionGate>().inner(),
                 request,
+                "bridge-respond-command",
             )))
         }
         "agent_respond_elicitation" => {
             let request: ElicitationResponseRequest = serde_json::from_value(params)?;
-            api_result_data(ApiResult::ok(agent_service::respond_elicitation(
+            api_result_data(ApiResult::ok(agent_service::respond_elicitation_from(
                 app.state::<crate::features::agent::ElicitationGate>()
                     .inner(),
                 request,
+                "bridge-respond-command",
             )))
         }
         "agent_respond_ask_user" => {

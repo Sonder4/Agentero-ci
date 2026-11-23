@@ -76,6 +76,9 @@ offer 不带 token。`from_pair_url` 会校验以下几项：scheme/host 必须�
 | `bridge_paper_pdf_info` | `paperPath` | 论文目录第一层按路径排序后的第一个 `.pdf`（扩展名不区分大小写），返回 file info；目录中没有 PDF 时报错 |
 | `bridge_read_bytes` | `path`, `offset`, `len?` | 读取一个分块，`len` 取值 1..=256 KiB（默认 256 KiB）。返回 `{file, offset, bytesB64}`（base64url）；`offset` 超过文件大小时报错 |
 | `paper_list` | — | `papers::list_all`，返回 Catalog 全部论文 |
+| `gdrive_accounts` | — | 列出桌面显式允许已配对设备使用的 Google Drive 账号 |
+| `gdrive_list` | `accountId`, `folderId?`, `search?`, `pageToken?` | 读取已授权账号下的文件列表与分页令牌 |
+| `gdrive_import` | `accountId`, `fileId` | 将明确选中的 PDF 导入当前共享 Vault，返回论文相对路径 |
 | `paper_get` | `path` 或 `id` | 按路径或 id 取一条 Catalog 记录 |
 | `paper_set_is_read` | `path`, `isRead` | 设置已读状态 |
 | `paper_set_tags` | `path`, `tags` | 替换论文标签 |

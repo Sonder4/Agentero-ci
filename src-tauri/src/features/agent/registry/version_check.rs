@@ -95,13 +95,15 @@ fn version_check_fields(
 }
 
 /// Newest version the silent updater can reach for a template. npm-based
-/// agents use the package dist-tag; Antigravity (official-installer only, updated
-/// through `agy update`) has no npm source, so its Upgrade button stays hidden.
+/// agents use the package dist-tag; Antigravity uses Google's platform manifest.
 fn latest_version_for_template(
     template_id: &str,
     proxy_enabled: bool,
     proxy_url: &str,
 ) -> Option<String> {
+    if template_id == "antigravity-acp" {
+        return super::antigravity::latest_version(proxy_enabled, proxy_url);
+    }
     npm_package_for_template(template_id)
         .and_then(|pkg| npm_view_version(pkg, proxy_enabled, proxy_url))
 }
@@ -114,7 +116,11 @@ fn read_installed_version(template_id: &str) -> Option<String> {
         .unwrap_or(info.command.as_str());
     let path = resolve_command(detect)?;
 
-    let mut cmd = Command::new(&path);
+    read_version_at(&path)
+}
+
+pub(crate) fn read_version_at(path: &std::path::Path) -> Option<String> {
+    let mut cmd = Command::new(path);
     cmd.arg("--version");
     cmd.sanitize_appimage_env();
     crate::core::process::hide_console_window(&mut cmd);
@@ -159,7 +165,7 @@ fn npm_view_version(package: &str, proxy_enabled: bool, proxy_url: &str) -> Opti
     Some(version)
 }
 
-fn cached_npm_version(package: &str) -> Option<String> {
+pub(super) fn cached_npm_version(package: &str) -> Option<String> {
     let Ok(cache) = npm_version_cache().lock() else {
         return None;
     };
@@ -170,7 +176,7 @@ fn cached_npm_version(package: &str) -> Option<String> {
     Some(version.clone())
 }
 
-fn store_npm_version(package: &str, version: String) {
+pub(super) fn store_npm_version(package: &str, version: String) {
     if let Ok(mut cache) = npm_version_cache().lock() {
         cache
             .entries
@@ -329,7 +335,10 @@ mod tests {
         assert_eq!(npm_package_for_template("antigravity-acp"), None);
         assert_eq!(npm_package_for_template("hermes"), None);
         assert!(latest_version_for_template("hermes", false, "").is_none());
-        assert!(latest_version_for_template("antigravity-acp", false, "").is_none());
+        assert_eq!(
+            super::super::antigravity::manifest_platform("windows", "x86_64", false).as_deref(),
+            Some("windows_amd64")
+        );
     }
 
     #[test]

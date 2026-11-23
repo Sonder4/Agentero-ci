@@ -155,7 +155,7 @@ fn status_inner(
 /// `None` for other templates and when the store cannot be resolved; the pool
 /// then treats the connection exactly as before.
 pub(crate) fn pool_variant(desc: &AgentDescriptor, vault: &Path) -> Option<String> {
-    if desc.template != AgentTemplate::Pi {
+    if !matches!(desc.template, AgentTemplate::Pi | AgentTemplate::BuiltinPi) {
         return None;
     }
     let env = effective_local_agent_env(desc);

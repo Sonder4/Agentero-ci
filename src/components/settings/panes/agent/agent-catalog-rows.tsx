@@ -1,8 +1,10 @@
 import {
 	ArrowUpCircle,
 	CircleAlert,
+	EyeOff,
 	Loader2,
 	Pencil,
+	RotateCcw,
 	Terminal,
 	Trash2,
 	X,
@@ -57,6 +59,8 @@ export function AgentCatalogRows({
 	onLogin,
 	onOpenCli,
 	onEditCustom,
+	onRemove,
+	onRestore,
 }: {
 	catalog: CatalogScanResponse | null;
 	/** Global scan busy — ProbingBadge inference needs it next to probingKeys. */
@@ -67,6 +71,8 @@ export function AgentCatalogRows({
 	onLogin: (templateId: string) => Promise<boolean>;
 	onOpenCli: (templateId: string) => void;
 	onEditCustom: (draft: CustomAgentFormDraft) => Promise<boolean>;
+	onRemove: (id: string) => void;
+	onRestore: (templateId: string) => void;
 }) {
 	const { t } = useTranslation(["settings", "agent", "common"]);
 	const entries = catalog?.entries ?? [];
@@ -82,18 +88,22 @@ export function AgentCatalogRows({
 					{t("agent.scanning")}
 				</div>
 			) : null}
-			{entries.map((entry) => (
-				<AgentCatalogEntryRow
-					key={entry.templateId}
-					entry={entry}
-					probing={probingKeys.has(catalogProbeKey(entry.templateId))}
-					batchActive={batchActive}
-					lifecycle={lifecycle}
-					openUninstallDialog={openUninstallDialog}
-					onLogin={onLogin}
-					onOpenCli={onOpenCli}
-				/>
-			))}
+			{entries
+				.filter((entry) => !entry.dismissed)
+				.map((entry) => (
+					<AgentCatalogEntryRow
+						key={entry.templateId}
+						entry={entry}
+						probing={probingKeys.has(catalogProbeKey(entry.templateId))}
+						batchActive={batchActive}
+						lifecycle={lifecycle}
+						openUninstallDialog={openUninstallDialog}
+						onLogin={onLogin}
+						onOpenCli={onOpenCli}
+						onRemove={onRemove}
+						busy={loading}
+					/>
+				))}
 			{customAgents.map((agent) => (
 				<AgentCustomAgentRow
 					key={agent.id}
@@ -101,10 +111,43 @@ export function AgentCatalogRows({
 					isDefault={catalog?.defaultId === agent.id}
 					probing={probingKeys.has(customProbeKey(agent.id))}
 					batchActive={batchActive}
-					openUninstallDialog={openUninstallDialog}
 					onSubmit={onEditCustom}
+					onRemove={onRemove}
+					busy={loading}
 				/>
 			))}
+			{entries.some((entry) => entry.dismissed) ? (
+				<details className="px-3.5 py-2">
+					<summary
+						data-ui-action="settings.agent.removed"
+						className="cursor-pointer text-sm"
+					>
+						{t("agent.removedAgents")}
+					</summary>
+					{entries
+						.filter((entry) => entry.dismissed)
+						.map((entry) => (
+							<div
+								key={entry.templateId}
+								className="flex items-center justify-between gap-2 py-2"
+							>
+								<span className="text-sm">{entry.name}</span>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-xs"
+									data-ui-action={`settings.agent.restore.${entry.templateId}`}
+									aria-label={t("agent.restoreAgent", { name: entry.name })}
+									title={t("agent.restoreAgent", { name: entry.name })}
+									disabled={loading || !isTauri()}
+									onClick={() => onRestore(entry.templateId)}
+								>
+									<RotateCcw className="size-3.5" aria-hidden />
+								</Button>
+							</div>
+						))}
+				</details>
+			) : null}
 		</>
 	);
 }
@@ -117,6 +160,8 @@ function AgentCatalogEntryRow({
 	openUninstallDialog,
 	onLogin,
 	onOpenCli,
+	onRemove,
+	busy,
 }: {
 	entry: CatalogEntry;
 	probing: boolean;
@@ -125,6 +170,8 @@ function AgentCatalogEntryRow({
 	openUninstallDialog: (target: UninstallTarget) => void;
 	onLogin: (templateId: string) => Promise<boolean>;
 	onOpenCli: (templateId: string) => void;
+	onRemove: (id: string) => void;
+	busy: boolean;
 }) {
 	const { t } = useTranslation(["settings", "agent", "common"]);
 	const {
@@ -192,6 +239,22 @@ function AgentCatalogEntryRow({
 						) : null}
 					</div>
 					<div className="flex min-w-0 flex-wrap items-center gap-1.5">
+						{entry.installedVersion ? (
+							<span
+								role="status"
+								data-ui-action={`settings.agent.version:${entry.templateId}`}
+								aria-label={t("agent.versionSummary", {
+									installed: entry.installedVersion,
+									latest: entry.latestVersion ?? "—",
+								})}
+								className="text-muted-foreground text-xs tabular-nums"
+							>
+								{t("agent.versionSummary", {
+									installed: entry.installedVersion,
+									latest: entry.latestVersion ?? "—",
+								})}
+							</span>
+						) : null}
 						{entry.isDefault ? (
 							<StatusBadge tone="primary">
 								{t("agent.badges.default")}
@@ -262,6 +325,7 @@ function AgentCatalogEntryRow({
 					{installAgent ? (
 						<Button
 							type="button"
+							data-ui-action={`settings.agent.install:${entry.templateId}`}
 							variant="outline"
 							size="sm"
 							className="h-7 gap-1 px-2 text-xs"
@@ -306,6 +370,7 @@ function AgentCatalogEntryRow({
 					{loginAgent ? (
 						<Button
 							type="button"
+							data-ui-action={`settings.agent.login:${entry.templateId}`}
 							variant="outline"
 							size="sm"
 							className="h-7 gap-1 px-2 text-xs"
@@ -325,6 +390,7 @@ function AgentCatalogEntryRow({
 					{updateAgent ? (
 						<Button
 							type="button"
+							data-ui-action={`settings.agent.update:${entry.templateId}`}
 							variant="ghost"
 							size="sm"
 							className="h-7 gap-1 px-2 text-xs"
@@ -359,9 +425,25 @@ function AgentCatalogEntryRow({
 							<Terminal className="size-3.5" aria-hidden />
 						</Button>
 					) : null}
+					{entry.registeredId ? (
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							className="size-7"
+							data-ui-action={`settings.agent.remove.${entry.registeredId}`}
+							aria-label={t("agent.removeFromList", { name: entry.name })}
+							title={t("agent.removeFromList", { name: entry.name })}
+							disabled={busy || rowInstalling || !isTauri()}
+							onClick={() => entry.registeredId && onRemove(entry.registeredId)}
+						>
+							<EyeOff className="size-3.5" aria-hidden />
+						</Button>
+					) : null}
 					{uninstallAgent ? (
 						<Button
 							type="button"
+							data-ui-action={`settings.agent.uninstall:${entry.templateId}`}
 							variant="ghost"
 							size="icon-xs"
 							className="size-7"
@@ -423,15 +505,17 @@ function AgentCustomAgentRow({
 	isDefault,
 	probing,
 	batchActive,
-	openUninstallDialog,
 	onSubmit,
+	onRemove,
+	busy,
 }: {
 	agent: AgentDescriptor;
 	isDefault: boolean;
 	probing: boolean;
 	batchActive: boolean;
-	openUninstallDialog: (target: UninstallTarget) => void;
 	onSubmit: (draft: CustomAgentFormDraft) => Promise<boolean>;
+	onRemove: (id: string) => void;
+	busy: boolean;
 }) {
 	const { t } = useTranslation(["settings", "agent", "common"]);
 	const isProbing = isCustomAgentProbing(agent, probing, batchActive);
@@ -526,17 +610,11 @@ function AgentCustomAgentRow({
 						variant="ghost"
 						size="icon-xs"
 						className="size-7"
-						aria-label={t("common:remove")}
-						title={t("common:remove")}
-						disabled={!isTauri()}
-						onClick={() =>
-							openUninstallDialog({
-								kind: "custom",
-								id: agent.id,
-								name: agent.name,
-								template: agent.template,
-							})
-						}
+						data-ui-action={`settings.agent.remove.${agent.id}`}
+						aria-label={t("agent.removeFromList", { name: agent.name })}
+						title={t("agent.removeFromList", { name: agent.name })}
+						disabled={busy || !isTauri()}
+						onClick={() => onRemove(agent.id)}
 					>
 						<Trash2 className="size-3.5 text-destructive" aria-hidden />
 					</Button>

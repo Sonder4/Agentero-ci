@@ -39,7 +39,10 @@ export function usePiProjectTrust({
 	template: AgentTemplate | null | undefined;
 }) {
 	const key =
-		template === "pi" && agentId && vaultPath && !isRemoteVaultHandle(vaultPath)
+		(template === "pi" || template === "builtin-pi") &&
+		agentId &&
+		vaultPath &&
+		!isRemoteVaultHandle(vaultPath)
 			? `${agentId}\0${vaultPath}`
 			: null;
 	const [status, setStatus] = useState<Status | null>(null);

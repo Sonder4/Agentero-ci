@@ -36,6 +36,7 @@
 		}
 	},
 	"acpStatus": {
+		"needsRepair": "Needs repair",
 		"ready": "ACP ready",
 		"failed": "ACP failed",
 		"notLoggedIn": "Not logged in",
@@ -99,6 +100,7 @@
 		"restoring": "Restoring session…",
 		"rename": "Rename",
 		"renameAria": "Conversation title",
+		"renameFailed": "Could not rename this conversation.",
 		"delete": "Delete",
 		"deleteConfirmTitle": "Delete this conversation?",
 		"deleteFailed": "Could not delete this conversation.",
@@ -333,6 +335,7 @@
 		"next": "Next",
 		"skip": "Skip",
 		"answerRequired": "Choose an answer or enter a response.",
+		"expired": "This question is no longer pending.",
 		"progress": "{{current}} / {{total}}",
 		"freeTextPlaceholder": "Type your answer",
 		"other": "Other",

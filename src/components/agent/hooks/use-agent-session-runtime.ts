@@ -23,10 +23,10 @@ import {
 	type AgentPhaseState,
 	type AgentPlanEvent,
 	type AgentResultPayload,
+	type AgentSessionInfoEvent,
 	type AgentStreamEvent,
 	type AgentToolEvent,
 	CODEX_INSTRUCTION_BUDGET_PHASE,
-	displayHistoryTitle,
 	listenAgentCollaboration,
 	listenAgentCommands,
 	listenAgentCompleted,
@@ -52,6 +52,7 @@ import {
 	agentReasoningFromParts,
 	agentTextFromParts,
 	appendStreamPart,
+	applySessionInfoToHistory,
 	applyToolToLines,
 	type ChatLine,
 	errorChatLine,
@@ -71,6 +72,7 @@ import {
 	ThinkTagParser,
 } from "@/lib/agent/stream-parse";
 import { rememberWorkingDirectory } from "@/lib/agent/working-dir";
+import { logger } from "@/lib/core/logger";
 import { notifyError, notifyWarning } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import {
@@ -140,6 +142,7 @@ export type AgentSessionRuntime = {
 	applyStreamEvent: (ev: AgentStreamEvent) => void;
 	applyToolEvent: (ev: AgentToolEvent) => void;
 	applyPlanEvent: (ev: AgentPlanEvent) => void;
+	applySessionInfoEvent: (ev: AgentSessionInfoEvent) => void;
 	completeSession: (ev: AgentResultPayload) => void;
 	failSession: (sessionId: string, error: string) => void;
 	/** Whether this chat surface owns the session (stream / dialog routing). */
@@ -155,6 +158,7 @@ export type AgentSessionRuntime = {
  * the same scope mounts again. `pagehide` is the only unsubscribe.
  */
 type AgentRuntimeListener = {
+	applySessionInfoEvent: (ev: AgentSessionInfoEvent) => void;
 	shouldDeferTerminalEvent: (sessionId: string) => boolean;
 	deferSessionEvent: (sessionId: string, event: PendingSessionEvent) => void;
 	applyStreamEvent: (ev: AgentStreamEvent) => void;
@@ -279,30 +283,15 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		);
 		await collect(
 			listenAgentSessionInfo((ev) => {
-				const title = ev.title ? displayHistoryTitle(ev.title) : "";
-				if (!title) return;
-				const providerId = ev.providerSessionId?.trim() ?? "";
 				for (const listener of agentRuntimeListeners.values()) {
-					listener.sessionStore.getState().setSessions((prev) => {
-						let changed = false;
-						const next = prev.map((s) => {
-							const matches =
-								s.id === ev.sessionId ||
-								(providerId !== "" && s.providerSessionId === providerId);
-							// Visual-trace and user-renamed titles are meaningful; never override.
-							if (
-								!matches ||
-								s.visualTraceId ||
-								s.titleLocked ||
-								s.title === title
-							) {
-								return s;
-							}
-							changed = true;
-							return { ...s, title };
+					if (listener.shouldDeferTerminalEvent(ev.sessionId)) {
+						listener.deferSessionEvent(ev.sessionId, {
+							kind: "session-info",
+							event: ev,
 						});
-						return changed ? next : prev;
-					});
+						continue;
+					}
+					listener.applySessionInfoEvent(ev);
 				}
 			}),
 		);
@@ -608,6 +597,11 @@ export function useAgentSessionRuntime({
 			const questions = parseAskUserQuestions(ev.input);
 			const pending = isPendingAskUserToolStatus(ev.status);
 			if (questions && pending) {
+				logger.info("agent tool question pending", {
+					session_id: ev.sessionId,
+					tool_call_id: ev.toolCallId,
+					source: "provider-tool-mirror",
+				});
 				setToolAskUserRequest({
 					toolCallId: ev.toolCallId,
 					sessionId: ev.sessionId,
@@ -616,6 +610,12 @@ export function useAgentSessionRuntime({
 				return;
 			}
 			if (questions && !pending) {
+				logger.info("agent tool question ended", {
+					session_id: ev.sessionId,
+					tool_call_id: ev.toolCallId,
+					status: ev.status,
+					source: "provider-tool-update",
+				});
 				setToolAskUserRequest((prev) =>
 					prev?.toolCallId === ev.toolCallId ? null : prev,
 				);
@@ -649,6 +649,26 @@ export function useAgentSessionRuntime({
 			pendingSessionEventsRef.current.set(sessionId, pending);
 		},
 		[pendingSessionEventsRef],
+	);
+
+	const applySessionInfoEvent = useCallback(
+		(event: AgentSessionInfoEvent) => {
+			sessionStore
+				.getState()
+				.setSessions((prev) => applySessionInfoToHistory(prev, event));
+			if (
+				event.providerSessionId?.trim() &&
+				activeTabRef.current === event.sessionId &&
+				sessionStore
+					.getState()
+					.sessions.some(
+						(item) =>
+							item.id === event.sessionId && item.agentId === event.agentId,
+					)
+			)
+				activeConversationRef.current = event.providerSessionId.trim();
+		},
+		[sessionStore, activeTabRef, activeConversationRef],
 	);
 
 	const finalizeVisualTraces = useCallback(
@@ -972,6 +992,7 @@ export function useAgentSessionRuntime({
 	// Latest callbacks for the window-level listeners. Left in place on unmount
 	// so events during the gap still land in this scope's store.
 	agentRuntimeListeners.set(listenerScopeKey, {
+		applySessionInfoEvent,
 		shouldDeferTerminalEvent,
 		deferSessionEvent,
 		applyStreamEvent,
@@ -1024,6 +1045,7 @@ export function useAgentSessionRuntime({
 
 	return {
 		toolAskUserRequest,
+		applySessionInfoEvent,
 		setToolAskUserRequest,
 		applyStreamEvent,
 		applyToolEvent,

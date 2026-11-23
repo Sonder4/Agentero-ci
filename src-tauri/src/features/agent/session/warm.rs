@@ -9,7 +9,7 @@
 
 use crate::features::agent::acp::client::{
     acp_terminals, agent_spawn_cwd, client_initialize_request, timed_acp_initialize,
-    timed_acp_new_session, timed_acp_request, to_acp_agent,
+    timed_acp_new_session, timed_acp_request, to_ready_acp_agent,
 };
 use crate::features::agent::acp::updates::{
     emit_session_config_options, models_from_config_options, models_from_session_models_value,
@@ -80,6 +80,23 @@ pub async fn warm_agent(
     remote: Option<Arc<dyn crate::features::agent::remote_host::RemoteAgentLaunch>>,
     pool: Arc<AgentWarmPool>,
 ) -> WarmResult {
+    let agy_process = match crate::features::agent::registry::antigravity::lease(
+        &desc,
+        remote.is_none(),
+        false,
+    ) {
+        Ok(lease) => lease,
+        Err(error) => {
+            return WarmResult {
+                agent_id: desc.id.clone(),
+                ok: false,
+                models: None,
+                usage_used: None,
+                usage_size: None,
+                error: Some(error),
+            }
+        }
+    };
     let agent_id = desc.id.clone();
     let session_id = Uuid::new_v4().to_string();
     let cwd = match agent_spawn_cwd(remote.as_deref(), vault_path.as_deref()) {
@@ -124,7 +141,7 @@ pub async fn warm_agent(
         };
     }
 
-    let acp = match to_acp_agent(&desc, Some(&cwd), remote.as_deref()) {
+    let acp = match to_ready_acp_agent(&desc, Some(&cwd), remote.as_deref()).await {
         Ok(a) => a,
         Err(e) => {
             return WarmResult {
@@ -190,6 +207,7 @@ pub async fn warm_agent(
 
     let task_cancellation = cancellation.clone();
     let handle = tauri::async_runtime::spawn(async move {
+        let _agy_process = agy_process;
         let _task = task;
         if task_cancellation.is_cancelled() {
             return;

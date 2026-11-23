@@ -1,4 +1,4 @@
-import { ChevronDown, Star } from "lucide-react";
+import { Check, ChevronDown, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -31,9 +31,11 @@ import type {
 } from "@/lib/agent";
 import type { AgentOption } from "@/lib/agent/chat-state";
 import { cn } from "@/lib/core/utils";
-import { patchSettings, settingsStore } from "@/lib/settings/react-store";
-
-const PERMISSION_MODES = ["restricted", "ask", "auto"] as const;
+import {
+	PERMISSION_MODES,
+	setAgentPermissionMode,
+} from "@/lib/settings/agent-permission";
+import { settingsStore } from "@/lib/settings/react-store";
 
 export function ComposerModelSelector({
 	agentOptions,
@@ -182,7 +184,9 @@ export function ComposerModelSelector({
 						disabled={agentSwitchDisabled || agentOptions.length === 0}
 						choices={agentOptions.map((option) => ({
 							id: option.key,
-							name: option.name,
+							name: option.repairRequired
+								? `${option.name} · ${t("acpStatus.needsRepair")}`
+								: option.name,
 						}))}
 						onChange={(id) => {
 							const option = agentOptions.find(
@@ -199,10 +203,7 @@ export function ComposerModelSelector({
 							id: mode,
 							name: t(`settings:agent.permission.${mode}.label`),
 						}))}
-						onChange={(id) => {
-							const mode = PERMISSION_MODES.find((value) => value === id);
-							if (mode) patchSettings({ agentPermissionMode: mode });
-						}}
+						onChange={setAgentPermissionMode}
 					/>
 					{collaborationOptions.length ? (
 						<ConfigChoice
@@ -257,7 +258,14 @@ export function ComposerModelSelector({
 						/>
 					) : null}
 				</div>
-				<Command aria-label={t("models.button")}>
+				<Command
+					aria-label={t("models.button")}
+					defaultValue={
+						modelId
+							? `${models.find((model) => model.id === modelId)?.name ?? modelId} ${modelId}`
+							: undefined
+					}
+				>
 					<ModelSelectorInput
 						ref={searchRef}
 						value={modelQuery}
@@ -272,12 +280,25 @@ export function ComposerModelSelector({
 								<ModelSelectorItem
 									data-ui-action="agent.composer.config.customModel"
 									value={customModelId}
-									disabled={warming}
 									onSelect={() => onPickModel(customModelId)}
 								>
 									<span className="flex-1 truncate">
 										{t("models.useCustom", { id: customModelId })}
 									</span>
+								</ModelSelectorItem>
+							</ModelSelectorGroup>
+						) : null}
+						{models.length === 0 && modelId ? (
+							<ModelSelectorGroup heading={t("models.defaultGroup")}>
+								<ModelSelectorItem
+									data-checked="true"
+									aria-checked="true"
+									data-ui-action={`agent.composer.config.model.${modelId}`}
+									value={modelId}
+									onSelect={() => onPickModel(modelId)}
+								>
+									<Check className="size-3 shrink-0" aria-hidden />
+									<span className="flex-1 truncate">{modelId}</span>
 								</ModelSelectorItem>
 							</ModelSelectorGroup>
 						) : null}
@@ -294,8 +315,8 @@ export function ComposerModelSelector({
 													? selectedItemRef
 													: undefined
 											}
-											disabled={warming}
 											data-checked={selected}
+											aria-checked={selected}
 											data-ui-action={`agent.composer.config.model.${group.isFavorites ? "favorite." : ""}${model.id}`}
 											value={`${model.name} ${model.id}${
 												group.isFavorites ? "\u200b" : ""
@@ -309,6 +330,9 @@ export function ComposerModelSelector({
 													"bg-accent font-medium text-accent-foreground data-selected:bg-accent",
 											)}
 										>
+											{selected ? (
+												<Check className="size-3 shrink-0" aria-hidden />
+											) : null}
 											<span className="flex-1 truncate">{model.name}</span>
 											<button
 												type="button"
@@ -350,7 +374,7 @@ export function ComposerModelSelector({
 							</ModelSelectorGroup>
 						))}
 						<ModelSelectorEmpty>
-							{canUseCustomModel
+							{canUseCustomModel || modelId
 								? null
 								: models.length === 0
 									? t("models.emptyNoneCustom")

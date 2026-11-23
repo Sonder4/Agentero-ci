@@ -1,4 +1,4 @@
-import { Bot, ClipboardCopy, Paperclip, X } from "lucide-react";
+import { ClipboardCopy, Paperclip, X } from "lucide-react";
 import {
 	useCallback,
 	useEffect,
@@ -52,13 +52,7 @@ function sameBounds(left: NativeBounds | null, right: NativeBounds | null) {
 	);
 }
 
-export function ChatGptSidebarPanel({
-	active,
-	onOpenAgent,
-}: {
-	active: boolean;
-	onOpenAgent: () => void;
-}) {
+export function ChatGptSidebarPanel({ active }: { active: boolean }) {
 	const { t } = useTranslation("app");
 	const requestId = useChatGptSidebarStore((state) => state.requestId);
 	const quotes = useChatGptSidebarStore((state) => state.quotes);
@@ -176,22 +170,6 @@ export function ChatGptSidebarPanel({
 
 	return (
 		<div className="flex h-full min-h-0 flex-col bg-background">
-			<div className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
-				<ChatGPTIcon className="size-4 shrink-0" />
-				<span className="min-w-0 flex-1 truncate font-medium text-sm">
-					ChatGPT
-				</span>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon-sm"
-					aria-label={t("labels.agent")}
-					title={t("labels.agent")}
-					onClick={onOpenAgent}
-				>
-					<Bot className="size-4" />
-				</Button>
-			</div>
 			{quotes.length > 0 && (
 				<section
 					className="max-h-52 shrink-0 space-y-2 overflow-auto border-b p-3"

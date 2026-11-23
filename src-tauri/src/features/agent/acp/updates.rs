@@ -231,6 +231,15 @@ pub(crate) fn richer_models_event(
     raw: Option<AgentModelsEvent>,
 ) -> Option<AgentModelsEvent> {
     match (config, raw) {
+        (Some(mut config), Some(raw)) if config.agent_id == "catalog-antigravity-acp" => {
+            // Antigravity's raw availableModels currentModelId can point at a
+            // synthesized thinking variant (for example `...-high`), while
+            // its selectable `model` config reports the actual active value.
+            // Keep both catalogs, but use the config selector's current value.
+            config.models.extend(raw.models);
+            config.models = dedupe_model_choices(config.models);
+            Some(config)
+        }
         (Some(config), Some(raw)) => {
             if raw.models.len() > config.models.len() {
                 log::debug!(

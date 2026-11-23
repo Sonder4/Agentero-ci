@@ -6,6 +6,10 @@
 
 BYOA：连接本机（或远程）ACP Agent。Host 协议见 [../backend/agent.md](../backend/agent.md)。
 
+已注册但探测失败的 Agent 仍列在 Agent / 默认 Agent 选择器中，并标记「需要修复」；不会静默换成其它 Agent。设置中变更默认 Agent 后，下次新建对话使用新的默认值，已有对话保持所属 Agent。模型选择以显式用户偏好为准，点击当前显示的模型也会保存；未显式选择时跟随 ACP 的实际 current model，不保留过时显示。发送使用已保存的选择，切换失败显示错误而不继续使用旧模型。
+
+终端工具折叠标题只缩短可执行文件的路径，保留命令参数；展开后显示完整命令、工作目录与输出。文件 diff 来自 ACP 的标准 Diff 内容；Shell 写文件没有提供 Diff 时不伪造修改前内容。
+
 ## UI 分层
 
 ```text
@@ -38,6 +42,12 @@ shadcn/ui primitives → agent/ 应用组合与 rendering/ 科研渲染
 - **默认上下文**：Zen 本身不是文档焦点，Agent 默认上下文不含它（可用 `@` 显式加文件）。
 
 ## 面板行为
+
+新建会话（`agent.session.new`）从空白 transcript 和新的 provider session 开始；已用过的暖会话不能作为 New。
+首轮还在生成时，历史记录也保留本地 runtime id 与 provider id 的绑定。打开历史继续使用 provider id；
+删除会先取消运行中的回合，再以最新 provider id 持久隐藏，重启后原生历史不会把它重新导入。用户的 Agent 原生会话文件保持不变。
+
+历史行及其操作可直接由 CLI 触发，无需悬停：`agent.session.open:<rowKey>`、`agent.session.rename:<rowKey>`、`agent.session.delete:<rowKey>`；`rowKey` 为既有会话行 `id` 的 `encodeURIComponent`，不要用标题或列表序号推算。重命名弹窗使用 `agent.session.rename.input` / `.save` / `.cancel`，删除确认使用 `agent.session.delete.confirm` / `.cancel`。图标保持鼠标悬停显现，行内有焦点时也显示，触屏常显；命中区域不随透明度关闭。重命名后的行名称和删除后消失的行可用 `ui actions` 观察。操作失败走 `notifyError` 并写 `agent_session_rename` / `agent_session_delete` 日志，不记录标题正文。Zen 左侧树是打开/关闭槽的独立列表，关闭槽不等于删除会话；这里的 ID 对应 Agent 面板里的历史弹层。
 
 - **弹出到功能窗**：Agent 面板卸载不退订事件，也不拒绝尚未回答的权限。主窗口把 Agent 交到新开的功能窗时，只在功能窗 ready 之后发一次 `agent:session-handoff` 快照。交接是这次快照被 ack 之后才 rebind。聊天行是第一帧；未发送的 composer（文本、mention、图片、视觉引用）、冻结的队列，以及尚未回答的 permission / elicitation / ask-user request id 都在这份 payload 里，因为两个 webview 不共用 localStorage。功能窗应用快照后回 ack，源窗口收到 ack 才把正在跑的 Host 事件改发到功能窗；在那之前事件仍发给源窗口。功能窗已经开着时不发送、也不用这份快照盖掉它。没收到 ack 就不算交接完成。
   - **失败路径**：ack 到了但 `agentRebindEventWindow` reject 时，`beginAgentSessionHandoff`（`src/lib/shell/workspace-broadcast.ts`）只把 phase 退回 `snapshot-sent`，不弹 Toast，也不主动重试。功能窗对每份快照只 ack 一次（`applyAgentSessionHandoffOnce`），因此 Host 事件实际一直留在源窗口。
@@ -92,6 +102,7 @@ shadcn/ui primitives → agent/ 应用组合与 rendering/ 科研渲染
 ## 权限 UI
 
 设置与输入区配置浮层共享全局权限模式 `restricted` / `ask` / `auto`。
+模型按钮旁常驻权限芯片（窄工具栏只显示图标），点击打开三档单选菜单；自动批准使用主题警告色。模式在下一轮请求生效，不更改正在执行的请求。输入框聚焦时 `Ctrl+Shift+Y`（macOS `⌘⇧Y`）循环切换，保留 `Shift+Tab` 的反向焦点导航。CLI 可先点击 `agent.composer.input`，再执行 `ui shortcut cycleAgentPermission`；菜单入口为 `agent.composer.permission`，选项为 `agent.composer.permission.restricted` / `.ask` / `.auto`，原配置入口 `agent.composer.config.permission` 保留。Agentero 只控制收到的权限请求；Claude/Codex 继续使用已有原生模式映射，dsh 等 Agent 的内部操作并不因此获得同等沙箱保证。
 收到 ACP 权限请求时，输入区原位显示请求、路径与允许或拒绝选项。回复经 `agent_respond_permission` 送达后恢复输入，保留草稿和图片。结构化问卷仍使用既有表单。
 
 CLI 可用 `agent.composer.add`、`agent.composer.add.reference`、`agent.composer.add.image`、`agent.composer.add.skill`、`agent.composer.add.diagnostic`、`agent.composer.modelPill`、`agent.composer.send`、`agent.composer.stop` 与 `agent.permission.allow` / `agent.permission.deny`。

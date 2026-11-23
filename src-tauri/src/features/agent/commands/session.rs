@@ -20,7 +20,7 @@ use tauri::{Manager, State};
 #[specta::specta]
 #[allow(clippy::too_many_arguments)]
 pub async fn agent_run_once(
-    window: tauri::WebviewWindow,
+    window: tauri::Window,
     registry: State<'_, AgentRegistry>,
     runs: State<'_, AgentRunController>,
     gate: State<'_, PermissionGate>,
@@ -166,7 +166,7 @@ pub fn agent_cancel_run(
 #[tauri::command]
 #[specta::specta]
 pub async fn agent_warm(
-    window: tauri::WebviewWindow,
+    window: tauri::Window,
     registry: State<'_, AgentRegistry>,
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
     warm_gate: State<'_, AgentWarmGate>,
@@ -189,7 +189,10 @@ pub async fn agent_warm(
 
     // Built-in agents have nothing to spawn; publish their model catalog and
     // slash commands so the config bar / composer render without a run.
-    if crate::features::agent::models::is_builtin_template(&desc.template) {
+    if matches!(
+        desc.template,
+        crate::features::agent::models::AgentTemplate::Zhihu
+    ) {
         let events = AgentEventEmitter::new(window.app_handle().clone(), window.label());
         crate::features::zhihu::emit_warm_events(&events, &desc.id, request.model_id.as_deref());
         let current = request

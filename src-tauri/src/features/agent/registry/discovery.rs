@@ -15,6 +15,13 @@ pub fn path_entries() -> Vec<std::path::PathBuf> {
             paths.push(directory);
         }
     }
+    if let Some(path) = super::antigravity::default_binary() {
+        if let Some(directory) = path.parent() {
+            if !paths.iter().any(|entry| entry == directory) {
+                paths.push(directory.to_path_buf());
+            }
+        }
+    }
     paths
 }
 
@@ -25,6 +32,12 @@ pub fn resolve_command(command: &str) -> Option<std::path::PathBuf> {
         // still targets the user's own tooling.
         crate::features::system::desktop_apps::bundled_cli(command)
             .or_else(|| dsh_desktop_fallback(command))
+            .or_else(|| {
+                (command == "agy")
+                    .then(super::antigravity::default_binary)
+                    .flatten()
+                    .filter(|path| path.is_file())
+            })
     })
 }
 

@@ -22,7 +22,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[cfg(target_os = "windows")]
 use std::fs::OpenOptions;
@@ -232,8 +232,18 @@ const CODEBUDDY_INSTALL_WINDOWS_SCRIPT: &str =
 #[cfg(not(target_os = "windows"))]
 const ANTIGRAVITY_INSTALL_UNIX: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://antigravity.google/cli/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
 #[cfg(target_os = "windows")]
-const ANTIGRAVITY_INSTALL_WINDOWS_SCRIPT: &str =
-    "irm https://antigravity.google/cli/install.ps1 | iex";
+const ANTIGRAVITY_INSTALL_WINDOWS_SCRIPT: &str = r#"$ErrorActionPreference='Stop'; $dir=Join-Path ([IO.Path]::GetTempPath()) ('agentero-agy-'+[Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $dir | Out-Null; $file=Join-Path $dir 'install.ps1'; try { Write-Output 'agentero agy install: downloading official script'; Invoke-WebRequest -Uri 'https://antigravity.google/cli/install.ps1' -OutFile $file; Write-Output 'agentero agy install: running script'; & powershell -NoProfile -ExecutionPolicy Bypass -File $file; if ($LASTEXITCODE -ne 0) { throw 'Antigravity installer failed' } } finally { Remove-Item -LiteralPath $dir -Recurse -Force }"#;
+
+pub fn antigravity_install_command() -> String {
+    #[cfg(windows)]
+    {
+        antigravity_install_windows_command()
+    }
+    #[cfg(not(windows))]
+    {
+        ANTIGRAVITY_INSTALL_UNIX.into()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolLifecycleAction {
@@ -571,6 +581,9 @@ fn antigravity_managed_install_paths() -> Vec<std::path::PathBuf> {
 
 /// `agy` binary the official installer / updater wrote.
 fn antigravity_binary_path() -> Option<std::path::PathBuf> {
+    if let Some(path) = resolve_command("agy") {
+        return Some(path);
+    }
     #[cfg(target_os = "windows")]
     {
         let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from)?;
@@ -581,34 +594,6 @@ fn antigravity_binary_path() -> Option<std::path::PathBuf> {
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from)?;
         Some(home.join(".local").join("bin").join("agy"))
     }
-}
-
-/// `agy update` swaps in a new binary and parks the previous one beside it as
-/// `agy.<unix-nanos>.old`, so a removed CLI must also drop those backups —
-/// otherwise uninstall leaves a ~200 MB copy behind.
-fn remove_antigravity_update_backups() -> Result<(), String> {
-    let Some(binary) = antigravity_binary_path() else {
-        return Ok(());
-    };
-    let Some(dir) = binary.parent() else {
-        return Ok(());
-    };
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(err) => return Err(format!("failed to inspect {}: {err}", dir.display())),
-    };
-    for entry in entries {
-        let entry = entry.map_err(|err| format!("failed to inspect {}: {err}", dir.display()))?;
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        if name.starts_with("agy.") && name.ends_with(".old") {
-            remove_managed_path(&entry.path())?;
-        }
-    }
-    Ok(())
 }
 
 /// Remove one managed uninstall path. A symlink is unlinked and not followed,
@@ -640,6 +625,11 @@ pub fn run_partial_template_uninstall(
     proxy_enabled: bool,
     proxy_url: &str,
 ) -> Result<(), String> {
+    let _agy_update = if template_id == "antigravity-acp" {
+        Some(prepare_antigravity_update(app)?)
+    } else {
+        None
+    };
     let Some(info) = uninstall_info(template_id) else {
         return Ok(());
     };
@@ -679,11 +669,6 @@ pub fn run_partial_template_uninstall(
     for dir in &payload.dirs {
         remove_managed_path(std::path::Path::new(dir))?;
     }
-    if template_id == "antigravity-acp"
-        && matches!(scope, UninstallScope::Agent | UninstallScope::All)
-    {
-        remove_antigravity_update_backups()?;
-    }
     #[cfg(windows)]
     if template_id == "dsh"
         && matches!(scope, UninstallScope::Agent | UninstallScope::All)
@@ -703,6 +688,86 @@ pub fn run_partial_template_uninstall(
                 .to_string(),
         );
     }
+    Ok(())
+}
+
+fn prepare_antigravity_update(
+    app: Option<&AppHandle>,
+) -> Result<super::antigravity::UpdateLease, String> {
+    let lease = super::antigravity::begin_update()?;
+    if let Some(app) = app {
+        if let Some(registry) = app.try_state::<super::AgentRegistry>() {
+            for agent in registry.snapshot().map_err(|e| e.to_string())?.agents {
+                if agent.template != crate::features::agent::models::AgentTemplate::AntigravityAcp {
+                    continue;
+                }
+                if let Some(pool) =
+                    app.try_state::<std::sync::Arc<crate::features::agent::AgentWarmPool>>()
+                {
+                    pool.discard_agent(&agent.id);
+                }
+                if let Some(queries) =
+                    app.try_state::<std::sync::Arc<crate::features::agent::AgentQueryPool>>()
+                {
+                    queries.discard_agent(&agent.id);
+                }
+                if let Some(gate) = app.try_state::<crate::features::agent::AgentWarmGate>() {
+                    gate.clear(&agent.id);
+                }
+            }
+        }
+    }
+    super::antigravity::wait_for_idle()?;
+    Ok(lease)
+}
+
+fn run_antigravity_lifecycle(
+    action: ToolLifecycleAction,
+    app: Option<&AppHandle>,
+    task_id: Option<&str>,
+    proxy_enabled: bool,
+    proxy_url: &str,
+) -> Result<(), String> {
+    let _lock = acquire_lifecycle_lock(app, task_id)?;
+    let _update = prepare_antigravity_update(app)?;
+    let binary = resolve_command("agy");
+    if let Some(path) = binary {
+        let before = super::version_check::read_version_at(&path);
+        log::info!(
+            "tool_lifecycle template=antigravity-acp action=update step=official_update from={}",
+            before.as_deref().unwrap_or("unknown")
+        );
+        let mut cmd = Command::new(&path);
+        cmd.arg("update");
+        crate::core::process::hide_console_window(&mut cmd);
+        cmd.sanitize_appimage_env();
+        apply_proxy_env_to_command(&mut cmd, proxy_enabled, proxy_url);
+        let output = run_command_with_cancellation(cmd, app, task_id, "agent-lifecycle-install")
+            .map_err(format_lifecycle_process_error)?;
+        finish_lifecycle_output(&output)?;
+        check_lifecycle_cancelled(task_id)?;
+        let after=super::version_check::read_version_at(&path).ok_or("Antigravity update returned but agy --version failed; inspect the official updater backup before retrying")?;
+        log::info!("tool_lifecycle template=antigravity-acp action=update step=verified from={} to={after}",before.as_deref().unwrap_or("unknown"));
+        return Ok(());
+    }
+    if matches!(action, ToolLifecycleAction::Update) {
+        log::info!("tool_lifecycle template=antigravity-acp action=update step=install_missing");
+    }
+    drop(_lock);
+    run_tool_lifecycle_silently(
+        &antigravity_install_command(),
+        app,
+        task_id,
+        "agent-lifecycle-install",
+        proxy_enabled,
+        proxy_url,
+        None,
+    )?;
+    crate::core::process::discover::invalidate_login_shell_env();
+    let binary=resolve_command("agy").ok_or("Antigravity installer finished but agy was not found in PATH or its default install directory")?;
+    super::version_check::read_version_at(&binary)
+        .ok_or("Antigravity installer finished but agy --version failed")?;
+    log::info!("tool_lifecycle template=antigravity-acp action=install step=verified");
     Ok(())
 }
 
@@ -738,6 +803,9 @@ pub fn run_template_lifecycle(
         return Err(format!(
             "no silent install support for template: {template_id}"
         ));
+    }
+    if template_id == "antigravity-acp" && !matches!(action, ToolLifecycleAction::Uninstall) {
+        return run_antigravity_lifecycle(action, app, task_id, proxy_enabled, proxy_url);
     }
     let info = template_info(template_id)
         .ok_or_else(|| format!("unknown catalog template: {template_id}"))?;
@@ -1006,22 +1074,9 @@ fn host_update_command(template_id: &str) -> Result<String, String> {
                 Ok(chain_or("cursor-agent update", CURSOR_INSTALL_UNIX))
             }
         }
-        // The official installer is a no-op while `agy` exists (the CLI
-        // self-updates in the background), so refresh through `agy update` and
-        // only fall back to the installer when the binary is gone.
-        "antigravity-acp" => {
-            #[cfg(target_os = "windows")]
-            {
-                Ok(chain_or(
-                    "agy update",
-                    &antigravity_install_windows_command(),
-                ))
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                Ok(chain_or("agy update", ANTIGRAVITY_INSTALL_UNIX))
-            }
-        }
+        // Executed by the dedicated absolute-path branch above, never a
+        // successful-no-op installer fallback after an update failure.
+        "antigravity-acp" => Ok("agy update".into()),
         "pi" => {
             // pi is a host CLI plus a community ACP adapter. Updating only the
             // host frequently leaves the adapter out of sync after a `pi` release,
@@ -1821,7 +1876,7 @@ mod tests {
         assert_eq!(template.args, vec!["acp"]);
         assert_eq!(template.detect_command.as_deref(), Some("agy"));
         // The lifecycle owns the install now; there is no extra adapter to fetch.
-        assert!(template.install_command.is_none());
+        assert!(template.install_command.is_some());
         let install = host_install_command("antigravity-acp").expect("antigravity install");
         // Windows runs the official script through an EncodedCommand payload.
         let install_script = if cfg!(target_os = "windows") {

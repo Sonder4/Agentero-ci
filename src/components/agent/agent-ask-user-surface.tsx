@@ -6,17 +6,25 @@ import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useMemo } from "react";
 import { AskUserQuestionForm } from "@/components/agent/ask-user-question-form";
 import type { AskUserRequest, ElicitationRequest } from "@/lib/agent";
-import { respondAskUser, respondElicitation } from "@/lib/agent/api";
+import {
+	cancelAgentRun,
+	respondAskUser,
+	respondElicitation,
+} from "@/lib/agent/api";
 import {
 	type AskUserAnswer,
 	type AskUserQuestion,
 	elicitationContentFromAnswers,
+	elicitationWasExplicitlyDeclined,
 	formatAskUserAnswers,
 	questionsFromAskUserDtos,
 	questionsFromElicitationFields,
 	type ToolAskUserRequest,
 } from "@/lib/agent/chat-state";
+import { errorText } from "@/lib/core/error";
+import { logger } from "@/lib/core/logger";
 import { MOTION_MS } from "@/lib/core/motion";
+import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 
 /**
@@ -149,6 +157,33 @@ export function AgentAskUserSurface({
 					questions={elicitationQuestions}
 					disabled={disabled}
 					onSubmit={async (answers) => {
+						if (
+							elicitationWasExplicitlyDeclined(elicitationQuestions, answers)
+						) {
+							logger.info("agent elicitation declined", {
+								session_id: elicitationRequest.sessionId,
+								request_id: elicitationRequest.requestId,
+								source: "explicit-negative-choice",
+							});
+							try {
+								await respondElicitation({
+									requestId: elicitationRequest.requestId,
+									action: "cancel",
+								});
+							} finally {
+								// A stale/failed form acknowledgement must not skip
+								// stopping the provider turn after an explicit refusal.
+								await cancelAgentRun(elicitationRequest.sessionId);
+							}
+							onRecordAskUserAnswers({
+								sessionId: elicitationRequest.sessionId,
+								toolCallId: elicitationRequest.toolCallId,
+								questions: elicitationQuestions,
+								cancelled: true,
+							});
+							onElicitationResolved();
+							return true;
+						}
 						const content = elicitationContentFromAnswers(
 							elicitationQuestions,
 							answers,
@@ -168,18 +203,30 @@ export function AgentAskUserSurface({
 						return true;
 					}}
 					onCancel={() => {
+						logger.info("agent question cancelled", {
+							session_id: elicitationRequest.sessionId,
+							request_id: elicitationRequest.requestId,
+							source: "form-cancel",
+						});
+						// A provider confirmation can authorize work, not just answer a
+						// conversational question. Stop the turn as well as the form.
+						void cancelAgentRun(elicitationRequest.sessionId).catch((error) =>
+							notifyError(errorText(error)),
+						);
 						void respondElicitation({
 							requestId: elicitationRequest.requestId,
 							action: "cancel",
-						}).finally(() => {
-							onRecordAskUserAnswers({
-								sessionId: elicitationRequest.sessionId,
-								toolCallId: elicitationRequest.toolCallId,
-								questions: elicitationQuestions,
-								cancelled: true,
+						})
+							.catch((error) => notifyError(errorText(error)))
+							.finally(() => {
+								onRecordAskUserAnswers({
+									sessionId: elicitationRequest.sessionId,
+									toolCallId: elicitationRequest.toolCallId,
+									questions: elicitationQuestions,
+									cancelled: true,
+								});
+								onElicitationResolved();
 							});
-							onElicitationResolved();
-						});
 					}}
 				/>
 			</AskUserSurfaceCard>
@@ -249,6 +296,14 @@ export function AgentAskUserSurface({
 						});
 					}}
 					onCancel={() => {
+						logger.info("agent tool question cancelled", {
+							session_id: toolAskUserRequest.sessionId,
+							tool_call_id: toolAskUserRequest.toolCallId,
+							source: "form-cancel",
+						});
+						void cancelAgentRun(toolAskUserRequest.sessionId).catch((error) =>
+							notifyError(errorText(error)),
+						);
 						onRecordAskUserAnswers({
 							sessionId: toolAskUserRequest.sessionId,
 							toolCallId: toolAskUserRequest.toolCallId,

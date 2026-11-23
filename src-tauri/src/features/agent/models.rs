@@ -79,6 +79,8 @@ pub enum CatalogAcpStatus {
 #[serde(rename_all = "camelCase")]
 pub struct CatalogEntry {
     pub template_id: String,
+    #[serde(default)]
+    pub dismissed: bool,
     pub name: String,
     pub description: String,
     pub command: String,

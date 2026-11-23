@@ -138,12 +138,20 @@ impl AgentRegistry {
     }
 
     pub fn snapshot(&self) -> Result<AgentRegistryState, AppError> {
-        let mut state = self
+        let mut guard = self
             .inner
             .lock()
-            .map_err(|_| AppError::message("agent registry lock poisoned"))?
-            .clone();
+            .map_err(|_| AppError::message("agent registry lock poisoned"))?;
+        for desc in &mut guard.agents {
+            super::antigravity::refresh_descriptor(desc);
+        }
+        let mut state = guard.clone();
+        drop(guard);
         refresh_availability(&mut state);
+        #[cfg(feature = "desktop")]
+        state
+            .agents
+            .push(crate::features::agent::managed_pi::descriptor());
         apply_proxy_settings(&mut state);
         apply_user_agent_settings(&mut state);
         Ok(state)
@@ -211,7 +219,9 @@ impl AgentRegistry {
             .lock()
             .map_err(|_| AppError::message("agent registry lock poisoned"))?;
         if let Some(ref agent_id) = id {
-            if !guard.agents.iter().any(|a| a.id == *agent_id) {
+            if agent_id != crate::features::agent::managed_pi::ID
+                && !guard.agents.iter().any(|a| a.id == *agent_id)
+            {
                 return Err(AppError::domain(
                     "agent_not_found",
                     format!("agent not found: {agent_id}"),
@@ -224,6 +234,14 @@ impl AgentRegistry {
     }
 
     pub fn upsert(&self, req: UpsertAgentRequest) -> Result<AgentDescriptor, AppError> {
+        self.upsert_inner(req, true)
+    }
+
+    fn upsert_inner(
+        &self,
+        req: UpsertAgentRequest,
+        restore_dismissed: bool,
+    ) -> Result<AgentDescriptor, AppError> {
         if req.command.trim().is_empty() {
             return Err(AppError::message("command is required"));
         }
@@ -237,6 +255,24 @@ impl AgentRegistry {
             .map_err(|_| AppError::message("agent registry lock poisoned"))?;
 
         let template = req.template.unwrap_or_else(|| template_from_id("custom"));
+        if template == AgentTemplate::BuiltinPi
+            || req.id.as_deref() == Some(crate::features::agent::managed_pi::ID)
+        {
+            return Err(AppError::message("Managed Pi is configured in Settings"));
+        }
+        if !matches!(template, AgentTemplate::Custom)
+            && guard
+                .dismissed_templates
+                .iter()
+                .any(|id| id == template.as_str())
+        {
+            if !restore_dismissed {
+                return Err(AppError::message("agent was removed from the catalog"));
+            }
+            guard
+                .dismissed_templates
+                .retain(|id| id != template.as_str());
+        }
         let id = req
             .id
             .filter(|s| !s.is_empty())
@@ -299,6 +335,22 @@ impl AgentRegistry {
         template_id: &str,
         set_default: bool,
     ) -> Result<AgentDescriptor, AppError> {
+        self.ensure_catalog_agent_inner(template_id, set_default, true)
+    }
+
+    pub fn ensure_catalog_agent_for_probe(
+        &self,
+        template_id: &str,
+    ) -> Result<AgentDescriptor, AppError> {
+        self.ensure_catalog_agent_inner(template_id, false, false)
+    }
+
+    fn ensure_catalog_agent_inner(
+        &self,
+        template_id: &str,
+        set_default: bool,
+        restore_dismissed: bool,
+    ) -> Result<AgentDescriptor, AppError> {
         let info = template_info(template_id)
             .filter(|t| t.id != "custom")
             .ok_or_else(|| AppError::message(format!("unknown catalog template: {template_id}")))?;
@@ -309,6 +361,9 @@ impl AgentRegistry {
         // catalog, so refresh their command when a release changes the launcher.
         {
             let state = self.snapshot()?;
+            if !restore_dismissed && state.dismissed_templates.iter().any(|id| id == template_id) {
+                return Err(AppError::message("agent was removed from the catalog"));
+            }
             if let Some(existing) = state.agents.iter().find(|a| {
                 a.template.as_str() == template_id
                     || (a.command == info.command && a.args == info.args)
@@ -332,48 +387,81 @@ impl AgentRegistry {
                     return Ok(existing.clone());
                 }
 
-                let agent = self.upsert(UpsertAgentRequest {
-                    id: Some(existing.id.clone()),
-                    name: info.name,
-                    template: Some(template_from_id(template_id)),
-                    command: info.command,
-                    args: info.args,
-                    env: merged_env,
-                    set_default,
-                })?;
+                let agent = self.upsert_inner(
+                    UpsertAgentRequest {
+                        id: Some(existing.id.clone()),
+                        name: info.name,
+                        template: Some(template_from_id(template_id)),
+                        command: info.command,
+                        args: info.args,
+                        env: merged_env,
+                        set_default,
+                    },
+                    restore_dismissed,
+                )?;
                 return self.get(&agent.id);
             }
         }
 
-        let agent = self.upsert(UpsertAgentRequest {
-            id: Some(format!("catalog-{template_id}")),
-            name: info.name,
-            template: Some(template_from_id(template_id)),
-            command: info.command,
-            args: info.args,
-            env,
-            set_default,
-        })?;
+        let agent = self.upsert_inner(
+            UpsertAgentRequest {
+                id: Some(format!("catalog-{template_id}")),
+                name: info.name,
+                template: Some(template_from_id(template_id)),
+                command: info.command,
+                args: info.args,
+                env,
+                set_default,
+            },
+            restore_dismissed,
+        )?;
         self.get(&agent.id)
     }
 
     pub fn remove(&self, id: &str) -> Result<(), AppError> {
+        if id == crate::features::agent::managed_pi::ID {
+            return Err(AppError::message("Managed Pi can only be disabled"));
+        }
         let mut guard = self
             .inner
             .lock()
             .map_err(|_| AppError::message("agent registry lock poisoned"))?;
-        let before = guard.agents.len();
-        guard.agents.retain(|a| a.id != id);
-        if guard.agents.len() == before {
-            return Err(AppError::domain(
-                "agent_not_found",
-                format!("agent not found: {id}"),
-            ));
+        let removed = guard
+            .agents
+            .iter()
+            .find(|agent| agent.id == id)
+            .cloned()
+            .ok_or_else(|| AppError::domain("agent_not_found", format!("agent not found: {id}")))?;
+        let template = &removed.template;
+        if is_builtin_template(template) {
+            return Err(AppError::message("built-in agents cannot be removed"));
         }
-        if guard.default_id.as_deref() == Some(id) {
+        let catalog = catalog_templates().into_iter().find(|info| {
+            template.as_str() == info.id
+                || (removed.command == info.command && removed.args == info.args)
+        });
+        if let Some(info) = &catalog {
+            if !guard.dismissed_templates.contains(&info.id) {
+                guard.dismissed_templates.push(info.id.clone());
+            }
+        }
+        let removes = |agent: &AgentDescriptor| {
+            agent.id == id
+                || catalog.as_ref().is_some_and(|info| {
+                    agent.template.as_str() == info.id
+                        || (agent.command == info.command && agent.args == info.args)
+                })
+        };
+        let removed_default = guard
+            .agents
+            .iter()
+            .any(|agent| guard.default_id.as_deref() == Some(agent.id.as_str()) && removes(agent));
+        guard.agents.retain(|agent| !removes(agent));
+        if removed_default {
             guard.default_id = guard.agents.first().map(|a| a.id.clone());
         }
         self.persist_state(&mut guard)?;
+        log::info!(target: "agentero::agent", "agent removed from list id={id} template={}", template.as_str());
         Ok(())
     }
 
@@ -431,6 +519,7 @@ impl AgentRegistry {
         agent.last_probe_agent_name = result.agent_name.clone();
         agent.last_probe_error = result.error.clone();
         agent.last_probed_at = Some(now);
+        super::antigravity::record_probe(agent);
         if result.available {
             agent.available = true;
             agent.last_error = None;
@@ -453,6 +542,7 @@ impl AgentRegistry {
             let mut entries = Vec::new();
             let mut registered_new = false;
             for info in catalog_templates() {
+                let dismissed = state.dismissed_templates.contains(&info.id);
                 let registered = state.agents.iter().find(|a| {
                     a.template.as_str() == info.id
                         || (a.command == info.command && a.args == info.args)
@@ -462,7 +552,10 @@ impl AgentRegistry {
                     && registered.is_some_and(|agent| {
                         agent.command != info.command || agent.args != info.args
                     })
-                    && self.ensure_catalog_agent(&info.id, false).is_ok()
+                    && !dismissed
+                    && self
+                        .ensure_catalog_agent_inner(&info.id, false, false)
+                        .is_ok()
                 {
                     registered_new = true;
                     continue;
@@ -524,8 +617,8 @@ impl AgentRegistry {
                     };
 
                 let mut registered_id = registered.map(|a| a.id.clone());
-                if acp_command_available && registered.is_none() {
-                    if let Ok(agent) = self.ensure_catalog_agent(&info.id, false) {
+                if acp_command_available && registered.is_none() && !dismissed {
+                    if let Ok(agent) = self.ensure_catalog_agent_inner(&info.id, false, false) {
                         registered_new = true;
                         registered_id = Some(agent.id.clone());
                     }
@@ -560,6 +653,7 @@ impl AgentRegistry {
                             .is_some_and(|c| !c.trim().is_empty()));
 
                 entries.push(CatalogEntry {
+                    dismissed,
                     template_id: info.id,
                     name: info.name,
                     description: info.description,
@@ -1005,6 +1099,7 @@ fn apply_user_agent_to_agent(agent: &mut AgentDescriptor, user_agent: &str, prov
         | AgentTemplate::QoderCn
         | AgentTemplate::GrokBuild
         | AgentTemplate::Pi
+        | AgentTemplate::BuiltinPi
         | AgentTemplate::Hermes
         | AgentTemplate::CursorAgent
         | AgentTemplate::Dsh

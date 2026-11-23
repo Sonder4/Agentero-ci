@@ -15,6 +15,7 @@ import { AgentMagicPenBlock } from "@/components/settings/panes/agent/agent-magi
 import { AgentNodeNotice } from "@/components/settings/panes/agent/agent-node-notice";
 import { AgentPersonalPromptBlock } from "@/components/settings/panes/agent/agent-personal-prompt-block";
 import { AgentUserAgentBlock } from "@/components/settings/panes/agent/agent-user-agent-block";
+import { ManagedPiBlock } from "@/components/settings/panes/agent/managed-pi-block";
 import { useAgentCatalog } from "@/components/settings/panes/agent/use-agent-catalog";
 import { useAgentRegistry } from "@/components/settings/panes/agent/use-agent-registry";
 import { useAgentUninstall } from "@/components/settings/panes/agent/use-agent-uninstall";
@@ -32,7 +33,9 @@ import { useAgentToolLifecycle } from "@/hooks/use-agent-tool-lifecycle";
 import {
 	type AgentTemplate,
 	type CatalogEntry,
+	ensureCatalogAgent,
 	openAgentCliTerminal,
+	removeAgent,
 	upsertAgent,
 } from "@/lib/agent";
 import { errorText } from "@/lib/core/error";
@@ -146,6 +149,23 @@ export function AgentPane({
 
 	const busy = loading;
 
+	const changeRegistration = useCallback(
+		async (id: string, restore: boolean) => {
+			if (!isTauri()) return;
+			setLoading(true);
+			try {
+				if (restore) await ensureCatalogAgent(id, false);
+				else await removeAgent(id);
+				await scanOnce();
+			} catch (error) {
+				notifyError(errorText(error));
+			} finally {
+				setLoading(false);
+			}
+		},
+		[scanOnce, setLoading],
+	);
+
 	const onOpenCli = useCallback(
 		(templateId: string) => {
 			if (!isTauri()) {
@@ -197,6 +217,7 @@ export function AgentPane({
 					variant="ghost"
 					size="icon-xs"
 					aria-label={t("agent.probe")}
+					data-ui-action="settings.agent.refresh"
 					title={t("agent.probe")}
 					disabled={busy || !isTauri()}
 					onClick={() => {
@@ -225,6 +246,8 @@ export function AgentPane({
 					onLogin={openLoginTerminal}
 					onOpenCli={onOpenCli}
 					onEditCustom={handleAddCustom}
+					onRemove={(id) => void changeRegistration(id, false)}
+					onRestore={(id) => void changeRegistration(id, true)}
 				/>
 				<ZhihuAgentRow
 					savedSecret={settings.zhihuAccessSecret}
@@ -240,6 +263,7 @@ export function AgentPane({
 
 			<AgentPersonalPromptBlock settings={settings} patch={patch} />
 
+			<ManagedPiBlock />
 			<AgentMagicPenBlock />
 
 			<SettingsSectionLabel className="mt-4">

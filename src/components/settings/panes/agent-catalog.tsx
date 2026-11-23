@@ -65,7 +65,7 @@ export function catalogNeedsProbe(
 	force: boolean,
 ): boolean {
 	// Only probe when the ACP entrypoint exists (not merely host CLI).
-	if (!entry.acpCommandAvailable) return false;
+	if (entry.dismissed || !entry.acpCommandAvailable) return false;
 	if (force) return true;
 	return entry.acpStatus === "not-probed" || entry.acpStatus === "failed";
 }
@@ -145,6 +145,7 @@ export type DefaultAgentChoice = {
 	templateId?: string;
 	agentId?: string;
 	isDefault: boolean;
+	repairRequired?: boolean;
 };
 
 export function buildDefaultAgentChoices(
@@ -155,9 +156,10 @@ export function buildDefaultAgentChoices(
 	const seenAgentIds = new Set<string>();
 
 	for (const entry of scan.entries) {
+		if (entry.dismissed) continue;
 		const needsInstall = showInstallAgent(entry) || showInstallAcp(entry);
 		const canUse = entry.acpCommandAvailable && !needsInstall;
-		if (!canUse) continue;
+		if (!canUse && !entry.registeredId) continue;
 		if (entry.registeredId) seenAgentIds.add(entry.registeredId);
 		choices.push({
 			value: `catalog:${entry.templateId}`,
@@ -167,6 +169,7 @@ export function buildDefaultAgentChoices(
 			templateId: entry.templateId,
 			agentId: entry.registeredId ?? undefined,
 			isDefault: entry.isDefault,
+			repairRequired: !canUse || entry.acpStatus === "failed",
 		});
 	}
 
@@ -207,7 +210,11 @@ export function patchCatalogProbe(
 	return {
 		...scan,
 		entries: scan.entries.map((entry) => {
-			if (entry.templateId !== templateId || !entry.acpCommandAvailable) {
+			if (
+				entry.dismissed ||
+				entry.templateId !== templateId ||
+				!entry.acpCommandAvailable
+			) {
 				return entry;
 			}
 			return {

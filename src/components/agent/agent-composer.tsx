@@ -30,6 +30,7 @@ import type { ComposerInlineInputHandle } from "@/components/agent/composer/comp
 import { ComposerInlineInput } from "@/components/agent/composer/composer-inline-input";
 import { ComposerMentionMenu } from "@/components/agent/composer/composer-mention-menu";
 import { ComposerPermission } from "@/components/agent/composer/composer-permission";
+import { ComposerPermissionMode } from "@/components/agent/composer/composer-permission-mode";
 import { ComposerQueue } from "@/components/agent/composer/composer-queue";
 import {
 	ComposerSkillMenu,
@@ -656,7 +657,7 @@ export function AgentComposer(props: AgentComposerProps) {
 								</PopoverAnchor>
 							</Popover>
 						</PromptInputBody>
-						<PromptInputFooter className="shrink-0 flex-nowrap items-center gap-1 px-2 pb-2">
+						<PromptInputFooter className="@container/composer shrink-0 flex-nowrap items-center gap-1 px-2 pb-2">
 							<PromptInputTools className="min-w-0 flex-1 flex-nowrap gap-1">
 								<ComposerAddMenu
 									disabled={switching}
@@ -699,6 +700,7 @@ export function AgentComposer(props: AgentComposerProps) {
 									}
 								/>
 								{props.config}
+								<ComposerPermissionMode />
 								<ComposerWorkingDir />
 								{!compact ? (
 									<ComposerToolbar activeUsage={props.activeUsage} />

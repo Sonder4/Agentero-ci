@@ -45,6 +45,12 @@ const ADAPTERS = [
 		entry: "node_modules/@agentclientprotocol/codex-acp/dist/index.js",
 		nodeMajor: null,
 	},
+	{
+		id: "builtin-pi",
+		package: "pi-acp",
+		entry: "pi-runtime/node_modules/pi-acp/dist/index.js",
+		nodeMajor: 22,
+	},
 ].map((adapter) => ({ ...adapter, version: dependencies[adapter.package] }));
 
 // Guards against a stray platform binary sneaking into the trees
@@ -55,6 +61,14 @@ const NATIVE_EXT = /\.(node|dylib|dll|so|exe)$/i;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
 const outDir = path.join(root, "src-tauri", "adapters");
+const piRuntime = JSON.parse(
+	fs.readFileSync(path.join(root, "src-tauri", "pi-runtime.json"), "utf8"),
+);
+if (piRuntime.adapterVersion !== dependencies["pi-acp"]) {
+	throw new Error(
+		"Pi runtime manifest and adapter lock use different versions",
+	);
+}
 
 function hostTriple() {
 	try {
@@ -88,6 +102,78 @@ function manifestPath() {
 	return path.join(outDir, "manifest.json");
 }
 
+function stagePiAdapter(dependencyRoot, output) {
+	const copied = new Set();
+	function copyPackage(source) {
+		if (copied.has(source)) return;
+		copied.add(source);
+		const target = path.join(output, path.relative(dependencyRoot, source));
+		fs.cpSync(source, target, {
+			recursive: true,
+			filter: (file) => file !== path.join(source, "node_modules"),
+		});
+		const metadata = JSON.parse(
+			fs.readFileSync(path.join(source, "package.json"), "utf8"),
+		);
+		for (const name of Object.keys(metadata.dependencies ?? {})) {
+			let dependency;
+			for (
+				let dir = source;
+				dir.startsWith(dependencyRoot + path.sep);
+				dir = path.dirname(dir)
+			) {
+				const candidate = path.join(dir, "node_modules", name);
+				if (fs.existsSync(path.join(candidate, "package.json"))) {
+					dependency = candidate;
+					break;
+				}
+			}
+			copyPackage(dependency ?? path.join(dependencyRoot, name));
+		}
+	}
+	copyPackage(path.join(dependencyRoot, "pi-acp"));
+
+	const entry = path.join(output, "pi-acp", "dist", "index.js");
+	let script = fs.readFileSync(entry, "utf8");
+	// The pinned adapter honors PI_CODING_AGENT_DIR for Pi but hardcodes
+	// two of its own paths. Limit the patch to the private adapter copy.
+	for (const [from, to] of [
+		[
+			'join(homedir(), ".pi", "pi-acp")',
+			'join(process.env.PI_CODING_AGENT_DIR, "pi-acp")',
+		],
+		[
+			'join2(homedir2(), ".pi", "agent", "prompts")',
+			'join2(process.env.PI_CODING_AGENT_DIR, "prompts")',
+		],
+	]) {
+		if (script.split(from).length !== 2)
+			throw new Error(`pi-acp isolation patch no longer matches: ${from}`);
+		script = script.replace(from, to);
+	}
+	// The ACP SDK overlays env on the inherited process environment. Scrub
+	// again inside the adapter before it can read Pi configuration.
+	const bootstrap = `
+import { isAbsolute as isAbsoluteManagedPiPath } from "node:path";
+const managedPiHome = process.env.AGENTERO_MANAGED_PI_HOME;
+const managedPiBinary = process.env.AGENTERO_MANAGED_PI_BINARY;
+if (!managedPiHome || !isAbsoluteManagedPiPath(managedPiHome) ||
+	!managedPiBinary || !isAbsoluteManagedPiPath(managedPiBinary)) {
+	throw new Error("Managed Pi requires absolute Agentero runtime and configuration paths");
+}
+for (const key of Object.keys(process.env)) {
+	if (key.toUpperCase().startsWith("PI_")) delete process.env[key];
+}
+process.env.PI_CODING_AGENT_DIR = managedPiHome;
+process.env.PI_ACP_PI_COMMAND = managedPiBinary;
+process.env.PI_OFFLINE = "1";
+`;
+	fs.writeFileSync(
+		entry,
+		script.replace(/^(#![^\n]*\n)?/, (shebang) => shebang + bootstrap),
+	);
+}
+
 /** True when the staged output already matches the pinned versions. */
 function isCurrent() {
 	if (process.argv.includes("--force")) return false;
@@ -98,6 +184,7 @@ function isCurrent() {
 		return false;
 	}
 	if (manifest?.lockDigest !== lockDigest) return false;
+	if (manifest?.piIsolationVersion !== piRuntime.adapterRevision) return false;
 	for (const adapter of ADAPTERS) {
 		const entry = manifest?.adapters?.[adapter.id];
 		if (entry?.version !== adapter.version) return false;
@@ -141,6 +228,10 @@ try {
 		{ cwd: tmp, stdio: "inherit", ...NPM_OPTS },
 	);
 
+	stagePiAdapter(
+		path.join(tmp, "node_modules"),
+		path.join(tmp, "pi-runtime", "node_modules"),
+	);
 	for (const adapter of ADAPTERS) {
 		const entry = path.join(tmp, adapter.entry);
 		if (!fs.existsSync(entry)) {
@@ -185,6 +276,7 @@ try {
 		}
 	};
 	walk(path.join(tmp, "node_modules"));
+	walk(path.join(tmp, "pi-runtime"));
 	if (totalBytes > MAX_TOTAL_MB * 1024 * 1024) {
 		console.error(
 			`[prepare-adapters] staged tree is ${(totalBytes / 1024 / 1024).toFixed(1)}MB (> ${MAX_TOTAL_MB}MB); refusing (set AGENTERO_ADAPTER_MAX_MB to override)`,
@@ -198,6 +290,9 @@ try {
 	// deduplicate where version ranges allow; manifest `entry` paths are relative to
 	// this adapters root.
 	fs.cpSync(path.join(tmp, "node_modules"), path.join(outDir, "node_modules"), {
+		recursive: true,
+	});
+	fs.cpSync(path.join(tmp, "pi-runtime"), path.join(outDir, "pi-runtime"), {
 		recursive: true,
 	});
 	for (const adapter of ADAPTERS) {
@@ -221,6 +316,7 @@ try {
 					]),
 				),
 				lockDigest,
+				piIsolationVersion: piRuntime.adapterRevision,
 				totalBytes,
 			},
 			null,

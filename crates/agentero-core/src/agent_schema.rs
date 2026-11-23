@@ -29,6 +29,7 @@ pub enum AgentTemplate {
     /// Pi coding agent via the community `pi-acp` adapter (pi has no native ACP).
     /// Docs: https://pi.dev · https://github.com/svkozak/pi-acp
     Pi,
+    BuiltinPi,
     /// DeepSeek Harness umbrella CLI with native ACP (`dsh --profile acp`).
     /// Docs: https://github.com/deepseek-ai/deepseek-harness
     Dsh,
@@ -84,6 +85,7 @@ impl<'de> serde::Deserialize<'de> for AgentTemplate {
             "qoder-cn" => Self::QoderCn,
             "grok-build" => Self::GrokBuild,
             "pi" => Self::Pi,
+            "builtin-pi" => Self::BuiltinPi,
             "dsh" => Self::Dsh,
             "kimi-code" => Self::KimiCode,
             "zcode" => Self::Zcode,
@@ -114,6 +116,7 @@ impl AgentTemplate {
             Self::QoderCn => "qoder-cn",
             Self::GrokBuild => "grok-build",
             Self::Pi => "pi",
+            Self::BuiltinPi => "builtin-pi",
             Self::Dsh => "dsh",
             Self::KimiCode => "kimi-code",
             Self::Zcode => "zcode",
@@ -173,6 +176,8 @@ pub struct AgentRegistryState {
     #[serde(default)]
     pub agents: Vec<AgentDescriptor>,
     #[serde(default)]
+    pub dismissed_templates: Vec<String>,
+    #[serde(default)]
     pub proxy_enabled: bool,
     #[serde(default = "default_agent_proxy_url")]
     pub proxy_url: String,
@@ -193,6 +198,7 @@ impl Default for AgentRegistryState {
             enabled: true,
             default_id: None,
             agents: Vec::new(),
+            dismissed_templates: Vec::new(),
             proxy_enabled: false,
             proxy_url: default_agent_proxy_url(),
             user_agent: String::new(),

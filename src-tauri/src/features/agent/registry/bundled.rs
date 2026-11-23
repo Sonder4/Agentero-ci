@@ -244,6 +244,9 @@ pub fn host_env_injection(
         return Ok(Vec::new());
     };
     let path = host_path(template_id, child_env).ok_or_else(|| {
+        if child_env.get(key).is_some_and(|value| !value.trim().is_empty()) {
+            return format!("host override `{key}` is missing or is not a supported executable. Remove and restore this agent in Settings to reset its launch overrides, or set `{key}` to an existing host CLI");
+        }
         if cfg!(windows) && template_id == "claude-acp" {
             "Claude Code has no SDK-compatible entrypoint: Windows .cmd/.bat/.ps1 shims cannot be spawned directly. Repair the npm installation, use the native Claude Code installer, or set CLAUDE_CODE_EXECUTABLE to an existing claude.exe or cli.js path".to_string()
         } else {

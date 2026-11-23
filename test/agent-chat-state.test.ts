@@ -719,7 +719,7 @@ describe("buildOptions / resolveSelected", () => {
 	it.each([
 		"missing",
 		"ready",
-	] as const)("omits a bundled historical default without its host (acpStatus=%s)", (acpStatus) => {
+	] as const)("keeps a registered default visible for repair without its host (acpStatus=%s)", (acpStatus) => {
 		const staleRegistry: AgentListResponse = {
 			...registry,
 			defaultId: "claude-1",
@@ -738,8 +738,11 @@ describe("buildOptions / resolveSelected", () => {
 			],
 		});
 
-		expect(opts.map((o) => o.id)).toEqual(["reg-1"]);
-		expect(resolveSelected(opts, "claude-1", staleRegistry)?.id).toBe("reg-1");
+		expect(opts.map((o) => o.id)).toEqual(["claude-1", "reg-1"]);
+		expect(opts[0].repairRequired).toBe(true);
+		expect(resolveSelected(opts, "claude-1", staleRegistry)?.id).toBe(
+			"claude-1",
+		);
 	});
 
 	it.each([
@@ -758,7 +761,7 @@ describe("buildOptions / resolveSelected", () => {
 			id: "legacy-claude",
 			template: "claude-acp",
 		},
-	] as const)("does not restore a failed catalog entry via registry ($registeredId / $id / $template)", ({
+	] as const)("shows a failed catalog entry once with repair state ($registeredId / $id / $template)", ({
 		registeredId,
 		id,
 		template,
@@ -774,7 +777,8 @@ describe("buildOptions / resolveSelected", () => {
 			},
 		);
 
-		expect(opts.map((o) => o.id)).toEqual(["reg-1"]);
+		expect(opts.map((o) => o.id)).toEqual([registeredId, "reg-1"]);
+		expect(opts[0].repairRequired).toBe(true);
 	});
 
 	it.each([
@@ -790,7 +794,11 @@ describe("buildOptions / resolveSelected", () => {
 			],
 		};
 
-		expect(buildOptions(state, null).map((o) => o.id)).toEqual(["reg-1"]);
+		expect(buildOptions(state, null).map((o) => o.id)).toEqual([
+			"claude-1",
+			"reg-1",
+		]);
+		expect(buildOptions(state, null)[0].repairRequired).toBe(true);
 		expect(
 			buildOptions(
 				{
@@ -805,7 +813,7 @@ describe("buildOptions / resolveSelected", () => {
 		).toEqual(["claude-1", "reg-1"]);
 	});
 
-	it("keeps available catalog custom agents but ignores their historical probes", () => {
+	it("keeps unavailable custom registrations visible for repair", () => {
 		const opts = buildOptions(null, {
 			...catalog,
 			entries: [],
@@ -815,7 +823,8 @@ describe("buildOptions / resolveSelected", () => {
 			],
 		});
 
-		expect(opts.map((o) => o.id)).toEqual(["reg-1"]);
+		expect(opts.map((o) => o.id)).toEqual(["claude-1", "reg-1"]);
+		expect(opts[0].repairRequired).toBe(true);
 	});
 
 	it("offers a ready PATH adapter without requiring its host CLI", () => {

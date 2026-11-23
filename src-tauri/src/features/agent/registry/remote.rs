@@ -67,6 +67,7 @@ pub async fn scan_remote_agents(
         };
 
         entries.push(CatalogEntry {
+            dismissed: false,
             template_id: tmpl.id.clone(),
             name: tmpl.name,
             description: tmpl.description,

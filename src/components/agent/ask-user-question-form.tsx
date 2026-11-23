@@ -71,6 +71,17 @@ export function AskUserQuestionForm({
 				.filter(Boolean);
 			return questions[index].multiSelect ? values : (values[0] ?? "");
 		});
+		// Skipping the questionnaire must never produce an empty acceptance
+		// for a provider confirmation (which can authorize a native action).
+		if (
+			answers.every((answer) => answer.length === 0) ||
+			answers.some(
+				(answer, index) => items[index].required && answer.length === 0,
+			)
+		) {
+			notifyError(t("askUserQuestion.answerRequired"));
+			return;
+		}
 		submitting.current = true;
 		setSending(true);
 		try {
@@ -113,6 +124,7 @@ export function AskUserQuestionForm({
 						variant="ghost"
 						className="-mr-2 absolute top-1/2 right-0 -translate-y-1/2 text-muted-foreground hover:text-foreground"
 						disabled={busy}
+						data-ui-action="agent.question.cancel"
 						onClick={onCancel}
 					>
 						{t("askUserQuestion.cancel")}
@@ -276,7 +288,10 @@ export function AskUserQuestionForm({
 					>
 						{t("askUserQuestion.skip")}
 					</QuestionnaireSkip>
-					<QuestionnaireSubmit disabled={busy}>
+					<QuestionnaireSubmit
+						disabled={busy}
+						data-ui-action="agent.question.submit"
+					>
 						{t(
 							submitted
 								? "askUserQuestion.submitted"

@@ -2,10 +2,24 @@
 
 Agentero 作为 **ACP Client**，stdio JSON-RPC 连接用户本机或远端 Agent（BYOA，不托管模型 Key）。
 
+## 注册项的持久移除
+
+`agents.json` 的 `dismissedTemplates` 记录用户从列表移除的目录模板。`agent_remove_agent` 删除注册项并记录模板，`scan_catalog` 与自动 probe 不恢复它；列表和模型/默认 Agent 选择器排除已移除项。显式 `agent_ensure_catalog` 或重新添加才恢复模板，旧文件缺此字段时沿用自动发现。并发扫描注册在写锁内再次检查移除记录，避免扫描与移除交错后把条目加回来。内置 Agent 不支持移除。此流程不调用系统卸载。
+
+## Claude / Codex 权限模式与启动诊断
+
+每次 prompt 前根据 Agentero 的权限设置同步 Codex 的原生 `mode`：Restricted / Ask 使用 `read-only`，由 Host 分别拒绝或展示审批；Auto 使用 `agent-full-access`。团队和审阅的独立受限回合也使用 `read-only`。不能只处理 ACP permission 请求：Codex 的 `agent` 自动审查模式可能直接批准操作而不向 Host 请求。同步失败或适配器未提供对应模式时，发送失败并保留错误，不沿用原先较宽的模式。切换模型后再同步权限，复用的 warm session 同样逐轮应用。
+
+Claude 对应使用 `default`（Manual）和 `bypassPermissions`（Auto）；其原生 `auto` 同样不能替代 Host 的 Ask 模式。Claude 的 PATH 与内置适配器均校验宿主可执行文件，Windows npm shim 解析为真正的 `cli.js` / `claude.exe`。显式 `CLAUDE_CODE_EXECUTABLE` 失效时报告覆盖配置错误，不暗中替换用户指定的宿主；可移除后恢复注册项来重置旧覆盖。Dsh 在 ACP 启动前检查本机 launcher 的 `--version`，失效 shim 报告安装损坏及修复指引。
+
+日志：`op start/end agent_run_once` 包含请求的 `model_id`；发送前的 `agent run model` 记录请求与实际 config model，模型切换失败会中止发送；`agent first token` 记录每轮首个正文或推理 chunk 的到达时间与启动后毫秒数，不记录 chunk 内容。
+
+权限审计使用 INFO 目标 `agentero::permission`：`permission pending` 记录会话、请求 id、工具类型和所属窗口；`permission resolved` 记录 `option_kind`（allow/reject、once/always 或 cancelled）、`source`（Tauri 回答、桥接、策略自动批准、超时或会话销毁）以及是否送达等待者。ACP `elicitation`（包括 Claude 的 AskUserQuestion/确认表单）也记录 pending、resolved、显式回答/拒绝、来源与所属窗口；表单取消或会话销毁会取消对应 Agent 回合，空的 accept 不会变成确认。前端另记按钮/浮层关闭的响应意图与 Host 确认；不记录工具输入、文件内容、答案内容或凭据。`permission native-mode` / `native-mode-observed` 区分发送设置和 config 快照；快照不等于底层 SDK 已实际执行该模式。模型回退排查可串联 `agent model preference choice`、`sync`、`read` 与 `agent run model`，分别定位显式选择、本地/Host 同步、发送前取值和实际请求；续聊排查串联 runtime session id 与 `providerSessionId`。
+
 ## 协议与运行时
 
 - Crate：`agent-client-protocol` 5.4（稳定 v1 线协议，不启用实验性 v2）。
-- Quick Chat 和侧边栏的论文上下文走同一解析器。本地会话在 `session/new`、`session/resume`、`session/load` 上传入 `agentero-context` stdio MCP；授权指纹变化时不恢复旧会话。见 [context.md](context.md)。
+- Quick Chat 和侧边栏的论文上下文走同一解析器。本地会话在 `session/new`、`session/resume`、`session/load` 上传入 `agentero-context` stdio MCP；授权指纹变化时不恢复旧会话。指纹在会话绑定上下文后、发送 prompt 前记录，因此提供方首轮请求失败后，后续仍可在指纹未变时复用会话。见 [context.md](context.md)。
 - ACP `initialize` 在 run / warm / 历史 list / load 四处统一最多等待 30 秒（设置页
   探针同样保留 30 秒总预算），覆盖 BYOA 冷启动。warm 的 `session/new` 为 30 秒；
   `session/load` 独立为 60 秒，覆盖历史浏览与续聊（冷连接及池连接），容纳适配器
@@ -19,7 +33,8 @@ Agentero 作为 **ACP Client**，stdio JSON-RPC 连接用户本机或远端 Agen
   使用的 `pi-acp` 适配器中输出（stderr，避免污染 ACP stdout）。
 - 会话 `cwd` = 当前 Vault 根（远程则为远端 Vault 根）。run / warm / list / load
   统一由 `agent_spawn_cwd()` 选择路径，并在内部调用 `core::process::windows_shell_path` 归一；history
-  不再二次归一。Windows 把 canonicalize 出的 `\\?\D:\...` 还原为 `D:\...`，避免 Agent
+  会将 ACP 返回的 URL 编码 Windows cwd（例如 `/C:/...`）解码并还原为本地路径，再进行 Vault
+  范围过滤。Windows 把 canonicalize 出的 `\\?\D:\...` 还原为 `D:\...`，避免 Agent
   转交给 MSYS2 shell（Git Bash）时 `mktemp` / `cd` 报 ENOENT；扩展 UNC
   （`\\?\UNC\...`）与 SSH 的 POSIX 路径保持不变。详见
   [bug_fix/hermes-terminal-pending-msys2-hang.md](../bug_fix/hermes-terminal-pending-msys2-hang.md)。
@@ -148,12 +163,21 @@ Agentero 作为 **ACP Client**，stdio JSON-RPC 连接用户本机或远端 Agen
 - Antigravity ACP：原生 ACP（`agy acp`）。Google Antigravity CLI（`agy`）原生内置 ACP stdio server。
   直接复用本机 `agy` 的登录凭据（无需写入 `settings.json`），登录命令为 `agy acp --login`。
   模板 id 仍是 `antigravity-acp`（catalog preset，不再是独立的 ACP server / 适配器）。
-  静默 install 走官方 installer（`https://antigravity.google/cli/install.sh`，Windows 为
-  `irm https://antigravity.google/cli/install.ps1 | iex`）：下载校验后把扁平 `agy` 装进
+  静默 install 先下载官方 installer 到临时文件，再由 bash / PowerShell
+  `-NoProfile -ExecutionPolicy Bypass -File` 执行，不执行 `iex` 字符串：下载校验后把扁平 `agy` 装进
   `~/.local/bin`（Windows 为 `%LOCALAPPDATA%\agy\bin`），再由 `agy install` 写 PATH；
-  该 installer 在二进制已存在时是 no-op，所以 update 用 `agy update`，失败再重跑 installer。
-  卸载只删这个二进制和 updater 留下的 `agy.*.old` 备份，保留 `~/.gemini/antigravity-cli`
-  里的登录/会话/设置与 shell rc 的 PATH 行；没有 npm 包，因此不参与 npm 版本探测（无 Upgrade 目标）。
+  该 installer 在二进制已存在时是 no-op，所以 update 调用检测到的绝对路径 `agy update`；
+  更新失败直接报告，不用 installer 的 no-op 掩盖失败。下载、校验和文件替换交给官方 CLI，
+  Agentero 不自行替换或回滚文件，退出成功后重新核对 `agy --version`，也不打包或固定其版本。
+  设置行显示本机和官方平台清单最新版本（15 分钟缓存），仅较新版本出现更新按钮。
+  Windows 默认安装目录、Unix `~/.local/bin` 均支持免重启重探。
+  更新/卸载会先拒绝运行中的 Antigravity 回合，阻止新进程，停止闲置 warm/history 连接并等待退出。
+  外部自更新以文件身份变化失效 probe 和 pool key；当前回合不中断，下个回合重新 initialize，日志
+  `agent_version_changed template=antigravity-acp from=... to=...`。
+  卸载只删当前解析出的 `agy` 二进制/链接，保留备份及 `~/.gemini/antigravity-cli`
+  里的登录/会话/设置与 shell rc 的 PATH 行。成功的 IDE 复用认证不强制登录；只有实际认证错误显示登录入口。
+  参考：[安装](https://antigravity.google/docs/install)、[CLI reference](https://antigravity.google/docs/cli/reference)、
+  [Unix installer](https://antigravity.google/cli/install.sh)、[Windows installer](https://antigravity.google/cli/install.ps1)。
 - ZCode：host CLI 无原生 ACP，走社区适配器 `zcode-acp-server server`（桥接无头
   `zcode app-server --stdio`，声明 `session/load` 续聊）。zcode CLI 内置在 ZCode
   桌面应用中、通常不在 PATH 上，适配器会自动发现桌面应用内置 CLI；若装在其他盘符或
@@ -185,6 +209,8 @@ Agentero 作为 **ACP Client**，stdio JSON-RPC 连接用户本机或远端 Agen
 - Pi：无原生 ACP，走社区适配器 `pi-acp`（内部 spawn `pi --mode rpc`）；detect 用 host `pi`、
   ACP 入口用 `pi-acp`。pi 的 skill 以 `/skill:<name>` 暴露，故 Agentero 不发 `/<name>`
   mention，只注入 `SKILL.md` 正文。
+- **Pi（Agentero 托管）** `builtin-pi` 是独立的本地 ACP Agent。安装资源携带锁定的适配器，首次配置或启动需要准备运行时时，Host 从 `src-tauri/pi-runtime.json` 的平台条目获取 Pi 官方发行包并验证 SHA-256。Pi 和适配器固定在同一版本目录并以绝对路径启动。原 catalog Pi 的二进制、会话、认证和配置仍使用原有路径。
+- 托管 Pi 只从 Agentero 的 `pi-agent-home` 读取供应商和会话数据。供应商密钥在 Host 私有设置文件中保存，前端只读是否已配置，生成的 Pi 配置只引用进程环境变量。托管适配器清理继承的 `PI_*` 并使用 Agentero 指定的路径。设置保存可准备应用内清单的目标版本，成功后原子更新当前版本记录。当前可用版本在下载或校验失败时继续可用，旧版本目录保留供已启动的会话使用。
 - Pi 启动横幅：`pi-acp` 在 `session/new` 后把 pi 的启动信息（`pi vX.Y.Z` +
   `## Context` / `## Skills` / `## Extensions` 清单）当作普通 agent message 推送。Host
   在本轮首个 message chunk 上识别该横幅并丢弃，不写入内容缓冲、不发 `agent:stream`，
@@ -301,6 +327,8 @@ handler）；各入口自行挂 notification / permission 回调。
 
 **warm 与空会话**：模型列表来自 Session Setup 的 `configOptions`（协议不在
 `initialize` 提供），故 warm 仍需 `session/new`。连接在池中复用，空闲 TTL 为 10 分钟。
+无续聊 id 的新会话只允许领取从未使用过的 warm 会话；已使用的 slot 会被回收并走冷启动
+`session/new`，不能把上一段正文或工具结果带入 New。明确携带 provider id 的后续回合仍可复用连接。
 切换 warm 目标会取消旧的未完成 setup、回收不匹配的空闲 slot；已借出的连接继续服务正在执行的
 prompt，结束后仍受 TTL 与退出清理约束。setup 总预算为 60 秒，超时或请求 future 被取消会
 取消后台任务，禁止迟到发布；错误/超时返回前等待任务完成回收。
@@ -341,7 +369,10 @@ Kimi Code ACP 会把 `Bash`/`Glob`/`Grep` 等工具实现为 `terminal/create`�
 走 `session/load` 重发同一条 prompt。下一轮如果没有可恢复的 provider session，
 或上一轮已经失败，前端会把屏幕上已有的对话附进 prompt，避免新会话丢掉上文。
 
-生成中取消时，只要 provider session 已创建或本轮正在恢复，取消结果仍携带 `providerSessionId`。前端保留该 ID，并写回视觉批注 mark，使下一条消息和重启后的 pin 续聊继续同一会话；在 `session/new` 返回前取消时尚无可恢复的 provider session。
+进入 prompt 阶段前，Host 先通过既有 `agent:session-info` 发出 runtime id 与 provider id 的绑定，
+不依赖可选标题或首轮完成。前端在 accepted id 发布前暂存该事件，随后按序重放；标题被用户锁定也不阻断身份更新。
+本地 hydrate 与删除读取 store 中的最新绑定（取消时再次读取），删除仍将 provider id 写入 Agentero 的持久隐藏表，
+不改写 Agent 原生 transcript。生成中取消时，只要 provider session 已创建或本轮正在恢复，取消结果仍携带 `providerSessionId`。前端保留该 ID，并写回视觉批注 mark，使下一条消息和重启后的 pin 续聊继续同一会话；在 `session/new` 返回前取消时尚无可恢复的 provider session。
 
 `session/load` 会把历史以 `SessionNotification` 回放。Host 在
 `session/prompt` 之前 **suppress** 回放中的 stream/tool/plan（不 `agent:stream`、
@@ -446,6 +477,7 @@ Agentero prompt envelope、skill/context 注入，并将原始 `/command` 作为
 - Host 依赖 `agent-client-protocol` feature `unstable_elicitation`。
 - `initialize` 声明 `elicitation.form`，否则 codex-acp 对 `request_user_input` 直接返回空 answers。
 - 收到 `elicitation/create` → 事件 `agent:elicitation-request` → 前端表单 → `agent_respond_elicitation`。
+- 确认表单的显式 `Decline` 与 `Cancel`、`Deny`、`Reject`、`No` 一样走取消；即使表单回复过期或失败，仍请求停止对应回合。普通肯定答案保留 ACP `accept` 加字段内容的语义。
 - 枚举数组保留为 `kind: multiselect` 与选项列表，不降级成文本字段。`agent_respond_elicitation.content` 的字段值为字符串或字符串数组，多选按上游原生 `StringArray` 回传；显示标签在业务适配层映射回选项 value，不拼接再拆分。Grok / 普通 tool 提问仍在各自协议边界转换成原有字符串回答。
 
 ## 结构化提问（多 harness）

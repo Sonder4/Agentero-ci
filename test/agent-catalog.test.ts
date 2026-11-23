@@ -107,6 +107,7 @@ describe("buildDefaultAgentChoices", () => {
 						acpCommandAvailable: false,
 						canInstall: true,
 						acpStatus: "missing",
+						registeredId: null,
 					}),
 				],
 			}),
@@ -159,7 +160,7 @@ describe("buildDefaultAgentChoices", () => {
 	it.each([
 		false,
 		true,
-	])("omits a bundled historical default without its host even if Ready (canInstall=%s)", (canInstall) => {
+	])("keeps a registered default visible for repair without its host (canInstall=%s)", (canInstall) => {
 		const state = scan({
 			defaultId: "catalog-claude-acp",
 			entries: [
@@ -177,13 +178,12 @@ describe("buildDefaultAgentChoices", () => {
 		});
 		const choices = buildDefaultAgentChoices(state);
 
-		expect(choices).toEqual([]);
-		expect(defaultAgentChoiceValue(state, choices)).toBe(
-			NO_DEFAULT_AGENT_CHOICE,
-		);
+		expect(choices).toHaveLength(1);
+		expect(choices[0].repairRequired).toBe(true);
+		expect(defaultAgentChoiceValue(state, choices)).toBe("catalog:claude-acp");
 	});
 
-	it("still excludes rows needing host installation with an available ACP command", () => {
+	it("marks registered rows needing host installation as needing repair", () => {
 		const choices = buildDefaultAgentChoices(
 			scan({
 				entries: [
@@ -196,7 +196,8 @@ describe("buildDefaultAgentChoices", () => {
 			}),
 		);
 
-		expect(choices).toEqual([]);
+		expect(choices).toHaveLength(1);
+		expect(choices[0].repairRequired).toBe(true);
 	});
 });
 

@@ -22,6 +22,7 @@ export type AgentLogoKey =
 	| "antigravity-acp"
 	| "grok-build"
 	| "pi"
+	| "builtin-pi"
 	| "dsh"
 	| "kimi-code"
 	| "zcode"
@@ -45,6 +46,7 @@ export function agentLogoKeyForTemplate(
 		case "antigravity-acp":
 		case "grok-build":
 		case "pi":
+		case "builtin-pi":
 		case "dsh":
 		case "kimi-code":
 		case "zcode":
@@ -105,6 +107,7 @@ export function AgentLogo({
 			icon = <GrokMark className={neutralIconClass} />;
 			break;
 		case "pi":
+		case "builtin-pi":
 			icon = (
 				<PiMark
 					className={cn(iconClass, "!text-violet-700 dark:!text-violet-300")}

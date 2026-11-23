@@ -13,6 +13,7 @@ import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
 import {
 	type AskUserRequest,
+	cancelAgentRun,
 	type ElicitationRequest,
 	type PermissionRequest,
 	respondAskUser,
@@ -26,6 +27,8 @@ import {
 import type { ToolAskUserRequest } from "@/lib/agent/chat-state";
 import { claimInteractiveRequest } from "@/lib/agent/interactive-claims";
 import { events } from "@/lib/core/bindings";
+import { errorText } from "@/lib/core/error";
+import { notifyError } from "@/lib/core/notify";
 import { playCue } from "@/lib/ui/sound";
 
 export type UseAgentPermissionSurfacesOptions = {
@@ -74,7 +77,7 @@ export function useAgentPermissionSurfaces({
 		() => {
 			const req = permissionRequestRef.current;
 			if (!req) return;
-			void respondPermission(req.requestId, null);
+			void respondPermission(req.requestId, null, "overlay-dismiss");
 			setPermissionRequest(null);
 		},
 		{ modal: false },
@@ -88,10 +91,13 @@ export function useAgentPermissionSurfaces({
 		() => {
 			const req = elicitationRequestRef.current;
 			if (!req) return;
+			void cancelAgentRun(req.sessionId).catch((error) =>
+				notifyError(errorText(error)),
+			);
 			void respondElicitation({
 				requestId: req.requestId,
 				action: "cancel",
-			});
+			}).catch((error) => notifyError(errorText(error)));
 			setElicitationRequest(null);
 		},
 		{ modal: false },
@@ -120,6 +126,11 @@ export function useAgentPermissionSurfaces({
 		overlayId("agent-tool-ask-user"),
 		toolAskUserRequest !== null,
 		() => {
+			const req = toolAskUserRequestRef.current;
+			if (req)
+				void cancelAgentRun(req.sessionId).catch((error) =>
+					notifyError(errorText(error)),
+				);
 			setToolAskUserRequest(null);
 		},
 		{ modal: false },

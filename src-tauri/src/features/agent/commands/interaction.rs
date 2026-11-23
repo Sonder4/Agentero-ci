@@ -29,7 +29,11 @@ pub fn agent_respond_elicitation(
     gate: State<'_, ElicitationGate>,
     request: ElicitationResponseRequest,
 ) -> ApiResult<PermissionResponded> {
-    ApiResult::ok(service::respond_elicitation(gate.inner(), request))
+    ApiResult::ok(service::respond_elicitation_from(
+        gate.inner(),
+        request,
+        "tauri-respond-command",
+    ))
 }
 
 /// Answer a pending Grok `_x.ai/ask_user_question` extension request.

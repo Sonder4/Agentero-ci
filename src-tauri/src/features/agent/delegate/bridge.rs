@@ -376,10 +376,11 @@ impl Hub {
             .ok()
             .and_then(|mut id| id.take());
         if let Some(request_id) = request_id {
-            let _ = self
-                .app
-                .state::<PermissionGate>()
-                .resolve(&request_id, None);
+            let _ = self.app.state::<PermissionGate>().resolve_from(
+                &request_id,
+                None,
+                "delegate-wait-timeout",
+            );
         }
         let _ = record.cancel.send(true);
         *record.error.lock().await =

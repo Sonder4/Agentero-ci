@@ -69,7 +69,7 @@ pub(super) fn windows_cmd_cwd_env_value(cwd: &Path) -> String {
 pub(super) fn windows_process_cwd_template(template: &AgentTemplate) -> bool {
     matches!(
         template,
-        AgentTemplate::Pi | AgentTemplate::Custom | AgentTemplate::Zcode
+        AgentTemplate::Pi | AgentTemplate::BuiltinPi | AgentTemplate::Custom | AgentTemplate::Zcode
     )
 }
 

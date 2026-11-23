@@ -1,3 +1,4 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import i18n from "@/i18n";
 import type { SelectionContext } from "@/lib/agent/selection-store";
 import {
@@ -11,7 +12,7 @@ import { notifyError } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { basenameOf } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
-import { openRightTabInRail, setLayoutMode } from "@/lib/shell/ui-store";
+import { openRightTabInRail } from "@/lib/shell/ui-store";
 
 const CHATGPT_WEB_URL = "https://chatgpt.com/";
 const MAX_PROMPT_BYTES = 24 * 1024;
@@ -90,7 +91,6 @@ function externalChatGptUrl(query: string | undefined): string {
 
 function presentChatGptSidebar(prompt: string | undefined): void {
 	requestChatGptSidebar(prompt);
-	setLayoutMode("custom");
 	openRightTabInRail("chatgpt");
 }
 
@@ -119,7 +119,6 @@ export async function openChatGptSidebar(query?: string): Promise<void> {
 		return;
 	}
 	try {
-		const { getCurrentWindow } = await import("@tauri-apps/api/window");
 		if (getCurrentWindow().label !== "main") {
 			await requestMainWindowOpen({ prompt: prompt ?? null });
 			return;
@@ -163,7 +162,6 @@ export async function openChatGptQuote(
 			openExternalUrl(CHATGPT_WEB_URL);
 			return;
 		}
-		const { getCurrentWindow } = await import("@tauri-apps/api/window");
 		if (getCurrentWindow().label !== "main") {
 			await requestMainWindowOpen({ prompt: null, quote });
 			return;

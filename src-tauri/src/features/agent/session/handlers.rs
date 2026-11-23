@@ -12,7 +12,7 @@
 //!   forward commands / config so the Chat panel stays fresh between turns.
 
 use crate::features::agent::acp::interaction::{
-    await_user_permission, permission_response, PermissionPolicy,
+    await_user_permission, log_permission_policy, permission_response, PermissionPolicy,
 };
 use crate::features::agent::acp::updates::{
     emit_rich_session_update, emit_session_config_options, models_from_config_options,
@@ -162,7 +162,7 @@ pub(crate) async fn decide_permission(
     user_wait: Option<&crate::features::agent::session::DelegateUserWait>,
     request: &RequestPermissionRequest,
 ) -> RequestPermissionResponse {
-    match policy {
+    let response = match policy {
         PermissionPolicy::Review => {
             let inside = root.is_some_and(|root| {
                 request
@@ -206,9 +206,17 @@ pub(crate) async fn decide_permission(
         }
         PermissionPolicy::Auto => permission_response(request, true),
         PermissionPolicy::Ask | PermissionPolicy::TeamAsk => {
-            await_user_permission(app, gate, session_id, host, user_wait, request).await
+            return await_user_permission(app, gate, session_id, host, user_wait, request).await;
         }
-    }
+    };
+    let source = match policy {
+        PermissionPolicy::Auto => "policy-auto-approve",
+        PermissionPolicy::Review => "policy-review",
+        PermissionPolicy::Restricted => "policy-restricted",
+        _ => "policy-team",
+    };
+    log_permission_policy(app, session_id, request, &response, source);
+    response
 }
 
 /// Shared connection builder for both the cold one-shot path and pooled warm

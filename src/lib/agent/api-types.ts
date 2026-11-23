@@ -10,6 +10,7 @@ export type CatalogAcpStatus = "missing" | "not-probed" | "ready" | "failed";
 
 export type CatalogEntry = {
 	templateId: string;
+	dismissed?: boolean;
 	name: string;
 	description: string;
 	command: string;
