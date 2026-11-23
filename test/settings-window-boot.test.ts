@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "@/lib/settings/defaults";
 import type { AppSettings } from "@/lib/settings/types";
@@ -50,6 +52,11 @@ vi.mock("@tauri-apps/api/event", () => ({
 	emit: () => Promise.resolve(),
 }));
 
+vi.mock("@tauri-apps/plugin-log", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tauri-apps/plugin-log")>()),
+	attachConsole: async () => () => {},
+}));
+
 const createRootMock = () => ({
 	render: (...args: unknown[]) => h.renders.push(args),
 });
@@ -58,39 +65,13 @@ vi.mock("react-dom/client", () => ({
 	default: { createRoot: createRootMock },
 }));
 
-// Node test env has no webview globals; main.tsx reads location/window at
-// module scope and touches document during boot.
-vi.stubGlobal("location", { search: "?window=settings" });
-vi.stubGlobal("window", globalThis);
-vi.stubGlobal("addEventListener", () => {});
-// Real `isTauri()` must take the Tauri branch so the store talks to the mock IPC.
+window.history.replaceState(null, "", "?window=settings");
+// `isTauri()` must take the Tauri branch so the store talks to the mock IPC.
 vi.stubGlobal("__TAURI_INTERNALS__", {});
-vi.stubGlobal("document", {
-	getElementById: () => fakeElement(),
-	documentElement: fakeElement(),
-	head: { appendChild: () => {} },
-	createElement: () => fakeElement(),
-	createTextNode: () => fakeElement(),
-	addEventListener: () => {},
-});
 
 afterAll(() => {
 	vi.unstubAllGlobals();
 });
-
-function fakeElement() {
-	return {
-		style: {
-			setProperty: () => {},
-			removeProperty: () => {},
-		},
-		textContent: "",
-		setAttribute: () => {},
-		toggleAttribute: () => {},
-		appendChild: () => {},
-		remove: () => {},
-	};
-}
 
 /** A configured user profile: non-default values the default store lacks. */
 function hostFixture(): AppSettings {
@@ -128,6 +109,8 @@ let reactStore: Awaited<ReturnType<typeof loadWindow>>;
 // Fresh entry imports are intentionally repeated, but cold module loading
 // under a full-suite run must not consume the assertions' test budget.
 beforeEach(async () => {
+	localStorage.clear();
+	document.body.innerHTML = '<div id="root"></div>';
 	h.host = hostFixture();
 	h.setCalls.length = 0;
 	h.listeners.length = 0;

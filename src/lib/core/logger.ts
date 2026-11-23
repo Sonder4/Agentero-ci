@@ -86,13 +86,19 @@ export function reportNotificationError(
 	context: { operation?: string; code?: string; session?: string } = {},
 ): void {
 	if (!isTauri()) return;
+	let windowLabel: string | undefined;
+	try {
+		windowLabel = getCurrentWindow().label;
+	} catch {
+		// Window metadata is optional. Reporting an error must not interrupt boot.
+	}
 	void write(
 		"error",
 		`DIAGNOSTIC_ERROR ${JSON.stringify({
 			...context,
 			operation: context.operation ?? "notifyError",
 			message: trunc(message, 1000),
-			window: getCurrentWindow().label,
+			window: windowLabel,
 		})}`,
 	);
 }
