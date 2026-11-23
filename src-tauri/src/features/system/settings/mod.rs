@@ -1424,6 +1424,37 @@ mod tests {
     }
 
     #[test]
+    fn saves_other_settings_and_preserves_zotero_sync_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(
+            &path,
+            r#"{"zoteroSyncDir":"fixture/Zotero","nightModeEnabled":true}"#,
+        )
+        .unwrap();
+        let (settings, existed) = read_file(&path);
+        assert!(existed);
+        assert_eq!(settings.zotero_sync_dir, "fixture/Zotero");
+        let store = AppSettingsStore {
+            inner: Mutex::new(settings),
+            last_disk_revision: Mutex::new(disk_revision(&path).unwrap()),
+            path,
+            listeners: Mutex::new(Vec::new()),
+        };
+        let base = store.get().unwrap().settings;
+        let edited = AppSettings {
+            night_mode_enabled: false,
+            ..base.clone()
+        };
+        let saved = store.set_with_base(edited, Some(base)).unwrap();
+        assert!(!saved.night_mode_enabled);
+        let contents = fs::read(store.path()).unwrap();
+        let persisted: serde_json::Value = serde_json::from_slice(&contents).unwrap();
+        assert_eq!(persisted["zoteroSyncDir"], "fixture/Zotero");
+        assert_eq!(persisted["nightModeEnabled"], false);
+    }
+
+    #[test]
     fn shortcut_overrides_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");

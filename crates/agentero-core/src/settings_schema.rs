@@ -190,6 +190,9 @@ pub struct AppSettings {
     /// other commercial keys; the WebView never sees the plaintext.
     #[serde(default)]
     pub mcp_tunnel_api_key: String,
+    /// Preferred Zotero data directory for offline sync. Empty uses discovery.
+    #[serde(default)]
+    pub zotero_sync_dir: String,
     #[serde(default = "default_batch_import_concurrency")]
     pub batch_import_concurrency: u32,
     #[serde(default = "default_theme")]
@@ -626,6 +629,7 @@ impl Default for AppSettings {
             mcp_port: default_mcp_port(),
             mcp_tunnel_id: String::new(),
             mcp_tunnel_api_key: String::new(),
+            zotero_sync_dir: String::new(),
             batch_import_concurrency: default_batch_import_concurrency(),
             theme: default_theme(),
             night_mode_enabled: true,

@@ -114,6 +114,8 @@ export const commands = {
 	 *  other commercial keys; the WebView never sees the plaintext.
 	 */
 	mcpTunnelApiKey?: string,
+	/**  Preferred Zotero data directory for offline sync. Empty uses discovery. */
+	zoteroSyncDir?: string,
 	batchImportConcurrency?: number,
 	theme?: string,
 	nightModeEnabled?: boolean,
@@ -2041,6 +2043,8 @@ export type AppSettings_Deserialize = {
 	 *  other commercial keys; the WebView never sees the plaintext.
 	 */
 	mcpTunnelApiKey?: string,
+	/**  Preferred Zotero data directory for offline sync. Empty uses discovery. */
+	zoteroSyncDir?: string,
 	batchImportConcurrency?: number,
 	theme?: string,
 	nightModeEnabled?: boolean,
@@ -2208,6 +2212,8 @@ export type AppSettings_Serialize = {
 	 *  other commercial keys; the WebView never sees the plaintext.
 	 */
 	mcpTunnelApiKey: string,
+	/**  Preferred Zotero data directory for offline sync. Empty uses discovery. */
+	zoteroSyncDir: string,
 	batchImportConcurrency: number,
 	theme: string,
 	nightModeEnabled: boolean,
