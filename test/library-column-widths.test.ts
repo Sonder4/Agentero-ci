@@ -1,35 +1,45 @@
 import { expect, it } from "vitest";
-import { resolveColumnWidths } from "@/components/library/library-column-widths";
+import {
+	COLLAPSED_COLUMN_WIDTH_REM,
+	resolveColumnWidths,
+} from "@/components/library/library-column-widths";
 
-it("keeps saved widths exact while adaptive columns fill available space", () => {
+it("preserves saved widths and leaves other metadata columns at their natural width", () => {
 	expect(
 		resolveColumnWidths(
 			[
 				{ key: "title", visible: true, widthRem: 30 },
 				{ key: "authors", visible: true },
+				{ key: "tags", visible: true, widthRem: 12 },
 			],
 			80,
-			() => 1,
+			() => 10,
+			(col) => col.key === "title",
 		),
-	).toEqual([30, 50]);
+	).toEqual([30, 10, 12]);
+});
+
+it.each([
+	[80, 70],
+	[25, 20],
+])("sizes an unsaved title in a %s-rem viewport to %s rem", (viewport, title) => {
 	expect(
 		resolveColumnWidths(
 			[
-				{ key: "title", visible: true, widthRem: 90 },
+				{ key: "title", visible: true },
 				{ key: "authors", visible: true },
 			],
-			40,
-			() => 1,
+			viewport,
+			(col) => (col.key === "title" ? 20 : 10),
+			(col) => col.key === "title",
 		),
-	).toEqual([90, 5]);
+	).toEqual([title, 10]);
+});
+
+it("uses the collapsed strip width and restores the saved width on expansion", () => {
+	const authors = { key: "authors" as const, visible: true, widthRem: 18 };
 	expect(
-		resolveColumnWidths(
-			[
-				{ key: "title", visible: true, widthRem: 20 },
-				{ key: "authors", visible: true, widthRem: 10 },
-			],
-			80,
-			() => 1,
-		),
-	).toEqual([20, 10]);
+		resolveColumnWidths([{ ...authors, collapsed: true }], 80, () => 10),
+	).toEqual([COLLAPSED_COLUMN_WIDTH_REM]);
+	expect(resolveColumnWidths([authors], 80, () => 10)).toEqual([18]);
 });
