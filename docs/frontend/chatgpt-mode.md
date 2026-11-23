@@ -12,6 +12,12 @@ Agentero 在主窗口右侧栏内嵌一个 ChatGPT 子 WebView，加载 `https:/
 
 既有 PDF Ask 卡片的外部聊天交接仍使用对应产品的网页提问入口。引用附件使用 [ChatGPT Web 的文件上传功能](https://help.openai.com/en/articles/8555545-uploading-files-and-audio-to-chatgpt)。
 
+## Claude 与 Gemini
+
+右侧栏 Chat 面板顶部的图标切换 ChatGPT、Claude（`https://claude.ai/new`）和 Gemini（`https://gemini.google.com/app`），控件 ID 为 `chat.site.chatgpt` / `chat.site.claude` / `chat.site.gemini`，选择保存在 `agentero.chatSite.v1`。每个站点各有一个子 WebView（`chatgpt-sidebar`、`claude-sidebar`、`gemini-sidebar`），同一时间只显示一个，切换不丢失其他站点的页面。三者与 Agentero 共用同一个 WebView2 profile 和进程级代理快照，不单独配置代理；网络代理沿用「设置 → 网络」的全局设置，修改后仍需重启。
+
+PDF Ask 卡片的「在 Claude 中提问」「在 Gemini 中提问」改为在侧栏打开对应站点。Claude 通过 `?q=` 预填问题；Gemini 没有公开的预填参数，问题只复制到剪贴板。引用的「附加」按钮只在 ChatGPT 显示（上传脚本只适配 chatgpt.com），Claude 和 Gemini 用「复制引用」。三个子 WebView 都不在 Tauri capability 中，没有 Agentero IPC。
+
 ## 信任边界
 
 - 主窗口只创建一个 `chatgpt-sidebar` 子 WebView。切换到 Agent 或收起右栏时，前端保留 WebView 并隐藏它；再次打开 ChatGPT 时恢复原页面与当前对话。主窗口销毁时子 WebView 一并销毁。

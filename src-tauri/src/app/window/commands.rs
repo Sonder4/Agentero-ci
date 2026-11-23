@@ -34,6 +34,10 @@ pub const SETTINGS_VAULT_REQUESTED_EVENT: &str = "settings:vault-requested";
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 const CHATGPT_URL: &str = "https://chatgpt.com/";
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
+const CLAUDE_URL: &str = "https://claude.ai/new";
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+const GEMINI_URL: &str = "https://gemini.google.com/app";
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 const CHATGPT_QUERY_MAX_BYTES: usize = 32 * 1024;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 static CHATGPT_WEBVIEW_OPEN_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -46,6 +50,42 @@ pub struct ChatGptSidebarBounds {
     y: f64,
     width: f64,
     height: f64,
+}
+
+/// Web chat site shown in the right rail. All sites share Agentero's WebView2
+/// profile and proxy snapshot; each keeps its own child WebView so switching
+/// sites preserves the other pages. None of the labels is in a Tauri
+/// capability, so the remote pages have no Agentero IPC.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatSidebarSite {
+    Chatgpt,
+    Claude,
+    Gemini,
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+impl ChatSidebarSite {
+    const ALL: [Self; 3] = [Self::Chatgpt, Self::Claude, Self::Gemini];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Chatgpt => CHATGPT_SIDEBAR_WEBVIEW_LABEL,
+            Self::Claude => "claude-sidebar",
+            Self::Gemini => "gemini-sidebar",
+        }
+    }
+
+    /// Start page, prefilled through the site's public `?q=` entry when it has
+    /// one. Gemini has none; the frontend leaves the prompt on the clipboard.
+    fn url(self, query: Option<&str>) -> Result<Url, String> {
+        match self {
+            Self::Chatgpt => chat_url(CHATGPT_URL, query),
+            Self::Claude => chat_url(CLAUDE_URL, query),
+            Self::Gemini => chat_url(GEMINI_URL, None),
+        }
+    }
 }
 
 /// Broadcast when a singleton child window closes (or fails to build).
@@ -93,8 +133,8 @@ fn raise_existing_window(window: &tauri::WebviewWindow) {
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-fn chatgpt_url(query: Option<&str>) -> Result<Url, String> {
-    let mut url = Url::parse(CHATGPT_URL).map_err(|_| "chatgpt_url_invalid".to_string())?;
+fn chat_url(base: &str, query: Option<&str>) -> Result<Url, String> {
+    let mut url = Url::parse(base).map_err(|_| "chatgpt_url_invalid".to_string())?;
     let Some(query) = query.map(str::trim).filter(|query| !query.is_empty()) else {
         return Ok(url);
     };
@@ -240,8 +280,9 @@ pub async fn window_new(app: AppHandle) -> Result<(), String> {
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-/// Open, position, and focus the ChatGPT child WebView embedded in Agentero's
-/// right rail. The child reuses the main window's persistent WebView2
+/// Open, position, and focus a web chat child WebView (ChatGPT by default,
+/// Claude or Gemini by `site`) embedded in Agentero's right rail; the other
+/// sites are hidden but keep their pages. The child reuses the main window's persistent WebView2
 /// environment and proxy snapshot. Its webview label is absent from Tauri
 /// capabilities, so the remote origin has no Agentero IPC, Vault, or document
 /// access. A query navigates the child through ChatGPT Web's `?q=` entry point.
@@ -253,9 +294,11 @@ pub async fn chatgpt_sidebar_open(
     app: AppHandle,
     query: Option<String>,
     bounds: ChatGptSidebarBounds,
+    site: Option<ChatSidebarSite>,
 ) -> Result<(), String> {
     let op = OpTimer::start("chatgpt_sidebar_open");
-    let url = match chatgpt_url(query.as_deref()) {
+    let site = site.unwrap_or(ChatSidebarSite::Chatgpt);
+    let url = match site.url(query.as_deref()) {
         Ok(url) => url,
         Err(error) => {
             op.finish_err_msg("url", &error);
@@ -272,7 +315,16 @@ pub async fn chatgpt_sidebar_open(
     };
     let _guard = CHATGPT_WEBVIEW_OPEN_LOCK.lock().await;
 
-    if let Some(webview) = app.get_webview(CHATGPT_SIDEBAR_WEBVIEW_LABEL) {
+    // One site is visible at a time; the others stay mounted with their pages.
+    for other in ChatSidebarSite::ALL {
+        if other != site {
+            if let Some(webview) = app.get_webview(other.label()) {
+                let _ = webview.hide();
+            }
+        }
+    }
+
+    if let Some(webview) = app.get_webview(site.label()) {
         webview
             .set_position(position)
             .map_err(|error| error.to_string())?;
@@ -284,7 +336,7 @@ pub async fn chatgpt_sidebar_open(
         if has_query {
             webview.set_focus().map_err(|error| error.to_string())?;
         }
-        op.finish_ok_extra("existing=true");
+        op.finish_ok_extra(format!("site={} existing=true", site.label()));
         return Ok(());
     }
 
@@ -293,10 +345,7 @@ pub async fn chatgpt_sidebar_open(
         .ok_or_else(|| "main_window_missing".to_string())?;
     let builder = app
         .state::<crate::core::webview::WebviewProxyConfig>()
-        .apply_webview(WebviewBuilder::new(
-            CHATGPT_SIDEBAR_WEBVIEW_LABEL,
-            WebviewUrl::External(url),
-        ))
+        .apply_webview(WebviewBuilder::new(site.label(), WebviewUrl::External(url)))
         // ChatGPT sign-in providers use window.open for OAuth. The default
         // popup path uses the same WebView environment and has no Agentero
         // capability. Restrict both paths to secure navigation.
@@ -319,7 +368,7 @@ pub async fn chatgpt_sidebar_open(
     if has_query {
         webview.set_focus().map_err(|error| error.to_string())?;
     }
-    op.finish_ok_extra("existing=false");
+    op.finish_ok_extra(format!("site={} existing=false", site.label()));
     Ok(())
 }
 
@@ -457,24 +506,28 @@ pub(super) async fn eval_chatgpt_script<R: tauri::Runtime, T: serde::de::Deseria
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-/// Hide the embedded ChatGPT WebView when the right rail is closed or another
-/// rail surface is active. The WebView and its page state remain mounted.
+/// Hide the embedded web chat WebViews when the right rail is closed or another
+/// rail surface is active. The WebViews and their page state remain mounted.
 #[tauri::command]
 #[specta::specta]
 pub fn chatgpt_sidebar_hide(app: AppHandle) -> Result<(), String> {
-    if let Some(webview) = app.get_webview(CHATGPT_SIDEBAR_WEBVIEW_LABEL) {
-        webview.hide().map_err(|error| error.to_string())?;
+    for site in ChatSidebarSite::ALL {
+        if let Some(webview) = app.get_webview(site.label()) {
+            webview.hide().map_err(|error| error.to_string())?;
+        }
     }
     Ok(())
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-/// Destroy the embedded ChatGPT WebView. Used only when the main page unloads.
+/// Destroy the embedded web chat WebViews. Used only when the main page unloads.
 #[tauri::command]
 #[specta::specta]
 pub fn chatgpt_sidebar_close(app: AppHandle) -> Result<(), String> {
-    if let Some(webview) = app.get_webview(CHATGPT_SIDEBAR_WEBVIEW_LABEL) {
-        webview.close().map_err(|error| error.to_string())?;
+    for site in ChatSidebarSite::ALL {
+        if let Some(webview) = app.get_webview(site.label()) {
+            webview.close().map_err(|error| error.to_string())?;
+        }
     }
     Ok(())
 }

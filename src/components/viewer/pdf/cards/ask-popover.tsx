@@ -33,8 +33,10 @@ import {
 import {
 	ChatGPTIcon,
 	ClaudeIcon,
+	GeminiIcon,
 	openInChatGPT,
 	openInClaude,
+	openInGemini,
 } from "@/components/agent/open-in-chat";
 import { Button } from "@/components/ui/button";
 import { Shimmer } from "@/components/ui/shimmer";
@@ -367,6 +369,11 @@ export function AskPopover({
 					label: t("pdfAsk.openInClaude"),
 					onClick: () => openInClaude(openInQuery),
 					icon: <ClaudeIcon className="size-3.5" />,
+				},
+				{
+					label: t("pdfAsk.openInGemini"),
+					onClick: () => openInGemini(openInQuery),
+					icon: <GeminiIcon className="size-3.5" />,
 				},
 				{
 					label: t("pdfAsk.delete"),

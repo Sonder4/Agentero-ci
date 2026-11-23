@@ -155,6 +155,7 @@
 		"editCancel": "Cancel",
 		"openInChatGPT": "Open in ChatGPT",
 		"openInClaude": "Open in Claude",
+		"openInGemini": "Open in Gemini",
 		"openInPrompt": "Please explain the following quoted passage from this paper."
 	},
 	"pdfExplain": {

@@ -425,9 +425,9 @@ export default function App() {
 		if (!isTauri()) return;
 		let cancelled = false;
 		let unlisten: (() => void) | undefined;
-		void listenChatGptOpenInMain(({ prompt, quote }) => {
+		void listenChatGptOpenInMain(({ prompt, quote, site }) => {
 			if (quote) addChatGptQuote(quote);
-			void openChatGptSidebar(prompt ?? undefined);
+			void openChatGptSidebar(prompt ?? undefined, site);
 		}).then((off) => {
 			if (cancelled) off();
 			else unlisten = off;

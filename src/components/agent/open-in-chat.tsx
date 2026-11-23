@@ -3,11 +3,10 @@
 import type { ComponentProps } from "react";
 
 import { openChatGptSidebar } from "@/lib/chatgpt/window";
-import { openExternalUrl } from "@/lib/core/open-external";
 
 /**
- * Open-in-Chat: send a text query to ChatGPT's embedded right rail or to a
- * platform that opens through the system browser handler.
+ * Open-in-Chat: send a text query to a web chat (ChatGPT, Claude or Gemini)
+ * in Agentero's embedded right rail.
  */
 
 export function ChatGPTIcon(props: ComponentProps<"svg">) {
@@ -28,10 +27,24 @@ export function ClaudeIcon(props: ComponentProps<"svg">) {
 	);
 }
 
+export function GeminiIcon(props: ComponentProps<"svg">) {
+	return (
+		<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
+			<title>Gemini</title>
+			<path d="M12 0C12 6.627 17.373 12 24 12C17.373 12 12 17.373 12 24C12 17.373 6.627 12 0 12C6.627 12 12 6.627 12 0Z" />
+		</svg>
+	);
+}
+
 export function openInChatGPT(query: string): void {
 	void openChatGptSidebar(query);
 }
 
 export function openInClaude(query: string): void {
-	openExternalUrl(`https://claude.ai/new?q=${encodeURIComponent(query)}`);
+	void openChatGptSidebar(query, "claude");
+}
+
+/** Gemini has no prefill URL; the query is left on the clipboard. */
+export function openInGemini(query: string): void {
+	void openChatGptSidebar(query, "gemini");
 }

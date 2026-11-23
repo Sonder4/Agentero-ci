@@ -4,6 +4,8 @@ import type { SelectionContext } from "@/lib/agent/selection-store";
 import {
 	addChatGptQuote,
 	type ChatGptQuote,
+	type ChatSite,
+	isChatSite,
 	requestChatGptSidebar,
 } from "@/lib/chatgpt/store";
 import { copyTextToClipboard } from "@/lib/core/clipboard";
@@ -14,7 +16,12 @@ import { basenameOf } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import { openRightTabInRail } from "@/lib/shell/ui-store";
 
-const CHATGPT_WEB_URL = "https://chatgpt.com/";
+const CHAT_SITE_WEB_URL: Record<ChatSite, string> = {
+	chatgpt: "https://chatgpt.com/",
+	claude: "https://claude.ai/new",
+	gemini: "https://gemini.google.com/app",
+};
+const CHATGPT_WEB_URL = CHAT_SITE_WEB_URL.chatgpt;
 const MAX_PROMPT_BYTES = 24 * 1024;
 const MAX_SOURCE_BYTES = 4 * 1024;
 export const CHATGPT_OPEN_IN_MAIN_EVENT = "chatgpt:open-in-main";
@@ -24,6 +31,8 @@ const utf8Decoder = new TextDecoder();
 export type ChatGptOpenInMainPayload = {
 	prompt: string | null;
 	quote?: Omit<ChatGptQuote, "id">;
+	/** Omitted: keep the site currently shown in the main window rail. */
+	site?: ChatSite;
 };
 
 export type ChatGptSelectionSource = Partial<
@@ -84,13 +93,18 @@ export function chatGptSourceUrl(
 	}
 }
 
-function externalChatGptUrl(query: string | undefined): string {
-	if (!query) return CHATGPT_WEB_URL;
-	return `${CHATGPT_WEB_URL}?q=${encodeURIComponent(query)}`;
+function externalChatUrl(site: ChatSite, query: string | undefined): string {
+	const base = CHAT_SITE_WEB_URL[site];
+	// Gemini has no public prefill parameter; the prompt is on the clipboard.
+	if (!query || site === "gemini") return base;
+	return `${base}?q=${encodeURIComponent(query)}`;
 }
 
-function presentChatGptSidebar(prompt: string | undefined): void {
-	requestChatGptSidebar(prompt);
+function presentChatGptSidebar(
+	prompt: string | undefined,
+	site?: ChatSite,
+): void {
+	requestChatGptSidebar(prompt, site);
 	openRightTabInRail("chatgpt");
 }
 
@@ -109,24 +123,33 @@ async function requestMainWindowOpen(
 	await main.setFocus();
 }
 
-/** Open ChatGPT in Agentero's shared-profile right rail and prepare a prompt. */
-export async function openChatGptSidebar(query?: string): Promise<void> {
+/**
+ * Open a web chat (ChatGPT unless `site` says otherwise) in Agentero's
+ * shared-profile right rail and prepare a prompt.
+ */
+export async function openChatGptSidebar(
+	query?: string,
+	site?: ChatSite,
+): Promise<void> {
 	const trimmed = query?.trim();
 	const prompt = trimmed ? clipUtf8(trimmed, MAX_PROMPT_BYTES) : undefined;
 	if (!isTauri()) {
 		if (prompt) await copyTextToClipboard(prompt);
-		openExternalUrl(externalChatGptUrl(prompt));
+		openExternalUrl(externalChatUrl(site ?? "chatgpt", prompt));
 		return;
 	}
 	try {
 		if (getCurrentWindow().label !== "main") {
-			await requestMainWindowOpen({ prompt: prompt ?? null });
+			await requestMainWindowOpen({
+				prompt: prompt ?? null,
+				...(site ? { site } : {}),
+			});
 			return;
 		}
 		if (prompt && !(await copyTextToClipboard(prompt))) {
 			notifyError(i18n.t("viewer:selection.chatGptClipboardUnavailable"));
 		}
-		presentChatGptSidebar(prompt);
+		presentChatGptSidebar(prompt, site);
 	} catch (error) {
 		notifyError(errorText(error));
 	}
@@ -184,6 +207,7 @@ export async function listenChatGptOpenInMain(
 		(event) => {
 			const payload = event.payload;
 			if (!payload) return;
+			if (payload.site != null && !isChatSite(payload.site)) return;
 			if (payload.quote) {
 				if (
 					typeof payload.quote.text === "string" &&
