@@ -236,16 +236,22 @@ export function ZoteroMigrateDialog({
 		return { idToPath, inclusive };
 	}, [scan]);
 
+	const normalizedQuery = query.trim().toLowerCase();
+	const filtersActive = normalizedQuery !== "" || collFilter !== "all";
 	const filtered = useMemo(() => {
 		if (!scan) return [];
-		const q = query.trim().toLowerCase();
 		const selectedPath =
 			collectionInfo && typeof collFilter === "number" && collFilter !== 0
 				? collectionInfo.idToPath.get(collFilter)
 				: undefined;
 		const prefix = selectedPath !== undefined ? `${selectedPath}/` : undefined;
 		return scan.items.filter((it) => {
-			if (q && !it.title.toLowerCase().includes(q)) return false;
+			if (
+				normalizedQuery &&
+				!it.title.toLowerCase().includes(normalizedQuery)
+			) {
+				return false;
+			}
 			if (collFilter === "all") return true;
 			if (collFilter === 0) return it.collections.length === 0;
 			// A folder selection includes every descendant folder's papers.
@@ -259,20 +265,24 @@ export function ZoteroMigrateDialog({
 			}
 			return it.collections.includes(collFilter);
 		});
-	}, [scan, query, collFilter, collectionInfo]);
-	// A paper unit has one physical folder. Count the entries that would be
-	// visible in more than one Zotero collection so the user can make an
-	// informed choice before recreating the collection tree as folders.
+	}, [scan, normalizedQuery, collFilter, collectionInfo]);
+	// Filtering leaves checkbox state intact. Only visible, checked rows migrate.
+	const migrationItems = useMemo(
+		() => filtered.filter((it) => selectedItems.has(it.id)),
+		[filtered, selectedItems],
+	);
+	// A paper unit has one physical folder. Count the selected entries that would
+	// be visible in more than one Zotero collection before recreating the tree.
 	const multiCollectionCount = useMemo(
 		() =>
-			scan?.items.filter(
+			migrationItems.filter(
 				(item) => item.itemType !== "note" && item.collections.length > 1,
-			).length ?? 0,
-		[scan],
+			).length,
+		[migrationItems],
 	);
 
 	const allFilteredSelected =
-		filtered.length > 0 && filtered.every((it) => selectedItems.has(it.id));
+		filtered.length > 0 && migrationItems.length === filtered.length;
 	const toggleItem = (id: number) =>
 		setSelectedItems((prev) => {
 			const next = new Set(prev);
@@ -288,8 +298,13 @@ export function ZoteroMigrateDialog({
 			return next;
 		});
 
+	const hasMigrationItems = migrationItems.length > 0;
 	const handleMigrate = async () => {
-		if (!vaultPath || !dir || !scan) return;
+		if (busy || !vaultPath || !dir || !scan || !hasMigrationItems) return;
+		const includeItems =
+			!filtersActive && migrationItems.length === scan.items.length
+				? undefined
+				: migrationItems.map((it) => it.id);
 		saveOpts({
 			copyPdfs,
 			preserveCollections,
@@ -299,7 +314,7 @@ export function ZoteroMigrateDialog({
 		});
 		setBusy(true);
 		setError(null);
-		setProgress({ current: 0, total: selectedItems.size });
+		setProgress({ current: 0, total: migrationItems.length });
 		try {
 			const res = await runLocalActivity(
 				{
@@ -323,10 +338,7 @@ export function ZoteroMigrateDialog({
 						preserveCollections,
 						migrateNotes,
 						migrateAnnotations,
-						includeItems:
-							selectedItems.size === scan.items.length
-								? undefined
-								: Array.from(selectedItems),
+						includeItems,
 						// Multi-folder items land inside the folder being imported,
 						// not in some deeper unrelated branch.
 						preferCollection:
@@ -354,9 +366,6 @@ export function ZoteroMigrateDialog({
 			setBusy(false);
 		}
 	};
-
-	const migrateDisabled =
-		busy || !scan || !vaultPath || selectedItems.size === 0;
 
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
@@ -560,14 +569,15 @@ export function ZoteroMigrateDialog({
 											<div className="flex items-center gap-2">
 												<span className="text-muted-foreground text-xs tabular-nums">
 													{t("sidebar:zoteroMigrate.selectedCount", {
-														sel: selectedItems.size,
-														total: scan.items.length,
+														sel: migrationItems.length,
+														total: filtered.length,
 													})}
 												</span>
 												<button
 													type="button"
 													className="text-muted-foreground text-xs hover:text-foreground"
 													onClick={toggleFiltered}
+													data-ui-action="zotero.migration.toggle-selection"
 													disabled={busy || filtered.length === 0}
 												>
 													{allFilteredSelected
@@ -734,7 +744,8 @@ export function ZoteroMigrateDialog({
 									type="button"
 									className="gap-1.5"
 									onClick={() => void handleMigrate()}
-									disabled={migrateDisabled}
+									data-ui-action="zotero.migration.start"
+									disabled={busy || !vaultPath || !dir || !hasMigrationItems}
 								>
 									{busy ? (
 										<Loader2 className="size-3.5 animate-spin" />
