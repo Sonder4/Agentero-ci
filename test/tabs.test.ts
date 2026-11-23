@@ -8,6 +8,8 @@ import { LIBRARY_VIRTUAL_PATH } from "@/lib/paper/api";
 import { paperMetaChange } from "@/lib/paper/library-actions";
 import { libraryStore, setLibraryPapers } from "@/lib/paper/library-store";
 import type { PaperMetadata } from "@/lib/paper/types";
+import * as settingsModule from "@/lib/settings";
+import { DEFAULT_SETTINGS } from "@/lib/settings/store";
 import { toggleSidebar, uiStore } from "@/lib/shell/ui-store";
 import { vaultStore } from "@/lib/vault/store";
 import {
@@ -1396,6 +1398,12 @@ describe("Notes layout actions", () => {
 				notesPath: nextNotesPath,
 			}),
 		);
+		// Notes no longer open by default (3a245be96); this test covers the
+		// two-column placement when the user has turned auto-open on.
+		vi.spyOn(settingsModule, "loadSettings").mockReturnValue({
+			...DEFAULT_SETTINGS,
+			autoOpenPaperNotes: true,
+		});
 		try {
 			setTabs([paper, notes]);
 			setActiveTabId(notes.id);
