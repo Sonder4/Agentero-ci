@@ -46,6 +46,7 @@ import { cn } from "@/lib/core/utils";
 
 const COMPOSER_DEFAULT_HEIGHT_PX = 208;
 const COMPOSER_MIN_HEIGHT_PX = 88;
+/** Ceiling only until the panel body is measured; then the transcript floor wins. */
 const COMPOSER_MAX_HEIGHT_PX = 360;
 const COMPOSER_COMPACT_THRESHOLD_PX = 160;
 /** Below this app window height, prefer compact as the starting composer size. */
@@ -133,6 +134,10 @@ export const AgentPanel = memo(function AgentPanel({
 	const [composerHeightPx, setComposerHeightPx] = useState(
 		initialComposerHeightPx,
 	);
+	// Until the user resizes, the composer hugs its content (height is only a
+	// cap). After a drag / key resize it holds the chosen height; double-click
+	// the handle to go back to auto.
+	const [composerHeightPinned, setComposerHeightPinned] = useState(false);
 	// Track short-window edge so we only auto-collapse once when crossing below
 	// the threshold — never lock the user out of dragging back to expanded.
 	const windowWasShortRef = useRef(
@@ -146,10 +151,7 @@ export const AgentPanel = memo(function AgentPanel({
 			bodyHeight > 0
 				? Math.max(
 						COMPOSER_MIN_HEIGHT_PX,
-						Math.min(
-							COMPOSER_MAX_HEIGHT_PX,
-							bodyHeight - TRANSCRIPT_MIN_HEIGHT_PX,
-						),
+						bodyHeight - TRANSCRIPT_MIN_HEIGHT_PX,
 					)
 				: COMPOSER_MAX_HEIGHT_PX;
 		return Math.min(Math.max(height, COMPOSER_MIN_HEIGHT_PX), availableMax);
@@ -172,15 +174,25 @@ export const AgentPanel = memo(function AgentPanel({
 		return () => window.removeEventListener("resize", handleResize);
 	}, [clampComposerHeight]);
 
+	/** Rendered composer height, so a resize starts where the box really is. */
+	const measureComposerHeight = useCallback(() => {
+		const shell = bodyRef.current?.querySelector<HTMLElement>(
+			"[data-composer-drop-shell]",
+		);
+		const measured = shell?.getBoundingClientRect().height ?? 0;
+		return measured > 0 ? measured : composerHeightPx;
+	}, [composerHeightPx]);
+
 	const onComposerResizePointerDown = useCallback(
 		(event: ReactPointerEvent<HTMLButtonElement>) => {
 			if (event.button !== 0) return;
 			event.preventDefault();
 			const startY = event.clientY;
-			const startHeight = composerHeightPx;
+			const startHeight = measureComposerHeight();
 
 			const handlePointerMove = (moveEvent: PointerEvent) => {
 				const deltaY = startY - moveEvent.clientY;
+				setComposerHeightPinned(true);
 				setComposerHeightPx(clampComposerHeight(startHeight + deltaY));
 			};
 			const handlePointerUp = () => {
@@ -191,49 +203,45 @@ export const AgentPanel = memo(function AgentPanel({
 			window.addEventListener("pointermove", handlePointerMove);
 			window.addEventListener("pointerup", handlePointerUp, { once: true });
 		},
-		[clampComposerHeight, composerHeightPx],
+		[clampComposerHeight, measureComposerHeight],
 	);
 	const onComposerResizeKeyDown = useCallback(
 		(event: ReactKeyboardEvent<HTMLButtonElement>) => {
 			const smallStep = event.shiftKey ? 32 : 16;
 			const largeStep = 64;
+			let next: ((height: number) => number) | null = null;
 			switch (event.key) {
 				case "ArrowUp":
-					event.preventDefault();
-					setComposerHeightPx((height) =>
-						clampComposerHeight(height + smallStep),
-					);
+					next = (height) => height + smallStep;
 					break;
 				case "ArrowDown":
-					event.preventDefault();
-					setComposerHeightPx((height) =>
-						clampComposerHeight(height - smallStep),
-					);
+					next = (height) => height - smallStep;
 					break;
 				case "PageUp":
-					event.preventDefault();
-					setComposerHeightPx((height) =>
-						clampComposerHeight(height + largeStep),
-					);
+					next = (height) => height + largeStep;
 					break;
 				case "PageDown":
-					event.preventDefault();
-					setComposerHeightPx((height) =>
-						clampComposerHeight(height - largeStep),
-					);
+					next = (height) => height - largeStep;
 					break;
 				case "Home":
-					event.preventDefault();
-					setComposerHeightPx(clampComposerHeight(COMPOSER_MIN_HEIGHT_PX));
+					next = () => COMPOSER_MIN_HEIGHT_PX;
 					break;
 				case "End":
-					event.preventDefault();
-					setComposerHeightPx(clampComposerHeight(COMPOSER_MAX_HEIGHT_PX));
+					// Clamped to whatever the transcript floor leaves.
+					next = () => Number.POSITIVE_INFINITY;
 					break;
 			}
+			if (!next) return;
+			event.preventDefault();
+			setComposerHeightPinned(true);
+			setComposerHeightPx(clampComposerHeight(next(measureComposerHeight())));
 		},
-		[clampComposerHeight],
+		[clampComposerHeight, measureComposerHeight],
 	);
+	const resetComposerHeight = useCallback(() => {
+		setComposerHeightPinned(false);
+		setComposerHeightPx(clampComposerHeight(initialComposerHeightPx()));
+	}, [clampComposerHeight]);
 	// Compact is driven only by composer height so the resize handle can always
 	// leave or re-enter compact, even when the app window is short.
 	const composerCompact = composerHeightPx <= COMPOSER_COMPACT_THRESHOLD_PX;
@@ -241,6 +249,8 @@ export const AgentPanel = memo(function AgentPanel({
 	const composerDisplayHeightPx = composerCompact
 		? undefined
 		: composerHeightPx;
+	// Once resized, the expanded composer occupies that height even when empty.
+	const composerFillHeight = composerHeightPinned && !composerCompact;
 
 	const {
 		selectedPaperMeta,
@@ -499,7 +509,7 @@ export const AgentPanel = memo(function AgentPanel({
 				>
 					<span
 						className={cn(
-							"min-w-0 truncate text-sm font-medium",
+							"min-w-0 truncate text-xs font-medium",
 							// Frameless shell: the whole title area drags the window.
 							captionInRail && "block flex-1 self-stretch content-center",
 						)}
@@ -585,6 +595,7 @@ export const AgentPanel = memo(function AgentPanel({
 								className="group relative block h-2 w-full shrink-0 cursor-row-resize touch-none border-foreground/10 border-t focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
 								onPointerDown={onComposerResizePointerDown}
 								onKeyDown={onComposerResizeKeyDown}
+								onDoubleClick={resetComposerHeight}
 							>
 								<div className="-translate-x-1/2 -translate-y-1/2 absolute top-1/2 left-1/2 h-px w-12 rounded-full bg-border transition-colors group-hover:bg-foreground/35 group-active:bg-foreground/45" />
 							</button>
@@ -629,6 +640,7 @@ export const AgentPanel = memo(function AgentPanel({
 								wide={wide}
 								autoFocus={autoFocus}
 								heightPx={composerDisplayHeightPx}
+								fillHeight={composerFillHeight}
 								compact={composerCompact}
 								activeTabIsRunning={activeTabIsRunning}
 								switching={switching}

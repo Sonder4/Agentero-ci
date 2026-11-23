@@ -1382,7 +1382,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 											</Shimmer>
 										) : (
 											<>
-												<h3 className="mb-1 px-2 font-medium text-sm">
+												<h3 className="mb-0.5 px-2 font-medium text-muted-foreground text-xs">
 													{t("suggestions.heading")}
 												</h3>
 												{suggestions.map((item) => {
@@ -1393,7 +1393,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 															suggestion={label}
 															variant="ghost"
 															data-ui-action={`agent.suggestion.${item.key}`}
-															className="h-auto w-full justify-start whitespace-normal rounded-md px-2 py-1.5 text-left font-normal text-muted-foreground hover:bg-muted/55 hover:text-foreground"
+															className="h-auto w-full justify-start whitespace-normal rounded-md px-2 py-1 text-left font-normal text-muted-foreground text-xs leading-5 hover:bg-muted/55 hover:text-foreground"
 															onClick={(value) =>
 																onSendSuggestion(value, item.workflow)
 															}

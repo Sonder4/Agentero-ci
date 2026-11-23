@@ -181,6 +181,8 @@ export type AgentComposerProps = {
 	permissionRequest: PermissionRequest | null;
 	onPermissionDismiss: (id: string) => void;
 	heightPx?: number;
+	/** Occupy `heightPx` instead of only capping at it (user resized). */
+	fillHeight?: boolean;
 	compact?: boolean;
 	/** Full-page surface: extra horizontal inset around the input shell. */
 	wide?: boolean;
@@ -243,6 +245,7 @@ export function AgentComposer(props: AgentComposerProps) {
 	const {
 		autoFocus,
 		heightPx,
+		fillHeight = false,
 		compact = false,
 		wide = false,
 		activeTabIsRunning,
@@ -454,6 +457,7 @@ export function AgentComposer(props: AgentComposerProps) {
 						inputGroupClassName={cn(
 							"!flex min-h-0 !flex-col overflow-hidden rounded-xl border border-foreground/20 bg-background shadow-none transition-[background-color,box-shadow,border-color] duration-150",
 							"max-h-[var(--agent-composer-cap,16rem)]",
+							fillHeight && heightPx != null && "h-[var(--agent-composer-cap)]",
 							// Keep the same surface while any child is disabled or a run is
 							// in progress — never dim / recolor the composer for "processing".
 							"has-disabled:bg-transparent has-disabled:opacity-100 dark:has-disabled:bg-input/30 dark:bg-background",

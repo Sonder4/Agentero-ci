@@ -90,7 +90,8 @@ export function ComposerWorkingDir() {
 				data-ui-action="agent.workingDir.current"
 			>
 				<Folder className="size-3.5 shrink-0" aria-hidden />
-				<span className="truncate">{label}</span>
+				{/* Narrow composer: folder icon only; the full path stays in title/aria. */}
+				<span className="hidden truncate @md/composer:block">{label}</span>
 			</span>
 		);
 	}
@@ -158,7 +159,7 @@ export function ComposerWorkingDir() {
 					className="min-w-0 max-w-[7rem] gap-1 px-1.5 text-muted-foreground text-xs"
 				>
 					<Folder className="size-3.5 shrink-0" aria-hidden />
-					<span className="truncate">{label}</span>
+					<span className="hidden truncate @md/composer:block">{label}</span>
 				</InputGroupButton>
 			</PopoverTrigger>
 			<PopoverContent
