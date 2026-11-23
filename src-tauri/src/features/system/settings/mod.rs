@@ -713,6 +713,51 @@ impl AppSettingsStore {
         Ok(Some(redacted))
     }
 
+    /// Raw GitHub credential for Host requests; UI masks count as unset.
+    pub fn github_token(&self) -> Option<String> {
+        let guard = self.inner.lock().ok()?;
+        let token = guard.github_token.trim();
+        if token.is_empty() || is_translate_api_key_mask(token) {
+            None
+        } else {
+            Some(token.to_string())
+        }
+    }
+
+    /// Import a validated Host credential without overwriting concurrent edits.
+    pub fn import_github_token(
+        &self,
+        token: String,
+        expected: Option<&str>,
+    ) -> Result<AppSettings, AppError> {
+        let lock = crate::core::fs::SidecarLock::acquire(&self.path)?;
+        self.ensure_disk_revision_is_current()?;
+        ensure_settings_file_supported(&self.path)?;
+        let redacted = {
+            let mut guard = self
+                .inner
+                .lock()
+                .map_err(|_| AppError::message("settings lock poisoned"))?;
+            if guard.github_token.trim() != expected.unwrap_or("") {
+                return Err(AppError::domain(
+                    "forge_auth_changed",
+                    "GitHub connection changed while importing",
+                ));
+            }
+            let mut next = guard.clone();
+            next.github_token = token.trim().to_string();
+            persist(&self.path, &next)?;
+            if let Ok(mut revision) = self.last_disk_revision.lock() {
+                *revision = disk_revision(&self.path).ok().flatten();
+            }
+            *guard = next.clone();
+            redact_secrets(next)
+        };
+        drop(lock);
+        self.notify(&redacted);
+        Ok(redacted)
+    }
+
     /// Resolve the configured EasyScholar key. Returns None when unset or when
     /// the stored value is a UI mask (`*`-only), so probes never send masks.
     pub fn easy_scholar_key(&self) -> Option<String> {
@@ -855,6 +900,7 @@ pub fn layout_provider_settings_key(provider: &str) -> Option<&'static str> {
 
 /// Replace non-empty secrets with same-length `*` masks.
 fn redact_secrets(mut settings: AppSettings) -> AppSettings {
+    settings.github_token = mask_translate_api_key(&settings.github_token);
     for cfg in settings.translate.provider_configs.values_mut() {
         if !cfg.api_key.trim().is_empty() {
             cfg.api_key = mask_translate_api_key(&cfg.api_key);
@@ -885,6 +931,9 @@ fn redact_secrets(mut settings: AppSettings) -> AppSettings {
 
 /// Apply incoming configs while preserving secrets when the UI sends the mask.
 fn merge_secrets(incoming: &mut AppSettings, previous: &AppSettings) {
+    if is_translate_api_key_mask(&incoming.github_token) {
+        incoming.github_token = previous.github_token.clone();
+    }
     for (id, cfg) in incoming.translate.provider_configs.iter_mut() {
         if is_translate_api_key_mask(&cfg.api_key) {
             if let Some(prev) = previous.translate.provider_configs.get(id) {
@@ -942,6 +991,7 @@ fn sync_institution_proxy(settings: &AppSettings) {
 }
 
 fn normalize(s: &mut AppSettings) {
+    s.github_token = s.github_token.trim().to_string();
     if s.connector_port == 0 {
         s.connector_port = default_connector_port();
     }

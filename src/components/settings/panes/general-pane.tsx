@@ -57,6 +57,7 @@ import { notesTemplateSeed } from "@/lib/vault/note-template";
 import { ConnectorSettingsBlock } from "./general/connector-settings-block";
 import { EasyScholarSettingsBlock } from "./general/easy-scholar-settings-block";
 import { FinderIntegrationRow } from "./general/finder-integration-row";
+import { GitHubSettings } from "./general/github-settings";
 import { GoogleDriveSettingsBlock } from "./general/google-drive-settings-block";
 import { McpSettingsBlock } from "./general/mcp-settings-block";
 import { PrivacySettingsBlock } from "./general/privacy-settings-block";
@@ -675,6 +676,9 @@ export function GeneralPane({
 			</SettingsSectionLabel>
 			<ConnectorSettingsBlock settings={settings} patch={patch} />
 			<GoogleDriveSettingsBlock vaultPath={vaultPath} />
+			{hostContext.kind === "local" && (
+				<GitHubSettings savedToken={settings.githubToken} />
+			)}
 			<EasyScholarSettingsBlock
 				savedKey={settings.easyScholarKey}
 				keyDraft={easyScholarKeyDraft}

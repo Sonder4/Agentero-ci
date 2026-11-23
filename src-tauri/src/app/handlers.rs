@@ -190,6 +190,12 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::plugin_list,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::forge::github_auth_status,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::forge::github_auth_test,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::forge::github_auth_import_gh,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::google_drive::gdrive_accounts,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::google_drive::gdrive_connect,

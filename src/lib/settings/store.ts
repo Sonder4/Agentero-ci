@@ -367,6 +367,10 @@ function normalizePartial(
 	) {
 		merged.agentPermissionMode = parsed.agentYolo ? "auto" : "restricted";
 	}
+	merged.githubToken =
+		typeof parsed.githubToken === "string"
+			? parsed.githubToken.trim()
+			: DEFAULT_SETTINGS.githubToken;
 	if (typeof parsed.easyScholarKey !== "string") {
 		merged.easyScholarKey = DEFAULT_SETTINGS.easyScholarKey;
 	} else {

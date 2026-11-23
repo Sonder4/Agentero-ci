@@ -5,6 +5,7 @@
 //! CLI and migrated code; the desktop Host calls the semantic paths directly.
 
 pub mod context;
+pub mod forge;
 pub mod google_drive;
 pub mod lifecycle;
 pub mod managed_mcp;

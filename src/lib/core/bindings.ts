@@ -25,6 +25,8 @@ export const commands = {
 	shortcutOverrides?: { [key in string]: ShortcutBinding_Deserialize | null },
 	/**  EasyScholar key for journal ranking and impact-factor lookups. */
 	easyScholarKey?: string,
+	/**  GitHub access token. Only the Host resolves its plaintext value. */
+	githubToken?: string,
 	/**  知乎开放平台 Access Secret（内置「知乎」Agent 的直答 / 检索凭证）。 */
 	zhihuAccessSecret?: string,
 	networkProxyEnabled?: boolean,
@@ -663,6 +665,9 @@ export const commands = {
 	setMenuShortcutRecording: (recording: boolean) => typedError<null, string>(__TAURI_INVOKE("set_menu_shortcut_recording", { recording })),
 	pluginEditorState: (vaultPath: string, paths: string[]) => typedError<null, string>(__TAURI_INVOKE("plugin_editor_state", { vaultPath, paths })),
 	pluginList: (vaultPath: string) => typedError<Json, string>(__TAURI_INVOKE("plugin_list", { vaultPath })),
+	githubAuthStatus: () => __TAURI_INVOKE<ApiResult<GitHubAuthStatus>>("github_auth_status"),
+	githubAuthTest: () => __TAURI_INVOKE<ApiResult<ForgeAccount>>("github_auth_test"),
+	githubAuthImportGh: () => __TAURI_INVOKE<ApiResult<ForgeAccount>>("github_auth_import_gh"),
 	gdriveAccounts: () => typedError<DriveAccount[], string>(__TAURI_INVOKE("gdrive_accounts")),
 	gdriveConnect: (clientId: string, clientSecret: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_connect", { clientId, clientSecret })),
 	gdriveRename: (accountId: string, nickname: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_rename", { accountId, nickname })),
@@ -1939,6 +1944,8 @@ export type AppSettings_Deserialize = {
 	shortcutOverrides?: { [key in string]: ShortcutBinding_Deserialize | null },
 	/**  EasyScholar key for journal ranking and impact-factor lookups. */
 	easyScholarKey?: string,
+	/**  GitHub access token. Only the Host resolves its plaintext value. */
+	githubToken?: string,
 	/**  知乎开放平台 Access Secret（内置「知乎」Agent 的直答 / 检索凭证）。 */
 	zhihuAccessSecret?: string,
 	networkProxyEnabled?: boolean,
@@ -2101,6 +2108,8 @@ export type AppSettings_Serialize = {
 	shortcutOverrides: { [key in string]: ShortcutBinding_Serialize | null },
 	/**  EasyScholar key for journal ranking and impact-factor lookups. */
 	easyScholarKey: string,
+	/**  GitHub access token. Only the Host resolves its plaintext value. */
+	githubToken: string,
 	/**  知乎开放平台 Access Secret（内置「知乎」Agent 的直答 / 检索凭证）。 */
 	zhihuAccessSecret: string,
 	networkProxyEnabled: boolean,
@@ -3656,6 +3665,12 @@ export type FinderServiceStatus = {
 	message: string | null,
 };
 
+export type ForgeAccount = {
+	id: string,
+	login: string,
+	name: string | null,
+};
+
 /**
  *  An atomic update to one frontend preference. `expected` protects a
  *  concurrent CLI or desktop edit; migration can insert missing keys only.
@@ -3683,6 +3698,13 @@ export type FsDirEntry = {
 	isFile: boolean,
 	/**  Vault-relative path using `/`. */
 	path: string,
+};
+
+export type GitHubAuthStatus = {
+	configured: boolean,
+	account: ForgeAccount | null,
+	ghCliAuthenticated: boolean,
+	problem: string | null,
 };
 
 export type GraphApplyPathsArgs = {

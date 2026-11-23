@@ -148,6 +148,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	frontendPreferences: {},
 	shortcutOverrides: {},
 	easyScholarKey: "",
+	githubToken: "",
 	zhihuAccessSecret: "",
 	institutionProxyPrefix: "",
 	institutionProxyCookie: "",

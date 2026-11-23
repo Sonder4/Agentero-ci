@@ -1411,6 +1411,25 @@
 		"permission": "Allow Agentero to control Microsoft Word in macOS System Settings → Privacy & Security → Automation.",
 		"failed": "Word integration failed: {{detail}}"
 	},
+	"github": {
+		"title": "GitHub",
+		"checking": "Checking…",
+		"connected": "Connected",
+		"unavailable": "Unavailable",
+		"configured": "Token saved",
+		"disconnected": "Not connected",
+		"connectionStatus": "GitHub connection status",
+		"test": "Test connection",
+		"disconnect": "Disconnect",
+		"token": "Personal access token",
+		"tokenSaved": "Token saved; enter to replace",
+		"tokenPlaceholder": "Enter a GitHub token",
+		"save": "Save",
+		"ghCli": "GitHub CLI",
+		"importGh": "Import local gh login",
+		"ghUnavailable": "No local gh login",
+		"failed": "GitHub request failed. Check the token, permissions and network."
+	},
 	"googleDrive": {
 		"title": "Google Drive",
 		"configure": "Configure",

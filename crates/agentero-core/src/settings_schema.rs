@@ -95,6 +95,9 @@ pub struct AppSettings {
     /// EasyScholar key for journal ranking and impact-factor lookups.
     #[serde(default)]
     pub easy_scholar_key: String,
+    /// GitHub access token. Only the Host resolves its plaintext value.
+    #[serde(default)]
+    pub github_token: String,
     /// 知乎开放平台 Access Secret（内置「知乎」Agent 的直答 / 检索凭证）。
     #[serde(default)]
     pub zhihu_access_secret: String,
@@ -585,6 +588,7 @@ impl Default for AppSettings {
             frontend_preferences: HashMap::new(),
             shortcut_overrides: HashMap::new(),
             easy_scholar_key: String::new(),
+            github_token: String::new(),
             zhihu_access_secret: String::new(),
             update_channel: UpdateChannel::Stable,
             update_automatically: true,
