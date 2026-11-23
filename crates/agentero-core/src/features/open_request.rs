@@ -41,6 +41,8 @@ pub const UI_ACTION_CHATGPT: &str = "chatgpt";
 pub const UI_ACTION_WAIT: &str = "wait";
 /// Set a slider value; `path` carries [`UiSlideSpec`].
 pub const UI_ACTION_SLIDE: &str = "slide";
+/// Reveal a rendered control without activating it.
+pub const UI_ACTION_SCROLL: &str = "scroll";
 /// Capture the native window to a PNG next to the request file.
 pub const UI_ACTION_SCREENSHOT: &str = "screenshot";
 /// Wait until the Host job queue stays empty; `path` carries [`UiIdleSpec`].
@@ -52,6 +54,7 @@ pub const LOCAL_UI_ACTIONS: &[&str] = &[
     "shortcut",
     "command",
     "click",
+    UI_ACTION_SCROLL,
     "key",
     "fill",
     UI_ACTION_WAIT,
@@ -796,7 +799,8 @@ fn local_ui_id(req: &UiRequestPayload) -> Result<uuid::Uuid, AppError> {
         return Err(AppError::message("invalid or missing UI action target"));
     }
     if req.section.as_ref().is_some_and(|index| {
-        req.action != "click" || index.parse::<usize>().ok().is_none_or(|index| index == 0)
+        !matches!(req.action.as_str(), "click" | UI_ACTION_SCROLL)
+            || index.parse::<usize>().ok().is_none_or(|index| index == 0)
     }) {
         return Err(AppError::message(
             "control occurrence must be a positive integer",

@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use agentero_core::features::open_request::{
     local_ui_screenshot_path, write_local_ui_request, UiIdleSpec, UiRequestPayload, UiSlideSpec,
-    UiWaitSpec, UI_ACTION_CHATGPT, UI_ACTION_SCREENSHOT, UI_ACTION_SLIDE, UI_ACTION_WAIT,
-    UI_ACTION_WAIT_IDLE, UI_WAIT_MAX_MS,
+    UiWaitSpec, UI_ACTION_CHATGPT, UI_ACTION_SCREENSHOT, UI_ACTION_SCROLL, UI_ACTION_SLIDE,
+    UI_ACTION_WAIT, UI_ACTION_WAIT_IDLE, UI_WAIT_MAX_MS,
 };
 
 /// Window ids `agentero ui window` may target (mirrors the desktop frontend's
@@ -50,6 +50,14 @@ pub enum UiCmd {
         /// Open the control's in-app context menu.
         #[arg(long)]
         right: bool,
+        #[arg(long, default_value = "main")]
+        window: String,
+    },
+    /// Scroll a rendered control into view without clicking or changing focus.
+    Scroll {
+        target: String,
+        #[arg(long)]
+        occurrence: Option<usize>,
         #[arg(long, default_value = "main")]
         window: String,
     },
@@ -198,6 +206,11 @@ pub fn run(cmd: UiCmd, globals: &GlobalOpts) -> Result<Value, CliError> {
             right,
             window,
         } => run_local("click", Some(label), window, occurrence, right),
+        UiCmd::Scroll {
+            target,
+            occurrence,
+            window,
+        } => run_local(UI_ACTION_SCROLL, Some(target), window, occurrence, false),
         UiCmd::Key { chord, window } => run_local("key", Some(chord), window, None, false),
         UiCmd::Fill { value, window } => run_local("fill", Some(value), window, None, false),
         UiCmd::Wait {

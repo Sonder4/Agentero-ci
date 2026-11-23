@@ -5,6 +5,12 @@ import { logger } from "@/lib/core/logger";
 import { isMobileApp, isTauri } from "@/lib/core/tauri";
 import { activateHintTarget } from "@/lib/keyboard/hint-activate";
 import { topKeyboardModal } from "@/lib/keyboard/ownership";
+import {
+	fail,
+	matchControls,
+	selectControl,
+	UiActionError,
+} from "@/lib/shell/commands/desktop-ui-target";
 import { listCommands } from "@/lib/shell/commands/registry";
 
 type DesktopShortcut = {
@@ -28,23 +34,8 @@ const LOCAL_ACTIONS = new Set([
 	"fill",
 	"wait",
 	"slide",
+	"scroll",
 ]);
-
-/**
- * A failure reported to the CLI as `error.code`. Codes are a script contract
- * (docs/backend/cli.md); add new ones there and to the CLI list in ui.rs.
- */
-class UiActionError extends Error {
-	readonly code: string;
-	constructor(code: string, message: string) {
-		super(message);
-		this.code = code;
-	}
-}
-
-function fail(code: string, message: string): never {
-	throw new UiActionError(code, message);
-}
 
 export function isDesktopUiAction(action: string): boolean {
 	return LOCAL_ACTIONS.has(action);
@@ -215,7 +206,7 @@ function describeState(state: ControlState | undefined): string {
 	return ` (${parts.join(", ")})`;
 }
 
-function controlPoint(element: HTMLElement) {
+function controlViewportBounds(element: HTMLElement) {
 	const rect = element.getBoundingClientRect();
 	let left = Math.max(0, rect.left);
 	let right = Math.min(document.documentElement.clientWidth, rect.right);
@@ -240,6 +231,13 @@ function controlPoint(element: HTMLElement) {
 		}
 	}
 	if (left >= right || top >= bottom) return undefined;
+	return { left, right, top, bottom };
+}
+
+function controlPoint(element: HTMLElement) {
+	const bounds = controlViewportBounds(element);
+	if (!bounds) return undefined;
+	const { left, right, top, bottom } = bounds;
 	for (const y of [0.5, 0.1, 0.9]) {
 		for (const x of [0.5, 0.1, 0.9]) {
 			const point = {
@@ -301,17 +299,6 @@ function visibleControls(controls = availableControls()) {
 	});
 }
 
-/** Controls matching an action id, else an exact label. */
-function matchControls<T extends { id?: string; label: string }>(
-	controls: T[],
-	target: string,
-) {
-	const byId = controls.filter((control) => control.id === target);
-	return byId.length
-		? byId
-		: controls.filter((control) => control.label === target);
-}
-
 /** Enabled, rendered controls matching an action id, else an exact label. */
 function matchingControls(target: string) {
 	return matchControls(availableControls(), target);
@@ -359,18 +346,43 @@ async function resolveControl(target: string, index: number | undefined) {
 		matches = findControls();
 	}
 	if (!matches.length) missingControl(target);
-	if (matches.length > 1 && index == null)
+	return selectControl(matches, target, index);
+}
+
+/** Locate without activating or focusing; disabled controls can still be revealed. */
+async function scrollControl(target: string, occurrence?: number) {
+	const deadline = Date.now() + 2000;
+	let matches = matchControls(renderedControls(), target);
+	while (!matches.length && Date.now() < deadline) {
+		await sleep(125);
+		matches = matchControls(renderedControls(), target);
+	}
+	const control = selectControl(matches, target, occurrence);
+	control.element.scrollIntoView({
+		block: "center",
+		inline: "nearest",
+		behavior: "instant",
+	});
+	await nextFrame();
+	const current = matchControls(renderedControls(), target).find(
+		({ element }) => element === control.element,
+	);
+	if (!current || !controlViewportBounds(control.element))
 		fail(
-			"control_ambiguous",
-			`${matches.length} controls match "${target}". Choose --occurrence from ui actions.`,
+			"control_obscured",
+			`"${target}" could not be scrolled into the visible area.`,
 		);
-	const control = matches[(index ?? 1) - 1];
-	if (!control)
-		fail(
-			"occurrence_out_of_range",
-			`Only ${matches.length} control(s) match "${target}".`,
-		);
-	return control;
+	return {
+		action: "scroll",
+		target,
+		id: current.id,
+		label: current.label,
+		role: controlRole(control.element),
+		state: controlState(control.element),
+		disabled: isDisabled(control.element),
+		inViewport: true,
+		lines: [`Scrolled "${target}" into view`],
+	};
 }
 
 type WaitSpec = { target: string; gone?: boolean; timeoutMs: number };
@@ -682,6 +694,11 @@ async function runDesktopAction(request: UiRequestPayload) {
 				request.direction === "right",
 			);
 			break;
+		case "scroll":
+			return scrollControl(
+				target,
+				request.section == null ? undefined : Number(request.section),
+			);
 		case "key":
 			dispatchKey(target);
 			break;

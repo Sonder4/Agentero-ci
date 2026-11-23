@@ -629,6 +629,8 @@ agentero ui click pdf.viewport
 agentero ui key Ctrl+f
 agentero ui command settings.open
 agentero ui actions --window settings --json
+agentero ui scroll settings.github.token --window settings
+agentero ui actions --window settings --json
 agentero ui click "<actions 返回的控件名称>" --window settings
 agentero ui click "<同名控件>" --occurrence 2
 agentero ui click "<阅读区或控件>" --right
@@ -654,7 +656,7 @@ agentero ui screenshot --window settings -o settings.png --overwrite
   - Linux：由 WebKitGTK 截取主 WebView 的可见页面（X11 与 Wayland 均可），不含标题栏和 ChatGPT 子 WebView。
 
   输出文件用 `-o` / `--out` 指定（全局 `--output` 是输出格式），默认为当前目录的 `agentero-<window>-<毫秒时间戳>.png`，已有文件需加 `--overwrite`。
-- 本地 `ui` 动作（`actions`、`shortcut`、`command`、`click`、`key`、`fill`、`wait`、`slide`、`screenshot`）的结果都带 `actionId`；已投递但失败或超时的动作，错误 JSON 的 `error.details.actionId` 给出同一 id。应用日志以同一 id 记录 `op start ui_action id=…` 与 `op end ui_action … id=…`，可用 `agentero logs tail --since <actionId>` 读取本次动作及其后的日志。`ui open/close/window/split` 的 `actionId` 记录在 `op end ui_request delivery=…`。`fill` 的文本不写入日志。控件有操作 ID 时优先使用 ID。也可使用当前界面语言的完整名称，同名控件用从 1 开始的 `occurrence` 选择。菜单或模态对话框打开时，列表以当前交互范围为准。
+- 本地 `ui` 动作（`actions`、`shortcut`、`command`、`click`、`scroll`、`key`、`fill`、`wait`、`slide`、`screenshot`）的结果都带 `actionId`；已投递但失败或超时的动作，错误 JSON 的 `error.details.actionId` 给出同一 id。应用日志以同一 id 记录 `op start ui_action id=…` 与 `op end ui_action … id=…`，可用 `agentero logs tail --since <actionId>` 读取本次动作及其后的日志。`ui open/close/window/split` 的 `actionId` 记录在 `op end ui_request delivery=…`。`fill` 的文本不写入日志。控件有操作 ID 时优先使用 ID。也可使用当前界面语言的完整名称，同名控件用从 1 开始的 `occurrence` 选择。菜单或模态对话框打开时，列表以当前交互范围为准。
 - 已投递的本地动作失败时，`error.code` 说明原因，退出码均为 1。没有应答（`no_ack`）时，先确认应用在运行、目标窗口已打开。
 
   | `error.code` | 含义 | 脚本通常怎么做 |
@@ -676,6 +678,9 @@ agentero ui screenshot --window settings -o settings.png --overwrite
 - `shortcut` 按稳定 ID 调用现有快捷键处理器，遵循快捷键开关、平台、焦点和弹层条件。`command` 使用命令面板的 ID 和可用条件。
 - `click` 使用应用内键盘导航已有的控件激活流程，等待目标控件出现最多 2 秒。唯一匹配的控件若被滚动容器裁出可见区域，按名称或操作 ID 点击会先将其滚入视野。例如可用 `agentero ui click library.column.sort.date` 点击裁出的日期排序按钮。加 `--right` 触发应用自己的右键菜单。`key` 把按键交给当前焦点的应用端事件处理器，支持 `Ctrl`、`Alt`、`Shift` 和 `Meta` 组合，也能在聚焦的可编辑区执行全选。
 - `fill` 替换当前聚焦的应用文本框、文本域或可编辑区，触发应用的输入逻辑，支持空值清空。密码和令牌设置使用对应的 `settings` 命令。
+- `scroll <操作ID或完整名称>` 将已渲染的目标滚到视口中央；可穿过嵌套滚动容器，不点击、不修改值或焦点。允许定位禁用控件，同名目标先用 `--occurrence N` 选择，未消歧时不会滚动。目标等待最多 2 秒，返回 `id`、`role`、`state`、`disabled` 和 `inViewport`；失败沿用 `control_not_found`、`control_ambiguous`、`occurrence_out_of_range`、`control_obscured`。滚动后再查询 `ui actions`；禁用控件仍按既有规则不出现在 actions 中。它只在当前菜单/模态范围内定位，不会打开隐藏分区或创建未渲染的虚拟列表项。
+
+  GitHub 验收可先执行 `agentero ui window settings --section general`，再执行 `agentero ui scroll settings.github.token --window settings`。CLI 与桌面 App 都需包含此命令的新版本；随后用 `ui actions --window settings --json` 检查该区域的可用操作。
 - 默认目标为 `main`，可用 `--window` 显式指定 `settings` 或已打开的应用窗口 label。请求由当前用户的本地目录投递，等待对应窗口挂载后处理。浏览器深链无法投递这些操作。桌面确认动作分派后，界面继续处理对话框和后台任务。测试脚本可再次查询 `ui actions --json` 检查下一步控件。
 - 控件范围覆盖 Agentero 渲染的界面。操作系统标题栏、系统文件对话框、网页 iframe 与 ChatGPT 子 WebView 由各自的宿主接收输入。浏览器原生文本编辑、焦点切换等默认行为仍需要实际按键。
 - 在广场代理网页或 HTML 论文阅读器中，`chatgpt.page.ask` 点击工具栏的「向 ChatGPT 询问此页」。网页正文菜单已打开时，`chatgpt.page.contextAsk` 执行同一动作。添加后可用 `ui actions --json` 确认引用控件出现。`chatgpt.quote.attach` 将对应摘录上传为 Markdown 附件，`chatgpt.quote.copy` 和 `chatgpt.quote.remove` 操作本地预览。问题在 ChatGPT 网页输入框中填写。
