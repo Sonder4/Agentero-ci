@@ -9,7 +9,10 @@ const mocks = vi.hoisted(() => ({
 	write: vi.fn().mockResolvedValue(undefined),
 	remove: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/core/tauri", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/core/tauri")>()),
+	isTauri: () => true,
+}));
 vi.mock("@/lib/vault", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/vault")>()),
 	writeVaultFile: mocks.write,

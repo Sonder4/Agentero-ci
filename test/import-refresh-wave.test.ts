@@ -37,7 +37,10 @@ vi.mock("@/lib/vault/store", () => ({
 vi.mock("@/lib/vault/shell-activity", () => ({
 	watchRefreshDelayMs: () => 400,
 }));
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/core/tauri", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/core/tauri")>()),
+	isTauri: () => true,
+}));
 vi.mock("@/lib/vault/remote/remote-vault", () => ({
 	isRemoteVaultHandle: () => false,
 }));
