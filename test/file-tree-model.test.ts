@@ -1,4 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Tree path keys fold case except on Linux. Pin the desktop OS so results do
+// not depend on the platform the test runner reports.
+const platform = vi.hoisted(() => ({ os: "windows" as "windows" | "linux" }));
+vi.mock("@/lib/core/tauri", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/core/tauri")>()),
+	getPlatformOS: () => platform.os,
+}));
+
+afterEach(() => {
+	platform.os = "windows";
+});
+
 import { resolveTreeHighlightPath } from "@/components/sidebar/file-tree/hooks/use-tree-model";
 import {
 	fileTreeDisplayName,
@@ -154,6 +167,18 @@ describe("normalizeTreeSelection", () => {
 				"C:/Vault/Papers/NLP-Archive",
 			]),
 		).toEqual(["C:\\Vault\\Papers\\NLP", "C:/Vault/Papers/NLP-Archive"]);
+	});
+
+	it("keeps case-distinct paths apart on Linux", () => {
+		platform.os = "linux";
+		expect(
+			normalizeTreeSelection([
+				"/vault/Papers/NLP",
+				"/vault/Papers/NLP/paper-a",
+				"/vault/papers/nlp/paper-a",
+				"/vault/Papers/NLP/",
+			]),
+		).toEqual(["/vault/Papers/NLP", "/vault/papers/nlp/paper-a"]);
 	});
 });
 
