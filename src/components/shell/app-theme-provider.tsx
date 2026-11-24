@@ -25,10 +25,37 @@ function SyncTheme() {
 	return null;
 }
 
+/** `dark` or `light`: the theme actually applied, not the user's preference. */
+export function effectiveThemeValue(
+	resolvedTheme: string | undefined,
+): "dark" | "light" {
+	return resolvedTheme === "dark" ? "dark" : "light";
+}
+
+/**
+ * Read-only probe for scripts: `ui assert shell.theme.current --state
+ * value=dark`. It reflects night mode and "follow system" because it reads
+ * the resolved theme. Visually hidden, so `ui actions` may not list it.
+ */
+function ThemeStateProbe() {
+	const { resolvedTheme } = useTheme();
+	const value = effectiveThemeValue(resolvedTheme);
+	return (
+		<span
+			data-ui-action="shell.theme.current"
+			data-ui-value={value}
+			className="sr-only"
+		>
+			{value}
+		</span>
+	);
+}
+
 export function AppThemeProvider({ children }: { children: ReactNode }) {
 	return (
 		<ThemeProvider attribute="class" defaultTheme="system" enableSystem>
 			<SyncTheme />
+			<ThemeStateProbe />
 			{children}
 		</ThemeProvider>
 	);

@@ -175,6 +175,9 @@ function controlState(element: HTMLElement): ControlState | undefined {
 		element.getAttribute("role") === "combobox"
 	) {
 		state.value = element.innerText.trim().slice(0, 200);
+	} else if (element.dataset.uiValue != null) {
+		// Read-only probes such as `shell.theme.current` publish their value here.
+		state.value = element.dataset.uiValue.slice(0, 200);
 	}
 	if (document.activeElement === element) state.focused = true;
 	return Object.keys(state).length ? state : undefined;
