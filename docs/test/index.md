@@ -202,6 +202,81 @@ CI 的 `agentero-tests` 任务运行 Host 与 `agentero-plugin-host` 测试，�
 
 汇报时列出执行的指令序列、截图和相关日志行；CLI 无法覆盖的步骤（系统对话框、拖拽、视觉细节）单独说明用了什么方式验证。
 
+## 验收脚本（`scripts/acceptance/`）
+
+实机验收优先用脚本跑，不手敲 `agentero ui`。脚本只用 Windows PowerShell 5.1 和 Node，不依赖 Pester；所有 `ui` 调用都带 `--json`，按退出码和 `error.code` 判断结果，不解析文本。
+
+### 构建：debug + no-bundle
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/acceptance/build.ps1
+```
+
+- 依次执行 `pnpm tauri build --debug --no-bundle` 和 `cargo build -p agentero-cli`（debug）。产物在 `<target>\debug\agentero.exe` 和 `<target>\debug\agentero-cli.exe`，`<target>` 取 `CARGO_TARGET_DIR`，未设置时为仓库下的 `target`。
+- `pnpm install --frozen-lockfile` 只在 `pnpm-lock.yaml` 的哈希变化、或 `node_modules` 不存在时执行；`-ForceInstall` 强制执行。
+- 目标盘剩余空间低于 `-MinFreeGB`（默认 15）时不构建。`-ConfigPath` 透传给 `tauri build --config`；`-SkipCli` 只构建 App。
+- 输出 `build.json`（提交、是否有未提交改动、每步耗时和退出码、磁盘前后），各步日志写在同一目录。任一步失败时退出码非零。
+- 参考耗时：在已有 debug 产物上增量构建，App 约 4.5 分钟，CLI 约 1 分钟；release 打 MSI+NSIS 每轮约 30 分钟。
+- debug 构建与安装版共用同一份应用数据（日志、settings、最近打开的 Vault），资源（pdfium、字典、adapters、plugin-host）都在 exe 旁边。两者同时运行时，单实例机制会把请求转给先启动的那个，所以开跑前要关掉安装版。
+
+### 开跑前检查：`preflight.ps1`
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/acceptance/preflight.ps1 -RequireControls chat.site.chatgpt,chat.site.claude
+```
+
+一次调用，输出一行 JSON `{ok, checks:[{name, ok, detail}]}`，并写 `preflight.json`。全部通过时退出码为 0，否则为 1。检查项：
+
+| 检查 | 内容 |
+|---|---|
+| `disk` | 目标盘剩余空间不低于 `-MinFreeGB` |
+| `exe` | exe 存在，且修改时间晚于 `-Commit`（默认 `HEAD`）的提交时间 |
+| `resources` | exe 旁有 `pdfium\pdfium.dll`、`dictionary\lexicon.sqlite`、`adapters\manifest.json`、`agentero-plugin-host.exe` |
+| `instances` | `-Exe` 正在运行，且没有别的 Agentero 窗口实例（常驻 CLI 进程不算） |
+| `lock` | GUI 锁空闲，或持有者就是 `-Owner` |
+| `foreign` | Host 日志最近 `-ForeignMinutes` 分钟内的 `ui_action`，都能在本机脚本的 `commands.ndjson` 里找到 |
+| `controls` | `-RequireControls` 列出的控件 id 都在 `ui actions --json` 里 |
+| `zotero` / `zotero-unchanged` | 可选。`-ZoteroDir` 记录 `zotero.sqlite` 的修改时间；结束时再传 `-ZoteroBaseline <开跑时的 preflight.json>` 比对，确认真实目录没被改动 |
+
+“构建是否包含目标提交”目前按 exe 修改时间判断。`agentero ui build` 合入后改为比对它返回的提交。
+
+### 脚本化 playbook
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/acceptance/chat-sites.ps1 -Note notes/live-quote.md -Phases sites,quote,sidebar
+```
+
+- 每个阶段由若干步组成：动作（`click`、`command`、`open`）只执行一次，不重试；断言最多重试 3 次，间隔 500 ms。每步写一行到 `results.ndjson`：`{phase, step, result, attempts, ms, evidence}`。只在 FAIL 时截图，报告里只写文件名。
+- 业务错误（退出码 1，例如 `control_not_found`）记为 FAIL，继续下一步。用法错误（2）、Vault 错误（3）、输出不是 JSON（CLI 不存在或连不上 App）直接中止本轮，退出码 2。
+- 结束时 `summarize.mjs` 把 `meta.json` 和 `results.ndjson` 汇总成不超过 40 行的 `report.md`。有 FAIL 时退出码为 1。
+- `chat-sites.ps1` 覆盖：站点互斥选中（`sites`）、引用当前 Markdown 后各站点的附加和复制按钮（`quote`，需要 `-Note`）、收起右栏和切到 Agent 时隐藏站点按钮（`sidebar`）。登录、重启后记住站点、PDF 提问卡片、跨窗口打开仍按手动 playbook 做。
+- 脚本运行期间持有 GUI 锁，不改设置，结束时切回 ChatGPT 站点。
+
+### 参数与默认路径
+
+脚本里不写死任何本机路径。顺序是：参数 → 环境变量 → 默认值。
+
+| 参数 | 环境变量 | 默认值 |
+|---|---|---|
+| `-Exe` | `AGENTERO_EXE` | `<target>\debug\agentero.exe` |
+| `-Cli` | `AGENTERO_CLI` | `<target>\debug\agentero-cli.exe` |
+| `-LogPath` | `AGENTERO_LOG` | `%LOCALAPPDATA%\com.poco-ai.agentero\logs\agentero.log` |
+| `-OutDir` | `AGENTERO_ACCEPTANCE_OUT` | `tmp\acceptance\runs\<run-id>` |
+| `-Owner` | `AGENTERO_ACCEPTANCE_OWNER` | `tester` |
+| —（GUI 锁） | `AGENTERO_GUI_LOCK` | `tmp\acceptance\GUI.lock` |
+
+验证安装版时传 `-Exe <install-dir>\agentero.exe`。
+
+### 哪些必须用安装包，哪些只在 CI 验证
+
+- **必须用安装包**：安装、升级和卸载（NSIS 钩子）；自动更新（debug 构建没有发布版本号，更新检查返回 404）；文件关联和 `agentero://` 深链接注册；签名相关检查；首次启动的安装目录布局。这些项用 `build.ps1` 以外的 release 打包流程，按 [release-checklist.md](release-checklist.md) 做。
+- **只在 CI 验证（ci-only）**：已经下沉为单元测试的项不再实机复验，tester 只看 CI 结果。包括夜晚模式的跨零点、到边界切换、睡眠唤醒、时区和 DST（vitest），以及已有回归测试覆盖的落盘问题。
+- **其余功能**用 debug no-bundle 构建加脚本验证即可。
+
+### 测试
+
+`node --test scripts/acceptance/summarize.test.mjs` 覆盖汇总逻辑：NDJSON 解析、阶段判定、报告行数上限、磁盘差值、BOM。PowerShell 部分（参数解析、`ui` 调用封装）没有加 Pester 测试：Windows 自带的是 Pester 3.4，语法与现行 5.x 不兼容，引入 Pester 5 要给开发机和 CI 都加一个依赖；而且这部分的主要行为是调用一个正在运行的 App。可单测的逻辑尽量放进 `summarize.mjs`，PowerShell 只负责调用 CLI 和写 NDJSON。
+
 ## 文档验证
 
 修改 docs 或 `mkdocs.yml` 后运行：
