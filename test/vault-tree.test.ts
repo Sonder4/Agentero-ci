@@ -1,4 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// Path keys fold case except on Linux. These cases describe the Windows and
+// macOS behavior, so pin the desktop OS instead of reading the runner's.
+vi.mock("@/lib/core/tauri", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/core/tauri")>()),
+	getPlatformOS: () => "windows",
+}));
+
 import { paperAssetDownloadReasons } from "@/lib/paper/assets";
 import {
 	collectMarkdownRelPaths,

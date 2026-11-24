@@ -1,4 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Tab path matching folds case except on Linux. These cases describe the
+// Windows and macOS behavior, so pin the desktop OS instead of the runner's.
+vi.mock("@/lib/core/tauri", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/core/tauri")>()),
+	getPlatformOS: () => "windows",
+}));
+
 import { readingColumnAnchors } from "@/components/workspace/dock-layout";
 import { ZEN_VIRTUAL_PATH } from "@/lib/agent/zen-path";
 import * as tauri from "@/lib/core/tauri";
