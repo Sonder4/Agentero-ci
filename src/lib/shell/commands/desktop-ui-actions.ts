@@ -6,7 +6,11 @@ import { isMobileApp, isTauri } from "@/lib/core/tauri";
 import { activateHintTarget } from "@/lib/keyboard/hint-activate";
 import { topKeyboardModal } from "@/lib/keyboard/ownership";
 import {
+	type ControlSnapshot,
 	fail,
+	hasPredicates,
+	type JudgeSpec,
+	judgeControls,
 	matchControls,
 	selectControl,
 	UiActionError,
@@ -33,6 +37,7 @@ const LOCAL_ACTIONS = new Set([
 	"key",
 	"fill",
 	"wait",
+	"assert",
 	"slide",
 	"scroll",
 ]);
@@ -385,9 +390,111 @@ async function scrollControl(target: string, occurrence?: number) {
 	};
 }
 
-type WaitSpec = { target: string; gone?: boolean; timeoutMs: number };
+type WaitSpec = {
+	target: string;
+	gone?: boolean;
+	timeoutMs: number;
+	state?: Record<string, string>;
+	text?: string;
+	count?: number;
+	occurrence?: number;
+	inViewport?: boolean;
+	/** `ui assert`: judge once instead of polling. */
+	once?: boolean;
+};
 
-async function waitForControl({ target, gone = false, timeoutMs }: WaitSpec) {
+/** Script-facing snapshot of one control; reused by wait, assert, fill, select. */
+export function controlSnapshot(control: {
+	id?: string;
+	label: string;
+	element: HTMLElement;
+}): ControlSnapshot {
+	const { id, label, element } = control;
+	return {
+		id,
+		label,
+		role: controlRole(element),
+		state: controlState(element),
+		disabled: isDisabled(element),
+		visible: Boolean(controlPoint(element)),
+	};
+}
+
+const JUDGE_SAMPLE = 5;
+
+function judgeSpec(spec: WaitSpec): JudgeSpec {
+	return {
+		state: spec.state,
+		text: spec.text,
+		visible: spec.inViewport,
+		count: spec.count,
+		gone: spec.gone,
+		occurrence: spec.occurrence,
+	};
+}
+
+/** Disabled controls only count when a predicate asks about `disabled`. */
+function judgeNow(spec: WaitSpec) {
+	const pool =
+		spec.state && "disabled" in spec.state
+			? renderedControls()
+			: availableControls();
+	return judgeControls(
+		matchControls(pool, spec.target).map(controlSnapshot),
+		judgeSpec(spec),
+	);
+}
+
+async function waitForPredicates(spec: WaitSpec) {
+	const { target, timeoutMs, once = false } = spec;
+	const started = Date.now();
+	const deadline = started + timeoutMs;
+	for (;;) {
+		const verdict = judgeNow(spec);
+		const elapsedMs = Date.now() - started;
+		if (verdict.pass) {
+			const matched = verdict.matched.length;
+			return {
+				action: once ? "assert" : "wait",
+				target,
+				...(once
+					? { assert: { pass: true, matched } }
+					: { gone: Boolean(spec.gone), elapsedMs }),
+				controls: verdict.matched,
+				lines: [
+					once
+						? `"${target}" assertion passed (${matched} matched)`
+						: `"${target}" satisfied the condition after ${elapsedMs} ms`,
+				],
+			};
+		}
+		const left = deadline - Date.now();
+		if (once || left <= 0) {
+			const details = {
+				expected: { target, ...judgeSpec(spec) },
+				matched: verdict.matched.length,
+				actual: verdict.candidates.slice(0, JUDGE_SAMPLE),
+			};
+			if (once)
+				fail(
+					"assert_failed",
+					`"${target}" did not satisfy the assertion (${verdict.candidates.length} candidate(s)).`,
+					details,
+				);
+			fail(
+				"wait_timeout",
+				`Timed out after ${timeoutMs} ms waiting for "${target}" to satisfy the condition.`,
+				details,
+			);
+		}
+		await sleep(Math.min(100, left));
+	}
+}
+
+async function waitForControl(spec: WaitSpec) {
+	if (spec.once || hasPredicates(judgeSpec(spec)))
+		return waitForPredicates(spec);
+	const { target, gone = false, timeoutMs } = spec;
 	const started = Date.now();
 	const deadline = started + timeoutMs;
 	for (;;) {
@@ -704,6 +811,11 @@ async function runDesktopAction(request: UiRequestPayload) {
 			break;
 		case "wait":
 			return waitForControl(JSON.parse(target) as WaitSpec);
+		case "assert":
+			return waitForControl({
+				...(JSON.parse(target) as WaitSpec),
+				once: true,
+			});
 		case "slide":
 			return slideControl(JSON.parse(target) as SlideSpec);
 		case "fill":
@@ -752,6 +864,8 @@ export function DesktopUiActionListener() {
 							error: errorText(error),
 							code:
 								error instanceof UiActionError ? error.code : "action_failed",
+							details:
+								error instanceof UiActionError ? error.details : undefined,
 						}));
 						const end = `op end ui_action ok=${!("error" in result)} duration_ms=${Math.round(performance.now() - started)}`;
 						if ("error" in result)

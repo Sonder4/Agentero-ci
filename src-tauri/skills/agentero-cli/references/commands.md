@@ -653,7 +653,7 @@ List actionable controls in a running Agentero window
 - `--window <WINDOW>` — [default: main]
 - `--include <INCLUDE>` — Sections to return, comma-separated. Without any shaping flag all sections are returned unchanged; with one, only `controls` [possible values: controls, commands, shortcuts]
 - `--match <PATTERN>` — Keep entries whose action id or name matches; `*` is a wildcard, matching is case-sensitive. Repeatable
-- `--fields <FIELDS>` — Keep only these keys of each control (comma-separated) [possible values: id, label, role, state, occurrence, visible]
+- `--fields <FIELDS>` — Keep only these keys of each control (comma-separated) [possible values: id, label, role, state, occurrence, visible, disabled]
 - `--compact` — Drop `occurrence` 1, empty `state`, and the name when an id is present
 
 ### `agentero ui shortcut`
@@ -722,8 +722,32 @@ Wait until a control (action id or label) is present or gone, or the app is idle
 - `[TARGET]` — Action id or label; omit with --idle
 - `--gone` — Wait until no visible control matches instead
 - `--idle` — Wait until no background job (import, parse, layout, translate, sync, download, compile) has been queued or running for 0.75 s
+- `--state <KEY=VALUE>` — State the control must report, e.g. `checked=true` or `value=Dark`. Repeatable. Unreported checked / selected / expanded / pressed / focused / disabled read as `false`
+- `--text <TEXT>` — The control's name or value must contain this text
+- `--count <COUNT>` — Exact number of controls that must satisfy the conditions
+- `--occurrence <OCCURRENCE>` — Judge only the Nth control matching the target (1-based)
+- `--in-viewport` — Only controls inside the visible area count
 - `--timeout <TIMEOUT>` — Seconds before giving up (at most 120) [default: 10]
 - `--window <WINDOW>` — [default: main]
+- `--fields <FIELDS>` — Keep only these keys of each control (comma-separated) [possible values: id, label, role, state, occurrence, visible, disabled]
+- `--compact` — Drop `occurrence` 1, empty `state`, and the name when an id is present
+
+### `agentero ui assert`
+
+Check controls once without waiting: presence, state, text or count. Exits 1 with `assert_failed` when the condition does not hold
+
+`agentero ui assert <TARGET>`
+
+- `<TARGET>` — Action id or label, matched like `ui click`
+- `--gone` — Pass only when no control matches the target and predicates
+- `--state <KEY=VALUE>` — State the control must report, e.g. `checked=true` or `value=Dark`. Repeatable. Unreported checked / selected / expanded / pressed / focused / disabled read as `false`
+- `--text <TEXT>` — The control's name or value must contain this text
+- `--count <COUNT>` — Exact number of controls that must satisfy the conditions
+- `--occurrence <OCCURRENCE>` — Judge only the Nth control matching the target (1-based)
+- `--in-viewport` — Only controls inside the visible area count
+- `--window <WINDOW>` — [default: main]
+- `--fields <FIELDS>` — Keep only these keys of each control (comma-separated) [possible values: id, label, role, state, occurrence, visible, disabled]
+- `--compact` — Drop `occurrence` 1, empty `state`, and the name when an id is present
 
 ### `agentero ui slide`
 

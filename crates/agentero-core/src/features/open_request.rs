@@ -20,7 +20,7 @@
 use crate::error::AppError;
 use crate::paths::agentero_config_dir;
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -43,6 +43,8 @@ pub const UI_ACTION_WAIT: &str = "wait";
 pub const UI_ACTION_SLIDE: &str = "slide";
 /// Reveal a rendered control without activating it.
 pub const UI_ACTION_SCROLL: &str = "scroll";
+/// Judge controls once against [`UiWaitSpec`] predicates (`once` is set).
+pub const UI_ACTION_ASSERT: &str = "assert";
 /// Capture the native window to a PNG next to the request file.
 pub const UI_ACTION_SCREENSHOT: &str = "screenshot";
 /// Wait until the Host job queue stays empty; `path` carries [`UiIdleSpec`].
@@ -58,6 +60,7 @@ pub const LOCAL_UI_ACTIONS: &[&str] = &[
     "key",
     "fill",
     UI_ACTION_WAIT,
+    UI_ACTION_ASSERT,
     UI_ACTION_SLIDE,
     UI_ACTION_SCREENSHOT,
     UI_ACTION_WAIT_IDLE,
@@ -67,8 +70,9 @@ pub const LOCAL_UI_ACTIONS: &[&str] = &[
 /// Longest `ui wait` the desktop will honour.
 pub const UI_WAIT_MAX_MS: u64 = 120_000;
 
-/// `ui wait` arguments, JSON-encoded in [`UiRequestPayload::path`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// `ui wait` / `ui assert` arguments, JSON-encoded in [`UiRequestPayload::path`].
+/// Predicates are skipped when empty, so a plain `ui wait` serializes as before.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UiWaitSpec {
     /// Action id or label, matched like `ui click`.
@@ -77,7 +81,31 @@ pub struct UiWaitSpec {
     #[serde(default)]
     pub gone: bool,
     pub timeout_ms: u64,
+    /// `--state key=value` pairs; every pair must hold (string comparison).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub state: BTreeMap<String, String>,
+    /// The control's name or value must contain this substring.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Exact number of satisfying controls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
+    /// Only the Nth match (1-based) is judged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occurrence: Option<usize>,
+    /// Only controls inside the viewport count.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_viewport: bool,
+    /// Judge once instead of polling (`ui assert`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub once: bool,
 }
+
+/// State keys a `--state` predicate may name (docs/backend/cli.md).
+pub const UI_STATE_KEYS: &[&str] = &[
+    "checked", "selected", "expanded", "pressed", "focused", "disabled", "value", "min", "max",
+    "step",
+];
 
 /// `ui wait --idle` arguments, JSON-encoded in [`UiRequestPayload::path`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -100,7 +128,19 @@ pub struct UiSlideSpec {
 
 impl UiWaitSpec {
     fn is_valid(&self) -> bool {
-        valid_control_target(&self.target) && (1..=UI_WAIT_MAX_MS).contains(&self.timeout_ms)
+        valid_control_target(&self.target)
+            && (1..=UI_WAIT_MAX_MS).contains(&self.timeout_ms)
+            && self.state.len() <= UI_STATE_KEYS.len()
+            && self
+                .state
+                .iter()
+                .all(|(key, value)| UI_STATE_KEYS.contains(&key.as_str()) && value.len() <= 200)
+            && self
+                .text
+                .as_ref()
+                .is_none_or(|text| !text.is_empty() && text.len() <= 200)
+            && self.occurrence.is_none_or(|n| n >= 1)
+            && !(self.gone && self.count.is_some())
     }
 }
 
@@ -779,7 +819,7 @@ fn local_ui_id(req: &UiRequestPayload) -> Result<uuid::Uuid, AppError> {
     }
     let valid_target = match req.action.as_str() {
         "actions" | UI_ACTION_SCREENSHOT => req.path.is_none(),
-        UI_ACTION_WAIT => req.path.as_deref().is_some_and(|spec| {
+        UI_ACTION_WAIT | UI_ACTION_ASSERT => req.path.as_deref().is_some_and(|spec| {
             serde_json::from_str::<UiWaitSpec>(spec).is_ok_and(|spec| spec.is_valid())
         }),
         UI_ACTION_WAIT_IDLE => req.path.as_deref().is_some_and(|spec| {
@@ -950,6 +990,64 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    fn local(action: &str, spec: &UiWaitSpec) -> UiRequestPayload {
+        let path = serde_json::to_string(spec).unwrap();
+        UiRequestPayload::local_action(action, Some(path), "main".into(), None)
+    }
+
+    #[test]
+    fn plain_wait_spec_serializes_as_before() {
+        let spec = UiWaitSpec {
+            target: "settings.github.token".into(),
+            gone: false,
+            timeout_ms: 5000,
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_string(&spec).unwrap(),
+            r#"{"target":"settings.github.token","gone":false,"timeoutMs":5000}"#
+        );
+        let old: UiWaitSpec =
+            serde_json::from_str(r#"{"target":"x","gone":true,"timeoutMs":10}"#).unwrap();
+        assert!(old.gone && old.state.is_empty() && !old.once);
+    }
+
+    #[test]
+    fn assert_and_wait_predicates_are_validated() {
+        let mut spec = UiWaitSpec {
+            target: "settings.github.token".into(),
+            timeout_ms: 1000,
+            once: true,
+            ..Default::default()
+        };
+        spec.state.insert("checked".into(), "true".into());
+        assert!(local_ui_id(&local(UI_ACTION_ASSERT, &spec)).is_ok());
+        assert!(local_ui_id(&local(UI_ACTION_WAIT, &spec)).is_ok());
+
+        let mut unknown = spec.clone();
+        unknown.state.insert("secret".into(), "x".into());
+        assert!(local_ui_id(&local(UI_ACTION_ASSERT, &unknown)).is_err());
+
+        let gone_and_count = UiWaitSpec {
+            gone: true,
+            count: Some(2),
+            ..spec.clone()
+        };
+        assert!(local_ui_id(&local(UI_ACTION_ASSERT, &gone_and_count)).is_err());
+
+        let empty_text = UiWaitSpec {
+            text: Some(String::new()),
+            ..spec.clone()
+        };
+        assert!(local_ui_id(&local(UI_ACTION_ASSERT, &empty_text)).is_err());
+
+        let zero_occurrence = UiWaitSpec {
+            occurrence: Some(0),
+            ..spec
+        };
+        assert!(local_ui_id(&local(UI_ACTION_ASSERT, &zero_occurrence)).is_err());
     }
 
     #[test]

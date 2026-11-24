@@ -647,6 +647,10 @@ agentero ui click chatgpt.quote.attach
 agentero ui wait settings.general.language --timeout 5
 agentero ui wait "<对话框按钮>" --gone
 agentero ui wait --idle --timeout 60
+agentero ui wait settings.appearance.nightMode --state checked=true --timeout 5
+agentero ui assert settings.github.token --window settings
+agentero ui assert chat.site.claude --state pressed=true --json
+agentero ui assert "<对话框按钮>" --gone
 agentero ui slide pdf.zoom.slider 150
 agentero ui slide settings.appearance.fontSize max --window settings
 agentero ui slide settings.appearance.fontSize -2 --window settings
@@ -677,6 +681,7 @@ agentero ui screenshot --window settings -o settings.png --overwrite
   | `command_unavailable` / `shortcut_unavailable` | 命令当前不可用，或该窗口没有全局快捷键 | 先进入对应界面 |
   | `invalid_key_chord` / `focus_in_frame` / `no_editable_focus` | `key` / `fill` 的参数或焦点不对 | 先点击目标输入框 |
   | `wait_timeout` | `wait` 超时 | 视为失败，或加大 `--timeout` |
+  | `assert_failed` | `assert` 的条件不成立（包括没有匹配） | 读 `error.details.actual`，记为失败后继续 |
   | `window_not_open` / `window_minimized` / `window_hidden` | 目标窗口不存在、最小化或隐藏 | `ui window` 打开或恢复窗口 |
   | `capture_failed` / `capture_blank` / `unsupported_platform` | 截图失败、全黑，或平台不支持 | 见上方 `screenshot` |
   | `no_ack` | 应用在超时内没有应答 | 启动应用后重试 |
@@ -687,6 +692,8 @@ agentero ui screenshot --window settings -o settings.png --overwrite
 - `fill` 替换当前聚焦的应用文本框、文本域或可编辑区，触发应用的输入逻辑，支持空值清空。密码和令牌设置使用对应的 `settings` 命令。
 - `actions` 默认返回 `shortcuts`、`commands`、`controls` 和文本 `lines`，与旧版逐字节一致。加任一精简参数后由 CLI 在本地裁剪，应用端不变：`--include controls,commands,shortcuts` 选择返回的部分，未指定时只返回 `controls`；`--match PATTERN` 按操作 ID 或完整名称过滤（`*` 为通配，区分大小写，可重复）；`--fields id,label,role,state,occurrence,visible` 只保留这些键，未知键名是参数错误；`--compact` 去掉值为 1 的 `occurrence`、空 `state`，控件有操作 ID 时省略名称（同时写 `--fields label` 则保留）。文本输出按保留的条目重新生成。只关心少数控件时先用 `--match` 或 `--compact`，输出通常只有完整列表的几分之一。
 - `scroll <操作ID或完整名称>` 将已渲染的目标滚到视口中央；可穿过嵌套滚动容器，不点击、不修改值或焦点。允许定位禁用控件，同名目标先用 `--occurrence N` 选择，未消歧时不会滚动。目标等待最多 2 秒，返回 `id`、`role`、`state`、`disabled` 和 `inViewport`；失败沿用 `control_not_found`、`control_ambiguous`、`occurrence_out_of_range`、`control_obscured`。滚动后再查询 `ui actions`；禁用控件仍按既有规则不出现在 actions 中。它只在当前菜单/模态范围内定位，不会打开隐藏分区或创建未渲染的虚拟列表项。
+- `assert <操作ID或完整名称>` 立即判定一次，不等待：控件已渲染（不要求在视口内）且满足全部条件即通过，退出码 0，返回 `assert.pass`、`assert.matched` 和满足条件的 `controls[]`。不满足时退出码 1，`error.code` 统一为 `assert_failed`（没有任何匹配也是这个码），`error.details` 含 `expected`、`matched` 和最多 5 个候选控件 `actual`（`id`、`label`、`role`、`state`、`disabled`、`visible`）。条件参数与 `wait` 共用：`--state KEY=VALUE` 可重复、全部成立（按字符串比较；键限 `checked`、`selected`、`expanded`、`pressed`、`focused`、`disabled`、`value`、`min`、`max`、`step`，未上报的布尔键视为 `false`）；`--text SUBSTR` 要求名称或值包含该子串；`--count N` 要求恰好 N 个满足；`--gone` 要求没有满足的控件（不能与 `--count` 同用）；`--occurrence N` 只判定第 N 个匹配；`--in-viewport` 只计可见区域内的控件。默认只考虑未禁用的控件，条件里写了 `disabled` 时才包括禁用控件。`--fields`、`--compact` 同时作用于 `controls[]` 和 `error.details.actual`。
+- `wait` 带上述任一条件时轮询到条件成立为止，超时返回 `wait_timeout`，`details` 同样附 `expected` 和 `actual`；不带条件时行为与旧版一致。`--idle` 不能与条件参数同用。
 
   GitHub 验收可先执行 `agentero ui window settings --section general`，再执行 `agentero ui scroll settings.github.token --window settings`。CLI 与桌面 App 都需包含此命令的新版本；随后用 `ui actions --window settings --json` 检查该区域的可用操作。
 - 默认目标为 `main`，可用 `--window` 显式指定 `settings` 或已打开的应用窗口 label。请求由当前用户的本地目录投递，等待对应窗口挂载后处理。浏览器深链无法投递这些操作。桌面确认动作分派后，界面继续处理对话框和后台任务。测试脚本可再次查询 `ui actions --json` 检查下一步控件。

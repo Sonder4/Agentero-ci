@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 
 use agentero_core::features::open_request::{
     local_ui_screenshot_path, write_local_ui_request, UiIdleSpec, UiRequestPayload, UiSlideSpec,
-    UiWaitSpec, UI_ACTION_CHATGPT, UI_ACTION_SCREENSHOT, UI_ACTION_SCROLL, UI_ACTION_SLIDE,
-    UI_ACTION_WAIT, UI_ACTION_WAIT_IDLE, UI_WAIT_MAX_MS,
+    UiWaitSpec, UI_ACTION_ASSERT, UI_ACTION_CHATGPT, UI_ACTION_SCREENSHOT, UI_ACTION_SCROLL,
+    UI_ACTION_SLIDE, UI_ACTION_WAIT, UI_ACTION_WAIT_IDLE, UI_STATE_KEYS, UI_WAIT_MAX_MS,
 };
 
 /// Window ids `agentero ui window` may target (mirrors the desktop frontend's
@@ -91,17 +91,36 @@ pub enum UiCmd {
         #[arg(required_unless_present = "idle", conflicts_with = "idle")]
         target: Option<String>,
         /// Wait until no visible control matches instead.
-        #[arg(long, conflicts_with = "idle")]
+        #[arg(long, conflicts_with_all = ["idle", "count"])]
         gone: bool,
         /// Wait until no background job (import, parse, layout, translate,
         /// sync, download, compile) has been queued or running for 0.75 s.
-        #[arg(long)]
+        #[arg(long, conflicts_with_all = ["state", "text", "count", "occurrence", "in_viewport"])]
         idle: bool,
+        #[command(flatten)]
+        predicates: UiPredicates,
         /// Seconds before giving up (at most 120).
         #[arg(long, default_value_t = 10.0)]
         timeout: f64,
         #[arg(long, default_value = "main")]
         window: String,
+        #[command(flatten)]
+        shape: ui_shape::ControlShape,
+    },
+    /// Check controls once without waiting: presence, state, text or count.
+    /// Exits 1 with `assert_failed` when the condition does not hold.
+    Assert {
+        /// Action id or label, matched like `ui click`.
+        target: String,
+        /// Pass only when no control matches the target and predicates.
+        #[arg(long, conflicts_with = "count")]
+        gone: bool,
+        #[command(flatten)]
+        predicates: UiPredicates,
+        #[arg(long, default_value = "main")]
+        window: String,
+        #[command(flatten)]
+        shape: ui_shape::ControlShape,
     },
     /// Set a slider (action id or label) to a value, `min`, `max`, or `+N`/`-N` steps.
     Slide {
@@ -184,6 +203,98 @@ pub enum UiCmd {
     },
 }
 
+/// Conditions shared by `ui wait` and `ui assert`; all of them must hold.
+#[derive(Debug, Clone, Default, clap::Args)]
+pub struct UiPredicates {
+    /// State the control must report, e.g. `checked=true` or `value=Dark`.
+    /// Repeatable. Unreported checked / selected / expanded / pressed /
+    /// focused / disabled read as `false`.
+    #[arg(long = "state", value_name = "KEY=VALUE", value_parser = parse_state)]
+    pub state: Vec<(String, String)>,
+    /// The control's name or value must contain this text.
+    #[arg(long)]
+    pub text: Option<String>,
+    /// Exact number of controls that must satisfy the conditions.
+    #[arg(long)]
+    pub count: Option<usize>,
+    /// Judge only the Nth control matching the target (1-based).
+    #[arg(long, value_parser = parse_occurrence)]
+    pub occurrence: Option<usize>,
+    /// Only controls inside the visible area count.
+    #[arg(long)]
+    pub in_viewport: bool,
+}
+
+impl UiPredicates {
+    fn is_empty(&self) -> bool {
+        self.state.is_empty()
+            && self.text.is_none()
+            && self.count.is_none()
+            && self.occurrence.is_none()
+            && !self.in_viewport
+    }
+}
+
+fn parse_occurrence(raw: &str) -> Result<usize, String> {
+    match raw.parse::<usize>() {
+        Ok(n) if n >= 1 => Ok(n),
+        _ => Err("expected a positive integer".to_owned()),
+    }
+}
+
+fn parse_state(raw: &str) -> Result<(String, String), String> {
+    let (key, value) = raw
+        .split_once('=')
+        .ok_or_else(|| "expected KEY=VALUE".to_owned())?;
+    let key = key.trim();
+    if !UI_STATE_KEYS.contains(&key) {
+        return Err(format!(
+            "unknown state key {key:?} (expected one of {})",
+            UI_STATE_KEYS.join(", ")
+        ));
+    }
+    Ok((key.to_owned(), value.to_owned()))
+}
+
+fn judge_spec(
+    target: String,
+    gone: bool,
+    timeout_ms: u64,
+    predicates: UiPredicates,
+    once: bool,
+) -> UiWaitSpec {
+    UiWaitSpec {
+        target,
+        gone,
+        timeout_ms,
+        state: predicates.state.into_iter().collect(),
+        text: predicates.text,
+        count: predicates.count,
+        occurrence: predicates.occurrence,
+        in_viewport: predicates.in_viewport,
+        once,
+    }
+}
+
+/// Apply `--fields` / `--compact` to a reply and to an error's `details.actual`.
+fn shaped(
+    result: Result<Value, CliError>,
+    shape: &ui_shape::ControlShape,
+) -> Result<Value, CliError> {
+    match result {
+        Ok(mut value) => {
+            ui_shape::shape_controls(&mut value, shape);
+            Ok(value)
+        }
+        Err(mut error) => {
+            if let Some(actual) = error.details.get_mut("actual") {
+                ui_shape::shape_list(actual, shape);
+            }
+            Err(error)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum ChatGptAction {
     Status,
@@ -243,9 +354,28 @@ pub fn run(cmd: UiCmd, globals: &GlobalOpts) -> Result<Value, CliError> {
             target,
             gone,
             idle,
+            predicates,
             timeout,
             window,
-        } => run_wait(target, gone, idle, timeout, window),
+            shape,
+        } => shaped(
+            run_wait(target, gone, idle, predicates, timeout, window),
+            &shape,
+        ),
+        UiCmd::Assert {
+            target,
+            gone,
+            predicates,
+            window,
+            shape,
+        } => {
+            // The renderer judges once; the timeout only satisfies the spec.
+            let spec = judge_spec(target, gone, 1_000, predicates, true);
+            let spec = serde_json::to_string(&spec).expect("assert spec serializes");
+            let request =
+                UiRequestPayload::local_action(UI_ACTION_ASSERT, Some(spec), window, None);
+            shaped(request_local(request, Duration::from_secs(10)), &shape)
+        }
         UiCmd::Slide {
             target,
             value,
@@ -332,6 +462,7 @@ fn run_wait(
     target: Option<String>,
     gone: bool,
     idle: bool,
+    predicates: UiPredicates,
     timeout: f64,
     window: String,
 ) -> Result<Value, CliError> {
@@ -352,12 +483,17 @@ fn run_wait(
             None,
         ),
         Some(target) => {
-            let spec = serde_json::to_string(&UiWaitSpec {
-                target,
-                gone,
-                timeout_ms,
-            })
-            .expect("wait spec serializes");
+            let spec = if predicates.is_empty() {
+                UiWaitSpec {
+                    target,
+                    gone,
+                    timeout_ms,
+                    ..Default::default()
+                }
+            } else {
+                judge_spec(target, gone, timeout_ms, predicates, false)
+            };
+            let spec = serde_json::to_string(&spec).expect("wait spec serializes");
             UiRequestPayload::local_action(UI_ACTION_WAIT, Some(spec), window, None)
         }
         None => {
@@ -521,13 +657,8 @@ fn request_local(request: UiRequestPayload, timeout: Duration) -> Result<Value, 
                 let _ = std::fs::remove_file(&response_path);
                 let mut response: Value = serde_json::from_str(&body)
                     .map_err(|error| CliError::message(error.to_string()))?;
-                if let Some(error) = response.get("error").and_then(Value::as_str) {
-                    let code = response.get("code").and_then(Value::as_str);
-                    return Err(action_error(
-                        action_code(code),
-                        format!("{error} (action {action_id})"),
-                        &action_id,
-                    ));
+                if let Some(error) = response_error(&response, &action_id) {
+                    return Err(error);
                 }
                 // ChatGPT exports write the response verbatim; keep them clean.
                 if request.action != UI_ACTION_CHATGPT {
@@ -553,6 +684,25 @@ fn request_local(request: UiRequestPayload, timeout: Duration) -> Result<Value, 
     ))
 }
 
+/// A desktop failure reply as a CLI error. Extra `details` (e.g. the
+/// controls an assertion saw) are kept next to `actionId`.
+fn response_error(response: &Value, action_id: &str) -> Option<CliError> {
+    let error = response.get("error").and_then(Value::as_str)?;
+    let code = action_code(response.get("code").and_then(Value::as_str));
+    let mut details = response
+        .get("details")
+        .filter(|details| details.is_object())
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    details["actionId"] = Value::String(action_id.to_owned());
+    Some(CliError::with_details(
+        code,
+        format!("{error} (action {action_id})"),
+        details,
+        ExitCode::Business,
+    ))
+}
+
 /// Error codes the desktop may report for a dispatched local action
 /// (documented in docs/backend/cli.md). Unknown or missing codes, such as
 /// failures from older apps, become `action_failed`.
@@ -571,6 +721,7 @@ const ACTION_ERROR_CODES: &[&str] = &[
     "focus_in_frame",
     "no_editable_focus",
     "wait_timeout",
+    "assert_failed",
     "window_not_open",
     "window_minimized",
     "window_hidden",
@@ -670,6 +821,103 @@ mod tests {
             Some(vec![ui_shape::Field::Id, ui_shape::Field::State])
         );
         assert!(shape.compact);
+    }
+
+    #[test]
+    fn assert_predicates_become_a_once_spec() {
+        let UiCmd::Assert {
+            target,
+            gone,
+            predicates,
+            ..
+        } = parse(&[
+            "assert",
+            "settings.github.token",
+            "--state",
+            "checked=true",
+            "--state",
+            "value=a=b",
+            "--text",
+            "Token",
+            "--count",
+            "2",
+            "--in-viewport",
+        ])
+        else {
+            panic!("assert");
+        };
+        let spec = judge_spec(target, gone, 1_000, predicates, true);
+        assert_eq!(
+            serde_json::to_value(&spec).unwrap(),
+            serde_json::json!({
+                "target": "settings.github.token",
+                "gone": false,
+                "timeoutMs": 1000,
+                "state": { "checked": "true", "value": "a=b" },
+                "text": "Token",
+                "count": 2,
+                "inViewport": true,
+                "once": true
+            })
+        );
+    }
+
+    #[test]
+    fn predicate_flags_reject_bad_combinations() {
+        let cases: [&[&str]; 6] = [
+            &["ui", "assert", "x", "--state", "bogus=1"],
+            &["ui", "assert", "x", "--state", "checked"],
+            &["ui", "assert", "x", "--gone", "--count", "1"],
+            &["ui", "assert", "x", "--occurrence", "0"],
+            &["ui", "wait", "--idle", "--state", "checked=true"],
+            &["ui", "wait", "x", "--gone", "--count", "1"],
+        ];
+        for args in cases {
+            assert!(Harness::try_parse_from(args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn plain_wait_has_no_predicates() {
+        let UiCmd::Wait { predicates, .. } = parse(&["wait", "x"]) else {
+            panic!("wait");
+        };
+        assert!(predicates.is_empty());
+    }
+
+    #[test]
+    fn desktop_failure_keeps_details_and_action_id() {
+        let response = serde_json::json!({
+            "error": "no match",
+            "code": "assert_failed",
+            "details": { "matched": 0, "actual": [{ "id": "a", "label": "A", "role": "button" }] }
+        });
+        let error = response_error(&response, "id-1").expect("error");
+        assert_eq!(error.code, "assert_failed");
+        assert_eq!(error.exit_code(), ExitCode::Business);
+        assert_eq!(error.details["actionId"], "id-1");
+        assert_eq!(error.details["matched"], 0);
+
+        let shape = ui_shape::ControlShape {
+            fields: None,
+            compact: true,
+        };
+        let Err(error) = shaped(Err(error), &shape) else {
+            panic!("error");
+        };
+        assert_eq!(
+            error.details["actual"],
+            serde_json::json!([{ "id": "a", "role": "button" }])
+        );
+
+        let legacy = response_error(
+            &serde_json::json!({ "error": "x", "code": "new_code" }),
+            "id-2",
+        )
+        .expect("error");
+        assert_eq!(legacy.code, "action_failed");
+        assert_eq!(legacy.details, serde_json::json!({ "actionId": "id-2" }));
+        assert!(response_error(&serde_json::json!({ "ok": true }), "id-3").is_none());
     }
 
     #[test]

@@ -25,6 +25,7 @@ pub enum Field {
     State,
     Occurrence,
     Visible,
+    Disabled,
 }
 
 impl Field {
@@ -36,6 +37,7 @@ impl Field {
             Self::State => "state",
             Self::Occurrence => "occurrence",
             Self::Visible => "visible",
+            Self::Disabled => "disabled",
         }
     }
 }
@@ -59,10 +61,17 @@ impl ControlShape {
 
 /// Project each entry of `response.controls`; a no-op for the default shape.
 pub fn shape_controls(response: &mut Value, shape: &ControlShape) {
+    if let Some(controls) = response.get_mut("controls") {
+        shape_list(controls, shape);
+    }
+}
+
+/// Project every control of a JSON array, e.g. an assertion's `details.actual`.
+pub fn shape_list(controls: &mut Value, shape: &ControlShape) {
     if shape.is_default() {
         return;
     }
-    let Some(controls) = response.get_mut("controls").and_then(Value::as_array_mut) else {
+    let Some(controls) = controls.as_array_mut() else {
         return;
     };
     for control in controls.iter_mut() {
