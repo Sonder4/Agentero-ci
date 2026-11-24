@@ -51,6 +51,12 @@ import {
 	type ZoteroMigrateResult,
 	type ZoteroScan,
 } from "@/lib/paper/import/zotero-migrate";
+import {
+	buildZoteroCollectionIndex,
+	filterZoteroItems,
+	toggleFilteredSelection,
+	zoteroMigrationSelection,
+} from "@/lib/paper/import/zotero-migrate-selection";
 import { ensureVault } from "@/lib/vault";
 
 /** Remembered import options (localStorage). */
@@ -209,80 +215,37 @@ export function ZoteroMigrateDialog({
 
 	// Collection helpers: depth + descendant-inclusive item counts, so picking
 	// a parent folder clearly means "this folder and everything inside it".
-	const collectionInfo = useMemo(() => {
-		if (!scan) return null;
-		const idToPath = new Map<number, string>();
-		for (const c of scan.collections) idToPath.set(c.id, c.path);
-		const inclusive = new Map<number, number>();
-		for (const c of scan.collections) {
-			let n = 0;
-			if (c.id === 0) {
-				n = scan.items.filter((it) => it.collections.length === 0).length;
-			} else {
-				const prefix = `${c.path}/`;
-				for (const it of scan.items) {
-					if (
-						it.collections.some((cid) => {
-							const p = idToPath.get(cid);
-							return p !== undefined && (p === c.path || p.startsWith(prefix));
-						})
-					) {
-						n++;
-					}
-				}
-			}
-			inclusive.set(c.id, n);
-		}
-		return { idToPath, inclusive };
-	}, [scan]);
-
-	const normalizedQuery = query.trim().toLowerCase();
-	const filtersActive = normalizedQuery !== "" || collFilter !== "all";
-	const filtered = useMemo(() => {
-		if (!scan) return [];
-		const selectedPath =
-			collectionInfo && typeof collFilter === "number" && collFilter !== 0
-				? collectionInfo.idToPath.get(collFilter)
-				: undefined;
-		const prefix = selectedPath !== undefined ? `${selectedPath}/` : undefined;
-		return scan.items.filter((it) => {
-			if (
-				normalizedQuery &&
-				!it.title.toLowerCase().includes(normalizedQuery)
-			) {
-				return false;
-			}
-			if (collFilter === "all") return true;
-			if (collFilter === 0) return it.collections.length === 0;
-			// A folder selection includes every descendant folder's papers.
-			if (selectedPath !== undefined && prefix !== undefined) {
-				return it.collections.some((cid) => {
-					const p = collectionInfo?.idToPath.get(cid);
-					return (
-						p !== undefined && (p === selectedPath || p.startsWith(prefix))
-					);
-				});
-			}
-			return it.collections.includes(collFilter);
-		});
-	}, [scan, normalizedQuery, collFilter, collectionInfo]);
-	// Filtering leaves checkbox state intact. Only visible, checked rows migrate.
-	const migrationItems = useMemo(
-		() => filtered.filter((it) => selectedItems.has(it.id)),
-		[filtered, selectedItems],
+	const collectionInfo = useMemo(
+		() => (scan ? buildZoteroCollectionIndex(scan) : null),
+		[scan],
 	);
-	// A paper unit has one physical folder. Count the selected entries that would
-	// be visible in more than one Zotero collection before recreating the tree.
-	const multiCollectionCount = useMemo(
+
+	const filtered = useMemo(
 		() =>
-			migrationItems.filter(
-				(item) => item.itemType !== "note" && item.collections.length > 1,
-			).length,
-		[migrationItems],
+			scan && collectionInfo
+				? filterZoteroItems(scan, collectionInfo, query, collFilter)
+				: [],
+		[scan, collectionInfo, query, collFilter],
 	);
-
-	const allFilteredSelected =
-		filtered.length > 0 && migrationItems.length === filtered.length;
+	// Filtering leaves checkbox state intact. Only visible, checked rows migrate.
+	// A paper unit has one physical folder, so the selection also counts the
+	// selected entries that sit in more than one Zotero collection.
+	const selection = useMemo(
+		() =>
+			scan
+				? zoteroMigrationSelection(
+						scan,
+						filtered,
+						selectedItems,
+						query,
+						collFilter,
+					)
+				: null,
+		[scan, filtered, selectedItems, query, collFilter],
+	);
+	const migrationItems = selection?.items ?? [];
+	const multiCollectionCount = selection?.multiCollectionCount ?? 0;
+	const allFilteredSelected = selection?.allFilteredSelected ?? false;
 	const toggleItem = (id: number) =>
 		setSelectedItems((prev) => {
 			const next = new Set(prev);
@@ -291,20 +254,15 @@ export function ZoteroMigrateDialog({
 			return next;
 		});
 	const toggleFiltered = () =>
-		setSelectedItems((prev) => {
-			const next = new Set(prev);
-			if (allFilteredSelected) for (const it of filtered) next.delete(it.id);
-			else for (const it of filtered) next.add(it.id);
-			return next;
-		});
+		setSelectedItems((prev) =>
+			toggleFilteredSelection(prev, filtered, allFilteredSelected),
+		);
 
 	const hasMigrationItems = migrationItems.length > 0;
 	const handleMigrate = async () => {
-		if (busy || !vaultPath || !dir || !scan || !hasMigrationItems) return;
-		const includeItems =
-			!filtersActive && migrationItems.length === scan.items.length
-				? undefined
-				: migrationItems.map((it) => it.id);
+		if (busy || !vaultPath || !dir || !scan || !selection) return;
+		if (!hasMigrationItems) return;
+		const { includeItems } = selection;
 		saveOpts({
 			copyPdfs,
 			preserveCollections,
