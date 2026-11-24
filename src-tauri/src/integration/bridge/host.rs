@@ -83,6 +83,7 @@ impl AgentEventForwarder {
         let (sender, receiver) = mpsc::unbounded_channel();
         let listeners = FORWARDED_AGENT_EVENTS
             .iter()
+            .chain(crate::features::writing::remote::FORWARDED_EVENTS.iter())
             .map(|event_name| {
                 let sender = sender.clone();
                 let event_name = (*event_name).to_string();
@@ -488,6 +489,7 @@ async fn run_data_channel(
     let mut authenticated = false;
     let mut challenge: Option<(BridgeDevice, Vec<u8>)> = None;
     let mut agent_sessions = HashSet::new();
+    let mut compile_jobs = crate::features::writing::remote::CompileSubscriptions::default();
     let mut agent_events = AgentEventForwarder::new(&app);
     loop {
         tokio::select! {
@@ -599,6 +601,7 @@ async fn run_data_channel(
                             continue;
                         }
                         let result = dispatch_rpc(&app, &shared.vault_root, &method, params).await;
+                        compile_jobs.observe_rpc(&method, &result);
                         if matches!(method.as_str(), "agent_run_once" | "agent_load_session") {
                             if let Ok(data) = &result {
                                 if let Some(session_id) =
@@ -626,15 +629,22 @@ async fn run_data_channel(
             }
             event = agent_events.receiver.recv() => {
                 let Some(event) = event else { return; };
-                if !agent_event_belongs_to_session(&event.payload, &agent_sessions) {
+                let payload = if event.name.starts_with("compile:") {
+                    match compile_jobs.forward(&shared.vault_root, &event.name, &event.payload) {
+                        Some(payload) => payload,
+                        None => continue,
+                    }
+                } else if agent_event_belongs_to_session(&event.payload, &agent_sessions) {
+                    event.payload
+                } else {
                     continue;
-                }
+                };
                 if send_encrypted(
                     &mut socket,
                     &cipher,
                     &BridgeMessage::Event {
                         name: event.name,
-                        payload: event.payload,
+                        payload,
                     },
                 )
                 .await
@@ -773,6 +783,9 @@ async fn dispatch_rpc(
 ) -> Result<Value, AppError> {
     if method.starts_with("agent_") {
         return dispatch_agent_rpc(app, vault_root, method, params).await;
+    }
+    if method.starts_with("writing_") {
+        return crate::features::writing::remote::dispatch(app, vault_root, method, params).await;
     }
     match method {
         "vault_tree_build" => to_value(tree::build_tree(

@@ -91,6 +91,7 @@ nav:
       - 知乎接入: backend/zhihu.md
       - 远程 Vault: backend/remote.md
       - 远程访问 Bridge: backend/bridge.md
+      - 写作远程接口: backend/writing-remote.md
       - 搜索: backend/search.md
       - 设置: backend/settings.md
       - 本地桌面应用检测: backend/desktop-apps.md
