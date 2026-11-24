@@ -1,0 +1,156 @@
+name: Android prerelease
+
+# Publishes a signed APK as a GitHub prerelease after every successful CI run
+# for a push to main. Obtainium tracks these through the "android-" tag prefix.
+# Do not rename this file: versionCode builds on github.run_number, which
+# restarts at 1 for a renamed workflow.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-prerelease
+  cancel-in-progress: true
+
+jobs:
+  prerelease:
+    name: Signed APK prerelease
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    env:
+      HEAD_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+      KEEP_PRERELEASES: 5
+    steps:
+      - name: Checkout CI commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.HEAD_SHA }}
+          persist-credentials: false
+
+      - name: Compute prerelease version
+        id: meta
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          BASE="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          if ! [[ "$BASE" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::tauri.conf.json version must be MAJOR.MINOR.PATCH, got '${BASE}'"
+            exit 1
+          fi
+          MAJOR=$((10#${BASH_REMATCH[1]}))
+          MINOR=$((10#${BASH_REMATCH[2]}))
+          PATCH=$((10#${BASH_REMATCH[3]}))
+          if ((MINOR > 999 || PATCH > 999)); then
+            echo "::error::minor and patch must stay below 1000 for Tauri's default versionCode"
+            exit 1
+          fi
+          # Tauri's default versionCode (major*1000000 + minor*1000 + patch)
+          # plus this workflow's run number. Both terms never decrease and the
+          # run number grows on every run, so the sum strictly increases and is
+          # always above the default code of a manual build of the same version.
+          DEFAULT_CODE=$((MAJOR * 1000000 + MINOR * 1000 + PATCH))
+          VERSION_CODE=$((DEFAULT_CODE + RUN_NUMBER))
+          if ((VERSION_CODE > 2100000000)); then
+            echo "::error::versionCode ${VERSION_CODE} exceeds 2100000000"
+            exit 1
+          fi
+          SHORT_SHA="${HEAD_SHA:0:9}"
+          PRE="${BASE}-pre.${RUN_NUMBER}"
+          {
+            echo "base=${BASE}"
+            echo "pre=${PRE}"
+            echo "version-name=${PRE}+${SHORT_SHA}"
+            echo "version-code=${VERSION_CODE}"
+            echo "tag=android-${PRE}"
+            echo "short-sha=${SHORT_SHA}"
+          } >> "$GITHUB_OUTPUT"
+          echo "versionName=${PRE}+${SHORT_SHA} versionCode=${VERSION_CODE} (default ${DEFAULT_CODE})"
+
+      - name: Refuse an existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::Release ${TAG} already exists; re-run with a new run number instead"
+            exit 1
+          fi
+
+      - name: Build signed APK
+        id: apk
+        uses: ./.github/actions/android-apk
+        with:
+          target: aarch64
+          asset-version: ${{ steps.meta.outputs.pre }}
+          version: ${{ steps.meta.outputs.version-name }}
+          version-code: ${{ steps.meta.outputs.version-code }}
+          print-cert: "true"
+          keystore: ${{ secrets.ANDROID_KEYSTORE }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION_NAME: ${{ steps.meta.outputs.version-name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version-code }}
+          CERT_SHA256: ${{ steps.apk.outputs.cert-sha256 }}
+          APK: ${{ steps.apk.outputs.apk-path }}
+          SHA_FILE: ${{ steps.apk.outputs.sha256-path }}
+        run: |
+          set -euo pipefail
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          cat > "$NOTES" <<EOF
+          Automatic Android prerelease built after CI passed on \`main\`.
+
+          - Commit: ${HEAD_SHA}
+          - versionName: \`${VERSION_NAME}\`
+          - versionCode: \`${VERSION_CODE}\`
+          - APK: \`$(basename "$APK")\` (arm64, Android 7.0+), checksum in the \`.sha256\` asset
+          - Signing certificate SHA-256: \`${CERT_SHA256}\`
+
+          Signed with the same release key as every Agentero Android build, so it installs over the previous version without losing data (同一密钥签名，可以覆盖安装).
+
+          Track it with Obtainium: source \`https://github.com/${GITHUB_REPOSITORY}\`, include prereleases, filter release titles by \`^android-\`.
+          EOF
+          gh release create "$TAG" "$APK" "$SHA_FILE" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$HEAD_SHA" \
+            --title "$TAG" \
+            --notes-file "$NOTES" \
+            --prerelease
+
+      - name: Keep only the latest Android prereleases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mapfile -t old < <(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 \
+            --json tagName,isPrerelease,isDraft,createdAt \
+            --jq "[.[] | select(.isPrerelease and (.isDraft | not) and (.tagName | startswith(\"android-\")))]
+                  | sort_by(.createdAt) | reverse | .[${KEEP_PRERELEASES}:] | .[].tagName")
+          if ((${#old[@]} == 0)); then
+            echo "Nothing to prune."
+            exit 0
+          fi
+          for tag in "${old[@]}"; do
+            echo "Deleting ${tag}"
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+          done

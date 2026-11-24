@@ -80,6 +80,28 @@ CLI 压缩包内部包含名为 `agentero`（Windows 为 `agentero.exe`）的可
 
 桌面安装包 **不** 嵌入真实 CLI（[#285](https://github.com/poco-ai/Agentero/issues/285)）：`externalBin` 只有插件宿主 sidecar `binaries/agentero-plugin-host`，安装目录不含任何 `agentero-cli` 文件（历史上 Windows 随包附带的批处理占位 `.exe` 会触发“不支持的 16 位应用程序”系统弹窗，已根除）。用户从 **设置 → 关于 → 安装 CLI** 下载与 App 同版本的上述归档（Host 校验 sibling `.sha256`）。独立 CLI 归档仍须随 Release 上传，供 headless 与应用内安装共用。
 
+### Android 预发布与 Obtainium
+
+每次推送 `main` 且 CI 通过后，`.github/workflows/android-prerelease.yml` 会自动构建签名 APK，并在 Sonder4/Agentero-ci 发一个 GitHub 预发布版。需要手动重跑时，在 Actions 页对 `main` 运行 `workflow_dispatch`。
+
+- **构建**：检出 CI 实际测过的提交（`workflow_run.head_sha`），用和 `release.yml` 相同的 composite action（`.github/actions/android-apk`）打 aarch64 APK。签名 secret 缺任何一个都会直接失败，不会跳过。keystore 只解码到 `$RUNNER_TEMP`。同一时间只跑一个，新的运行会取消旧的。
+- **版本号**：通过 `tauri android build --config` 传入，不修改 `tauri.conf.json`。
+  - `versionCode = major*1000000 + minor*1000 + patch + run_number`。前半部分是 Tauri 按版本推算的默认值，后半部分是本 workflow 的运行序号，只增不减，所以 versionCode 严格递增，而且总比同一版本手动构建的默认值大，可以直接覆盖安装。上限是 2100000000。**不要给这个 workflow 文件改名**，改名后 `run_number` 会从 1 重新开始。
+  - `versionName = <version>-pre.<run_number>+<短提交号>`。
+- **发布**：
+  - tag 是 `android-<version>-pre.<run_number>`。所有 Android 预发布都用 `android-` 前缀，不会匹配 `v*`，所以不会触发 `release.yml`。
+  - 发布标记为 prerelease，附件是 `Agentero_<version>-pre.<n>_aarch64.apk` 和它的 `.sha256`。
+  - 发布说明里写明提交号、versionCode 和签名证书 SHA-256。所有版本用同一个密钥签名，可以覆盖安装。
+- **保留**：只保留最近 5 个 `android-*` 预发布版，手动发布的也算在内。更早的连同 tag 一起删除。正式版（`v*`）不受影响。
+
+在手机上用 Obtainium 跟踪更新：
+
+1. 添加应用，来源地址填 `https://github.com/Sonder4/Agentero-ci`。
+2. 勾选「包含预发布版本」（Include prereleases）。
+3. 在「按正则过滤发布标题」（Filter release titles by regular expression）里填 `^android-`，这样桌面版和 CLI 的发布不会被当成 Android 更新。
+
+第一次安装后，可以在 Obtainium 的应用详情里核对签名证书。指纹应该和发布说明里的 SHA-256 一致。
+
 ### Windows 支持边界
 
 - CI：`windows-latest`（x64）与 `windows-11-arm`（ARM64，公开仓库可用的 GitHub 托管 runner）。
