@@ -1208,4 +1208,57 @@ mod tests {
         assert_eq!(meta5.title, "paper");
         assert_eq!(meta5.id, "paper");
     }
+
+    // F4: a standalone upload must not end up as `x.pdf/x.pdf.pdf`.
+    #[test]
+    fn standalone_pdf_names_never_keep_a_pdf_suffix() {
+        assert_eq!(strip_standalone_pdf_ext(" x.pdf.PDF "), "x");
+        assert_eq!(strip_standalone_pdf_ext("x.pdf.txt"), "x.pdf.txt");
+        assert_eq!(strip_standalone_pdf_ext("v1.2"), "v1.2");
+
+        let url = "https://example.com/files/standalone-connector.pdf";
+        let resolved = |id: &str, title: &str, notices: Vec<String>| {
+            crate::features::paper::import::ResolvedMetadata {
+                record: papers::PaperRecord::local_pdf(id.into(), title.into()),
+                used_translator: true,
+                notices,
+            }
+        };
+
+        let meta = standalone_resolved_meta(
+            resolved(
+                "standalone-connector.pdf",
+                "standalone-connector.pdf",
+                Vec::new(),
+            ),
+            Some("standalone-connector.pdf"),
+            url,
+        );
+        assert_eq!(meta.id, "standalone-connector");
+        assert_eq!(meta.title, "standalone-connector");
+        assert_eq!(meta.meta_source.as_deref(), Some("zotero-connector"));
+        assert_eq!(meta.pdf_url.as_deref(), Some(url));
+
+        // A URL-only webpage shell falls back to the browser title and URL path.
+        let shell = standalone_resolved_meta(
+            resolved(
+                "example-com",
+                "example.com",
+                vec!["translator_degraded|200|0|url_only|example.com".into()],
+            ),
+            None,
+            url,
+        );
+        assert_eq!(shell.title, "standalone-connector");
+        assert_eq!(shell.id, "standalone-connector");
+
+        // A real resolved title is kept; only the id loses its suffix.
+        let kept = standalone_resolved_meta(
+            resolved("attention.pdf", "Attention Is All You Need", Vec::new()),
+            Some("attention.pdf"),
+            url,
+        );
+        assert_eq!(kept.title, "Attention Is All You Need");
+        assert_eq!(kept.id, "attention");
+    }
 }
