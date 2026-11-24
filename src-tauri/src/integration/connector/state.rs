@@ -1294,6 +1294,66 @@ mod tests {
     use super::*;
     use std::future::Future;
 
+    fn vault_with(dirs: &[&str]) -> (tempfile::TempDir, String) {
+        let root = tempfile::tempdir().expect("temp vault");
+        for dir in dirs {
+            std::fs::create_dir_all(root.path().join(dir)).expect("vault dir");
+        }
+        let handle = root.path().to_string_lossy().into_owned();
+        (root, handle)
+    }
+
+    fn target_names(json: &serde_json::Value) -> Vec<String> {
+        json["targets"]
+            .as_array()
+            .expect("targets")
+            .iter()
+            .filter_map(|target| target["name"].as_str().map(str::to_owned))
+            .collect()
+    }
+
+    // F1: a save target chosen in one Vault must not leak into the next one.
+    #[tokio::test]
+    async fn switching_vaults_resets_the_save_target_and_drops_old_sessions() {
+        let (_a, vault_a) = vault_with(&["papers/alpha", "papers/beta"]);
+        let (_b, vault_b) = vault_with(&["papers/gamma"]);
+        let ctrl = ConnectorController::new();
+        ctrl.set_vault(Some(vault_a.clone()));
+        ctrl.create_session("old", Vec::new()).unwrap();
+        assert_eq!(
+            ctrl.update_session_target("old", "Dpapers/alpha")
+                .await
+                .unwrap(),
+            "papers/alpha"
+        );
+        let selected = ctrl.selected_collection_json().await;
+        assert_eq!(selected["id"], "Dpapers/alpha");
+        assert!(target_names(&selected).contains(&"alpha".to_string()));
+
+        // Rebinding the same Vault keeps the user's choice and its sessions.
+        ctrl.set_vault(Some(vault_a));
+        assert_eq!(ctrl.vault_handle_and_parent().unwrap().1, "papers/alpha");
+        assert_eq!(ctrl.session_parent_dir("old"), "papers");
+
+        ctrl.set_vault(Some(vault_b.clone()));
+        let (handle, parent) = ctrl.vault_handle_and_parent().unwrap();
+        assert_eq!(handle, vault_b);
+        assert_eq!(parent, "papers");
+        let selected = ctrl.selected_collection_json().await;
+        assert!(selected["id"].is_null());
+        assert_eq!(selected["name"], "papers");
+        let names = target_names(&selected);
+        assert!(names.contains(&"gamma".to_string()));
+        assert!(!names.iter().any(|name| name == "alpha" || name == "beta"));
+
+        // A late updateSession for the old Vault's session cannot retarget the new one.
+        let stale = ctrl.update_session_target("old", "Dpapers/alpha").await;
+        assert!(stale.is_err());
+        assert_eq!(ctrl.vault_handle_and_parent().unwrap().1, "papers");
+        ctrl.create_session("new", Vec::new()).unwrap();
+        assert_eq!(ctrl.session_parent_dir("new"), "papers");
+    }
+
     async fn occupied_port() -> (Arc<ConnectorController>, std::net::TcpListener) {
         let occupied = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("reserve port");
         let ctrl = Arc::new(ConnectorController::new());
