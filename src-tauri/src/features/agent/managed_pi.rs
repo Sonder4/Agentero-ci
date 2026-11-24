@@ -208,11 +208,9 @@ fn pi_binary(dir: &Path) -> PathBuf {
 
 fn ready(dir: &Path) -> Result<bool, AppError> {
     let binary = pi_binary(dir);
-    if !binary.is_file() || !dir.join(ADAPTER_ENTRY).is_file() {
-        return Ok(false);
-    }
+    let installed = binary.is_file() && dir.join(ADAPTER_ENTRY).is_file();
     #[cfg(unix)]
-    {
+    if installed {
         use std::os::unix::fs::PermissionsExt;
         if fs::metadata(&binary)?.permissions().mode() & 0o111 == 0 {
             return Err(AppError::message(format!(
@@ -221,7 +219,7 @@ fn ready(dir: &Path) -> Result<bool, AppError> {
             )));
         }
     }
-    Ok(true)
+    Ok(installed)
 }
 
 #[derive(Default, Serialize, Deserialize)]
