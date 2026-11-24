@@ -251,7 +251,6 @@ pub fn run() {
         .manage(crate::features::agent::AskUserGate::new())
         .manage(crate::features::agent::delegate::DelegateBridge::new())
         .manage(crate::integration::bridge::BridgeController::new())
-        .manage(crate::integration::bridge::BridgeClientController::new())
         .manage(
             crate::features::jobs::JobCenter::with_layout_backend(&layout_backend)
                 .with_import_concurrency(import_concurrency)
@@ -342,6 +341,13 @@ pub fn run() {
     }
 
     builder = builder.setup(move |app| {
+        #[cfg(target_os = "android")]
+        let bridge_client_dir = app.path().app_config_dir()?.join("bridge");
+        #[cfg(not(target_os = "android"))]
+        let bridge_client_dir = crate::core::paths::bridge_config_dir();
+        app.manage(crate::integration::bridge::BridgeClientController::new(
+            bridge_client_dir,
+        ));
         logging::init_error_timeline(app.handle());
         let setup = crate::core::log_util::OpTimer::start_with(
             "app_setup",

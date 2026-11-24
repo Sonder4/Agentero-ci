@@ -28,7 +28,7 @@
 
 ## 身份与持久化
 
-所有文件都在 `bridge_config_dir()` = `<XDG 配置目录>/agentero/bridge/`（Unix 默认 `~/.config`，Windows 为 `%APPDATA%`，移动端为 `dirs::config_dir()`）。写入统一走 `write_private_json`：先 `create_dir_all`，再用 owner-only 原子写入替换 JSON；Unix 临时文件从创建起即为 `0600`，Windows 继承目录权限。
+桌面 Bridge 和 iOS 的连接资料沿用 `bridge_config_dir()`。Android 通过 Tauri 获取应用私有配置目录，将设备身份和连接资料保存在其中的 `bridge/` 目录。首次连接、配对确认和重启恢复使用同一个目录。写入统一走 `write_private_json`：先 `create_dir_all`，再用 owner-only 原子写入替换 JSON；Unix 临时文件从创建起即为 `0600`，Windows 继承目录权限。
 
 | 文件 | 端 | 内容 |
 |---|---|---|

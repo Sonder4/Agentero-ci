@@ -10,6 +10,7 @@ use crypto_box::{PublicKey, SecretKey};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -46,12 +47,21 @@ impl BridgeClientStatus {
 
 pub struct BridgeClientController {
     runtime: Mutex<Option<ClientRuntime>>,
+    identity_store: BridgeClientIdentityStore,
+    profile_store: BridgeClientProfileStore,
 }
 
 struct ClientRuntime {
     status: Arc<Mutex<BridgeClientStatus>>,
     commands: mpsc::Sender<ClientCommand>,
     stop: watch::Sender<bool>,
+}
+
+struct ClientConnection {
+    offer: BridgeOffer,
+    identity: BridgeClientIdentity,
+    device_name: String,
+    profile_store: BridgeClientProfileStore,
 }
 
 enum ClientCommand {
@@ -64,9 +74,11 @@ enum ClientCommand {
 }
 
 impl BridgeClientController {
-    pub fn new() -> Self {
+    pub fn new(storage_dir: PathBuf) -> Self {
         Self {
             runtime: Mutex::new(None),
+            identity_store: BridgeClientIdentityStore::at_path(storage_dir.clone()),
+            profile_store: BridgeClientProfileStore::at_path(storage_dir),
         }
     }
 
@@ -85,12 +97,12 @@ impl BridgeClientController {
             device_name,
             paired: false,
         };
-        BridgeClientProfileStore::at_default_path().save(&profile)?;
+        self.profile_store.save(&profile)?;
         self.start_profile(app, profile)
     }
 
     pub fn resume(&self, app: AppHandle) -> Result<BridgeClientStatus, AppError> {
-        let Some(profile) = BridgeClientProfileStore::at_default_path().load()? else {
+        let Some(profile) = self.profile_store.load()? else {
             return Ok(BridgeClientStatus::disconnected());
         };
         if !profile.paired {
@@ -105,7 +117,7 @@ impl BridgeClientController {
         profile: BridgeClientProfile,
     ) -> Result<BridgeClientStatus, AppError> {
         let offer = BridgeOffer::from_pair_url(&profile.offer_url)?;
-        let identity = BridgeClientIdentityStore::at_default_path().load_or_create()?;
+        let identity = self.identity_store.load_or_create()?;
         self.disconnect()?;
 
         let status = Arc::new(Mutex::new(BridgeClientStatus {
@@ -129,9 +141,12 @@ impl BridgeClientController {
         });
         tauri::async_runtime::spawn(run_client_loop(
             app,
-            offer,
-            identity,
-            profile.device_name,
+            ClientConnection {
+                offer,
+                identity,
+                device_name: profile.device_name,
+                profile_store: self.profile_store.clone(),
+            },
             Arc::clone(&status),
             command_rx,
             stop_rx,
@@ -187,21 +202,19 @@ impl BridgeClientController {
     }
 }
 
-impl Default for BridgeClientController {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 async fn run_client_loop(
     app: AppHandle,
-    offer: BridgeOffer,
-    identity: BridgeClientIdentity,
-    device_name: String,
+    connection: ClientConnection,
     status: Arc<Mutex<BridgeClientStatus>>,
     mut commands: mpsc::Receiver<ClientCommand>,
     mut stop: watch::Receiver<bool>,
 ) {
+    let ClientConnection {
+        offer,
+        identity,
+        device_name,
+        profile_store,
+    } = connection;
     let endpoint = match RelayEndpoint::parse(&offer.relay.endpoint) {
         Ok(endpoint) => endpoint,
         Err(error) => {
@@ -231,7 +244,7 @@ async fn run_client_loop(
                     &identity,
                     &device_name,
                     &status,
-                    &BridgeClientProfileStore::at_default_path(),
+                    &profile_store,
                     &mut commands,
                     &mut stop,
                 )

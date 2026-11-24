@@ -255,13 +255,6 @@ pub struct BridgeClientIdentityStore {
 }
 
 impl BridgeClientIdentityStore {
-    pub fn at_default_path() -> Self {
-        Self {
-            dir: crate::core::paths::bridge_config_dir(),
-        }
-    }
-
-    #[cfg(test)]
     pub fn at_path(dir: PathBuf) -> Self {
         Self { dir }
     }
@@ -353,13 +346,6 @@ pub struct BridgeClientProfileStore {
 }
 
 impl BridgeClientProfileStore {
-    pub fn at_default_path() -> Self {
-        Self {
-            dir: crate::core::paths::bridge_config_dir(),
-        }
-    }
-
-    #[cfg(test)]
     pub fn at_path(dir: PathBuf) -> Self {
         Self { dir }
     }
