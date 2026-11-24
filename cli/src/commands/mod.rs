@@ -15,4 +15,5 @@ pub mod sync;
 pub mod table;
 pub mod translate;
 pub mod ui;
+pub mod ui_shape;
 pub mod vault;

@@ -4,6 +4,7 @@
 //! native child window, close a document) so scripts and external agents can
 //! drive the running App without touching its internals.
 
+use crate::commands::ui_shape;
 use crate::error::{CliError, ExitCode};
 use crate::resolve::{resolve_vault, GlobalOpts};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -29,6 +30,16 @@ pub enum UiCmd {
     Actions {
         #[arg(long, default_value = "main")]
         window: String,
+        /// Sections to return, comma-separated. Without any shaping flag all
+        /// sections are returned unchanged; with one, only `controls`.
+        #[arg(long, value_enum, value_delimiter = ',')]
+        include: Option<Vec<ui_shape::Section>>,
+        /// Keep entries whose action id or name matches; `*` is a wildcard,
+        /// matching is case-sensitive. Repeatable.
+        #[arg(long = "match", value_name = "PATTERN")]
+        patterns: Vec<String>,
+        #[command(flatten)]
+        shape: ui_shape::ControlShape,
     },
     /// Invoke a global shortcut by its stable id.
     Shortcut {
@@ -197,7 +208,22 @@ pub enum ChatGptAction {
 
 pub fn run(cmd: UiCmd, globals: &GlobalOpts) -> Result<Value, CliError> {
     match cmd {
-        UiCmd::Actions { window } => run_local("actions", None, window, None, false),
+        UiCmd::Actions {
+            window,
+            include,
+            patterns,
+            shape,
+        } => {
+            let response = run_local("actions", None, window, None, false)?;
+            Ok(ui_shape::shape_actions(
+                response,
+                &ui_shape::ActionsShape {
+                    include,
+                    patterns,
+                    controls: shape,
+                },
+            ))
+        }
         UiCmd::Shortcut { id, window } => run_local("shortcut", Some(id), window, None, false),
         UiCmd::Command { id, window } => run_local("command", Some(id), window, None, false),
         UiCmd::Click {
@@ -570,4 +596,84 @@ fn action_error(code: &'static str, message: String, action_id: &str) -> CliErro
         serde_json::json!({ "actionId": action_id }),
         ExitCode::Business,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(subcommand)]
+        cmd: UiCmd,
+    }
+
+    fn parse(args: &[&str]) -> UiCmd {
+        Harness::try_parse_from(std::iter::once("ui").chain(args.iter().copied()))
+            .expect("parses")
+            .cmd
+    }
+
+    #[test]
+    fn plain_actions_keeps_the_default_shape() {
+        let UiCmd::Actions {
+            include,
+            patterns,
+            shape,
+            window,
+        } = parse(&["actions"])
+        else {
+            panic!("actions");
+        };
+        assert_eq!(window, "main");
+        let shape = ui_shape::ActionsShape {
+            include,
+            patterns,
+            controls: shape,
+        };
+        assert!(shape.is_default());
+    }
+
+    #[test]
+    fn actions_shaping_flags_parse() {
+        let UiCmd::Actions {
+            include,
+            patterns,
+            shape,
+            ..
+        } = parse(&[
+            "actions",
+            "--include",
+            "controls,commands",
+            "--match",
+            "settings.*",
+            "--match",
+            "Close",
+            "--fields",
+            "id,state",
+            "--compact",
+        ])
+        else {
+            panic!("actions");
+        };
+        assert_eq!(
+            include,
+            Some(vec![
+                ui_shape::Section::Controls,
+                ui_shape::Section::Commands
+            ])
+        );
+        assert_eq!(patterns, ["settings.*", "Close"]);
+        assert_eq!(
+            shape.fields,
+            Some(vec![ui_shape::Field::Id, ui_shape::Field::State])
+        );
+        assert!(shape.compact);
+    }
+
+    #[test]
+    fn unknown_field_is_a_usage_error() {
+        assert!(Harness::try_parse_from(["ui", "actions", "--fields", "secret"]).is_err());
+    }
 }

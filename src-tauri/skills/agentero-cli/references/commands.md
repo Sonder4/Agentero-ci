@@ -651,6 +651,10 @@ List actionable controls in a running Agentero window
 `agentero ui actions`
 
 - `--window <WINDOW>` — [default: main]
+- `--include <INCLUDE>` — Sections to return, comma-separated. Without any shaping flag all sections are returned unchanged; with one, only `controls` [possible values: controls, commands, shortcuts]
+- `--match <PATTERN>` — Keep entries whose action id or name matches; `*` is a wildcard, matching is case-sensitive. Repeatable
+- `--fields <FIELDS>` — Keep only these keys of each control (comma-separated) [possible values: id, label, role, state, occurrence, visible]
+- `--compact` — Drop `occurrence` 1, empty `state`, and the name when an id is present
 
 ### `agentero ui shortcut`
 

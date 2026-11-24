@@ -636,6 +636,8 @@ agentero ui command settings.open
 agentero ui actions --window settings --json
 agentero ui scroll settings.github.token --window settings
 agentero ui actions --window settings --json
+agentero ui actions --window settings --match 'settings.github.*' --compact --json
+agentero ui actions --include commands --match 'chatgpt.*'
 agentero ui click "<actions 返回的控件名称>" --window settings
 agentero ui click "<同名控件>" --occurrence 2
 agentero ui click "<阅读区或控件>" --right
@@ -683,6 +685,7 @@ agentero ui screenshot --window settings -o settings.png --overwrite
 - `shortcut` 按稳定 ID 调用现有快捷键处理器，遵循快捷键开关、平台、焦点和弹层条件。`command` 使用命令面板的 ID 和可用条件。
 - `click` 使用应用内键盘导航已有的控件激活流程，等待目标控件出现最多 2 秒。唯一匹配的控件若被滚动容器裁出可见区域，按名称或操作 ID 点击会先将其滚入视野。例如可用 `agentero ui click library.column.sort.date` 点击裁出的日期排序按钮。加 `--right` 触发应用自己的右键菜单。`key` 把按键交给当前焦点的应用端事件处理器，支持 `Ctrl`、`Alt`、`Shift` 和 `Meta` 组合，也能在聚焦的可编辑区执行全选。
 - `fill` 替换当前聚焦的应用文本框、文本域或可编辑区，触发应用的输入逻辑，支持空值清空。密码和令牌设置使用对应的 `settings` 命令。
+- `actions` 默认返回 `shortcuts`、`commands`、`controls` 和文本 `lines`，与旧版逐字节一致。加任一精简参数后由 CLI 在本地裁剪，应用端不变：`--include controls,commands,shortcuts` 选择返回的部分，未指定时只返回 `controls`；`--match PATTERN` 按操作 ID 或完整名称过滤（`*` 为通配，区分大小写，可重复）；`--fields id,label,role,state,occurrence,visible` 只保留这些键，未知键名是参数错误；`--compact` 去掉值为 1 的 `occurrence`、空 `state`，控件有操作 ID 时省略名称（同时写 `--fields label` 则保留）。文本输出按保留的条目重新生成。只关心少数控件时先用 `--match` 或 `--compact`，输出通常只有完整列表的几分之一。
 - `scroll <操作ID或完整名称>` 将已渲染的目标滚到视口中央；可穿过嵌套滚动容器，不点击、不修改值或焦点。允许定位禁用控件，同名目标先用 `--occurrence N` 选择，未消歧时不会滚动。目标等待最多 2 秒，返回 `id`、`role`、`state`、`disabled` 和 `inViewport`；失败沿用 `control_not_found`、`control_ambiguous`、`occurrence_out_of_range`、`control_obscured`。滚动后再查询 `ui actions`；禁用控件仍按既有规则不出现在 actions 中。它只在当前菜单/模态范围内定位，不会打开隐藏分区或创建未渲染的虚拟列表项。
 
   GitHub 验收可先执行 `agentero ui window settings --section general`，再执行 `agentero ui scroll settings.github.token --window settings`。CLI 与桌面 App 都需包含此命令的新版本；随后用 `ui actions --window settings --json` 检查该区域的可用操作。
