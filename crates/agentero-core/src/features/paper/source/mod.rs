@@ -426,6 +426,34 @@ pub fn reconcile_body(vault: &Path, path: &str) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // F2: an analysis that finishes after its paper moved must not recreate
+    // the old paper folder just to write `source/` sidecars.
+    #[test]
+    fn sidecar_dir_is_never_created_under_a_moved_paper() {
+        let vault = tempfile::tempdir().unwrap();
+        let old_paper = vault.path().join("papers/old/x");
+        let new_paper = vault.path().join("papers/new/x");
+        fs::create_dir_all(&old_paper).unwrap();
+        ensure_sidecar_dir(&old_paper.join("source")).unwrap();
+        ensure_sidecar_dir(&old_paper.join("source")).unwrap();
+        assert!(old_paper.join("source").is_dir());
+
+        fs::create_dir_all(new_paper.parent().unwrap()).unwrap();
+        fs::rename(&old_paper, &new_paper).unwrap();
+        let stale = ensure_sidecar_dir(&old_paper.join("source"));
+        assert_eq!(stale.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        assert!(
+            !old_paper.exists(),
+            "stale write recreated the moved folder"
+        );
+        assert!(new_paper.join("source").is_dir());
+
+        let blocked = new_paper.join("blocked");
+        fs::write(&blocked, b"not a directory").unwrap();
+        assert!(ensure_sidecar_dir(&blocked).is_err());
+    }
+
     const MAIN: &str = "\\documentclass{article}\\begin{document}\\section{Intro}\\input{parts/intro}\\section{Method}\\include{parts/method}\\end{document}";
 
     #[test]
