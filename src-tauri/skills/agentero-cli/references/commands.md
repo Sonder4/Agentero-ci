@@ -52,17 +52,19 @@ Show the vault's sync binding and last-pass info
 
 ### `agentero sync configure`
 
-Bind the vault to an S3/WebDAV store (validate + connection test first)
+Bind the vault to a remote store (validate + connection test first)
 
 `agentero sync configure`
 
-- `--backend <BACKEND>` — Backend store: `s3` (default), `webdav`, or `git` [default: s3] [possible values: s3, webdav, git]
+- `--backend <BACKEND>` — Backend store: `s3` (default), `webdav`, `git`, or `google-drive` [default: s3] [possible values: s3, webdav, git, google-drive]
 - `--endpoint <URL>` — S3-compatible endpoint, e.g. https://<account>.r2.cloudflarestorage.com
 - `--region <REGION>` — S3 region (default us-east-1; R2/MinIO accept any)
 - `--bucket <NAME>` — Bucket name
 - `--prefix <PREFIX>` — Optional key prefix inside the bucket (multiple vaults per bucket)
 - `--webdav-url <URL>` — WebDAV directory URL, e.g. https://dav.jianguoyun.com/dav/agentero/
 - `--webdav-username <NAME>` — WebDAV username
+- `--google-drive-account-id <ID>` — ID of an already authorized Google Drive account
+- `--google-drive-folder-id <ID>` — Explicit ID of a provisioned Google Drive sync folder
 - `--git-remote <URL>` — Git remote URL or local path (uses the system credential helper / SSH)
 - `--git-branch <BRANCH>` — Git branch to sync (default main)
 - `--git-allow-insecure-http <BOOL>` — Allow a non-loopback `http://` Git remote (`true` or `false`). The token travels in cleartext; only for a trusted intranet
@@ -677,6 +679,16 @@ Click a visible control by action id or label (see ui actions)
 - `<LABEL>`
 - `--occurrence <OCCURRENCE>`
 - `--right` — Open the control's in-app context menu
+- `--window <WINDOW>` — [default: main]
+
+### `agentero ui scroll`
+
+Scroll a rendered control into view without clicking or changing focus
+
+`agentero ui scroll <TARGET>`
+
+- `<TARGET>`
+- `--occurrence <OCCURRENCE>`
 - `--window <WINDOW>` — [default: main]
 
 ### `agentero ui key`
