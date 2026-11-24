@@ -19,9 +19,6 @@ inputs:
   version:
     description: Optional app version override (becomes the Android versionName)
     default: ""
-  version-code:
-    description: Optional Android versionCode override (1..2100000000)
-    default: ""
   print-cert:
     description: Verify the APK signature and output its certificate SHA-256
     default: "false"
@@ -39,6 +36,9 @@ inputs:
     required: true
 
 outputs:
+  version-code:
+    description: Android versionCode computed from the build time
+    value: ${{ steps.version.outputs.version-code }}
   apk-path:
     description: Path of the packaged APK
     value: ${{ steps.package.outputs.apk-path }}
@@ -127,33 +127,32 @@ runs:
         storePassword=${ANDROID_KEYSTORE_PASSWORD}
         EOF
 
-    - name: Write version override
+    - name: Compute versionCode and write the version override
       id: version
       shell: bash
       env:
         APP_VERSION: ${{ inputs.version }}
-        VERSION_CODE: ${{ inputs.version-code }}
       run: |
         set -euo pipefail
-        if [[ -z "$APP_VERSION" && -z "$VERSION_CODE" ]]; then
-          echo "config=" >> "$GITHUB_OUTPUT"
-          exit 0
+        # Use the same build-time scale for both workflows.
+        EPOCH=1767225600
+        NOW="$(date +%s)"
+        VERSION_CODE=$((NOW - EPOCH))
+        # 16002 is the default code of the 0.16.2 APK built before this formula.
+        if ((VERSION_CODE <= 16002 || VERSION_CODE >= 2100000000)); then
+          echo "::error::versionCode ${VERSION_CODE} is outside (16002, 2100000000)"
+          exit 1
         fi
-        if [[ -n "$VERSION_CODE" ]]; then
-          if ! [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] || ((VERSION_CODE > 2100000000)); then
-            echo "::error::versionCode must be an integer in 1..2100000000, got '${VERSION_CODE}'"
-            exit 1
-          fi
-        fi
+        echo "versionCode=${VERSION_CODE} (build time ${NOW})"
         CONFIG="$RUNNER_TEMP/android-version.json"
-        node -e '
-          const config = {};
+        VERSION_CODE="$VERSION_CODE" node -e '
+          const config = { bundle: { android: { versionCode: Number(process.env.VERSION_CODE) } } };
           if (process.env.APP_VERSION) config.version = process.env.APP_VERSION;
-          if (process.env.VERSION_CODE) config.bundle = { android: { versionCode: Number(process.env.VERSION_CODE) } };
           require("node:fs").writeFileSync(process.argv[1], JSON.stringify(config));
         ' "$CONFIG"
         cat "$CONFIG"
         echo "config=$CONFIG" >> "$GITHUB_OUTPUT"
+        echo "version-code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
 
     - name: Build signed APK
       shell: bash
@@ -162,11 +161,7 @@ runs:
         CONFIG: ${{ steps.version.outputs.config }}
       run: |
         set -euo pipefail
-        args=(tauri android build --apk --target "$TARGET")
-        if [[ -n "$CONFIG" ]]; then
-          args+=(--config "$CONFIG")
-        fi
-        pnpm "${args[@]}"
+        pnpm tauri android build --apk --target "$TARGET" --config "$CONFIG"
 
     - name: Package APK
       id: package

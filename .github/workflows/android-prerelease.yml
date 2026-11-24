@@ -2,8 +2,8 @@ name: Android prerelease
 
 # Publishes a signed APK as a GitHub prerelease after every successful CI run
 # for a push to main. Obtainium tracks these through the "android-" tag prefix.
-# Do not rename this file: versionCode builds on github.run_number, which
-# restarts at 1 for a renamed workflow.
+# versionCode comes from the build time inside .github/actions/android-apk;
+# run_number only names the prerelease (tag and versionName).
 
 on:
   workflow_run:
@@ -16,7 +16,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-prerelease
+  group: android-prerelease-${{ github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -34,7 +34,21 @@ jobs:
       HEAD_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
       KEEP_PRERELEASES: 5
     steps:
+      - name: Check whether the tested commit is still main
+        id: freshness
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CURRENT="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$CURRENT" != "$HEAD_SHA" ]]; then
+            echo "Skipping ${HEAD_SHA}: main advanced to ${CURRENT}."
+            exit 0
+          fi
+          echo "current=true" >> "$GITHUB_OUTPUT"
+
       - name: Checkout CI commit
+        if: steps.freshness.outputs.current == 'true'
         uses: actions/checkout@v5
         with:
           ref: ${{ env.HEAD_SHA }}
@@ -42,30 +56,14 @@ jobs:
 
       - name: Compute prerelease version
         id: meta
+        if: steps.freshness.outputs.current == 'true'
         env:
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
           BASE="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          if ! [[ "$BASE" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+          if ! [[ "$BASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::tauri.conf.json version must be MAJOR.MINOR.PATCH, got '${BASE}'"
-            exit 1
-          fi
-          MAJOR=$((10#${BASH_REMATCH[1]}))
-          MINOR=$((10#${BASH_REMATCH[2]}))
-          PATCH=$((10#${BASH_REMATCH[3]}))
-          if ((MINOR > 999 || PATCH > 999)); then
-            echo "::error::minor and patch must stay below 1000 for Tauri's default versionCode"
-            exit 1
-          fi
-          # Tauri's default versionCode (major*1000000 + minor*1000 + patch)
-          # plus this workflow's run number. Both terms never decrease and the
-          # run number grows on every run, so the sum strictly increases and is
-          # always above the default code of a manual build of the same version.
-          DEFAULT_CODE=$((MAJOR * 1000000 + MINOR * 1000 + PATCH))
-          VERSION_CODE=$((DEFAULT_CODE + RUN_NUMBER))
-          if ((VERSION_CODE > 2100000000)); then
-            echo "::error::versionCode ${VERSION_CODE} exceeds 2100000000"
             exit 1
           fi
           SHORT_SHA="${HEAD_SHA:0:9}"
@@ -74,31 +72,32 @@ jobs:
             echo "base=${BASE}"
             echo "pre=${PRE}"
             echo "version-name=${PRE}+${SHORT_SHA}"
-            echo "version-code=${VERSION_CODE}"
             echo "tag=android-${PRE}"
             echo "short-sha=${SHORT_SHA}"
           } >> "$GITHUB_OUTPUT"
-          echo "versionName=${PRE}+${SHORT_SHA} versionCode=${VERSION_CODE} (default ${DEFAULT_CODE})"
+          echo "versionName=${PRE}+${SHORT_SHA}"
 
-      - name: Refuse an existing tag
+      - name: Check for an existing prerelease
+        id: existing
+        if: steps.freshness.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "::error::Release ${TAG} already exists; re-run with a new run number instead"
-            exit 1
+            echo "Skipping ${TAG}: it has already been published."
+            echo "released=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build signed APK
         id: apk
+        if: steps.freshness.outputs.current == 'true' && steps.existing.outputs.released != 'true'
         uses: ./.github/actions/android-apk
         with:
           target: aarch64
           asset-version: ${{ steps.meta.outputs.pre }}
           version: ${{ steps.meta.outputs.version-name }}
-          version-code: ${{ steps.meta.outputs.version-code }}
           print-cert: "true"
           keystore: ${{ secrets.ANDROID_KEYSTORE }}
           keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -106,16 +105,23 @@ jobs:
           key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
       - name: Publish prerelease
+        id: publish
+        if: steps.apk.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.tag }}
           VERSION_NAME: ${{ steps.meta.outputs.version-name }}
-          VERSION_CODE: ${{ steps.meta.outputs.version-code }}
+          VERSION_CODE: ${{ steps.apk.outputs.version-code }}
           CERT_SHA256: ${{ steps.apk.outputs.cert-sha256 }}
           APK: ${{ steps.apk.outputs.apk-path }}
           SHA_FILE: ${{ steps.apk.outputs.sha256-path }}
         run: |
           set -euo pipefail
+          CURRENT="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$CURRENT" != "$HEAD_SHA" ]]; then
+            echo "Skipping ${HEAD_SHA}: main advanced to ${CURRENT} during the build."
+            exit 0
+          fi
           NOTES="$RUNNER_TEMP/release-notes.md"
           cat > "$NOTES" <<EOF
           Automatic Android prerelease built after CI passed on \`main\`.
@@ -136,8 +142,10 @@ jobs:
             --title "$TAG" \
             --notes-file "$NOTES" \
             --prerelease
+          echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Keep only the latest Android prereleases
+        if: steps.publish.outputs.published == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
