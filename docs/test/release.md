@@ -89,6 +89,7 @@ CLI 压缩包内部包含名为 `agentero`（Windows 为 `agentero.exe`）的可
   - `versionCode` 使用生成构建配置时的 Unix 秒减去 `1767225600`（2026-01-01 UTC）。正式版和预发布版使用相同公式，结果必须大于首个手动 APK 的 `16002`，并低于 `2100000000`。版本码反映生成时间，同秒可能相同，发版草稿的发布时间也可能和构建顺序不同。需要覆盖更新时，使用签名一致且版本码更高的 APK。
   - 预发布的 `versionName = <version>-pre.<run_number>+<短提交号>`，正式版仍沿用 tag 上的版本号。
 - **发布**：
+  - 手动补打 release APK 时也要保留 Tauri 的 JNI 保留规则。签名校验后，用 ADB 覆盖安装并冷启动一次，确认主界面仍在前台且 crash buffer 没有新增该应用的记录。
   - tag 是 `android-<version>-pre.<run_number>`。所有 Android 预发布都用 `android-` 前缀，不会匹配 `v*`，所以不会触发 `release.yml`。
   - 发布标记为 prerelease，附件是 `Agentero_<version>-pre.<n>_aarch64.apk` 和它的 `.sha256`。
   - 发布说明里写明提交号、versionCode 和签名证书 SHA-256。所有版本用同一个密钥签名，可以覆盖安装。
