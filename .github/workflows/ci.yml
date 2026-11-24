@@ -53,9 +53,9 @@ jobs:
               process.exit(1);
             }
           "
-      - name: Test release synchronization
+      - name: Test release and acceptance scripts
         if: matrix.task == 'quality'
-        run: node --test scripts/sync-atomgit-release.test.mjs scripts/rewrite-updater-json.test.mjs
+        run: node --test scripts/sync-atomgit-release.test.mjs scripts/rewrite-updater-json.test.mjs scripts/acceptance/summarize.test.mjs
       - name: Verify bundled offline dictionary
         if: matrix.task == 'quality'
         run: pnpm dictionary:stage
