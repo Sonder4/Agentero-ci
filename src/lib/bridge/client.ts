@@ -1,7 +1,11 @@
 import { type InvokeArgs, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { ApiResult } from "@/lib/core/bindings";
 import { isTauri } from "@/lib/core/tauri";
+
+type BridgeError = { code: string; message: string; details?: unknown };
+type BridgeResult<T> =
+	| { ok: true; data: T }
+	| { ok: false; error: BridgeError | null };
 
 /**
  * Mobile bridge **client** commands (`client_commands.rs`) are mobile-gated and
@@ -19,20 +23,17 @@ async function invokeBridgeApi<T>(
 			fallback ?? `Command ${cmd} requires the Tauri desktop app.`,
 		);
 	}
-	const res = await invoke<ApiResult<T>>(cmd, args);
+	const res = await invoke<BridgeResult<T>>(cmd, args);
 	if (!res.ok) {
-		const body = res.error as {
-			code: string;
-			message: string;
-			details?: unknown;
-		} | null;
+		const body = res.error;
 		const error = new Error(
 			body?.message ?? fallback ?? `Command ${cmd} failed`,
-		) as Error & { details?: unknown };
+		) as Error & { code?: string; details?: unknown };
+		error.code = body?.code;
 		error.details = body?.details;
 		throw error;
 	}
-	return res.data as T;
+	return res.data;
 }
 
 export type BridgeClientStatus = {
@@ -43,6 +44,14 @@ export type BridgeClientStatus = {
 	relayEndpoint?: string;
 	vaultName?: string;
 	lastError?: string;
+	/** Stable code of `lastError` when it has one (`pairing_declined`, ...). */
+	lastErrorCode?: string;
+	/**
+	 * The desktop no longer accepts this paired device: it refused it, or did
+	 * not sign it in twice in a row. The link stopped; the app asks the user
+	 * to pair again.
+	 */
+	needsRepair?: boolean;
 };
 
 export type PairPendingEvent = {
@@ -109,7 +118,8 @@ export type BridgeProgressPhase =
 	| "e2eeHandshake"
 	| "pairing"
 	| "authenticating"
-	| "connected";
+	| "connected"
+	| "offlineLanConnected";
 
 export async function listenBridgeProgress(
 	handler: (phase: BridgeProgressPhase) => void,

@@ -5,7 +5,8 @@
  * Keep form-field validation (inline under the input) local to the form.
  */
 
-import { toast } from "sonner";
+import { createElement } from "react";
+import { type ExternalToast, toast } from "sonner";
 import { BACKGROUND_TASK_CANCELLED_MESSAGE } from "@/lib/core/background-tasks";
 import { reportNotificationError } from "@/lib/core/logger";
 
@@ -18,9 +19,52 @@ export type NotifyOptions = {
 	id?: string | number;
 	/** Auto-dismiss ms; default 7s for errors. */
 	duration?: number;
-	/** Optional inline action (e.g. "Open settings" on a config error). */
-	action?: { label: string; onClick: () => void };
+	/**
+	 * Optional inline action (e.g. "Open settings" on a config error).
+	 * `uiAction` tags the button with `data-ui-action` for `agentero ui`.
+	 */
+	action?: { label: string; onClick: () => void; uiAction?: string };
 };
+
+type ToastAction = { label: string; onClick: () => void; uiAction?: string };
+
+/**
+ * Sonner renders an `Action` object as its own button, which cannot carry
+ * extra attributes. A tagged action becomes a button with the same Sonner
+ * hooks (`data-button` / `data-action`) plus `data-ui-action`, and dismisses
+ * the toast on click like the built-in one.
+ */
+function toastAction(
+	action: ToastAction | undefined,
+	dismiss: () => void,
+): ExternalToast["action"] {
+	if (!action?.uiAction) return action;
+	return createElement(
+		"button",
+		{
+			type: "button",
+			"data-button": "",
+			"data-action": "",
+			"data-ui-action": action.uiAction,
+			onClick: () => {
+				action.onClick();
+				dismiss();
+			},
+		},
+		action.label,
+	);
+}
+
+/** Longest text a toast shows; the full text still goes to the log. */
+export const TOAST_TEXT_MAX = 300;
+
+/** Shorten `text` for a toast, marking the cut with an ellipsis. */
+export function toastText(text: string): string;
+export function toastText(text: string | undefined): string | undefined;
+export function toastText(text: string | undefined): string | undefined {
+	if (text === undefined || text.length <= TOAST_TEXT_MAX) return text;
+	return `${text.slice(0, TOAST_TEXT_MAX - 1)}…`;
+}
 
 /** Show an error toast in the top-right stack. */
 export function notifyError(
@@ -60,6 +104,25 @@ export function notifyWarning(
 		duration: opts.duration ?? (opts.action ? 20_000 : 6000),
 		action: opts.action,
 	});
+}
+
+/** Neutral information: nothing failed, but the user should know. */
+export function notifyInfo(
+	message: string,
+	opts: NotifyOptions = {},
+): string | number {
+	const text = message?.trim();
+	if (!text) return "";
+	let id: string | number | undefined = opts.id;
+	id = toast.info(toastText(text), {
+		description: toastText(opts.description),
+		id: opts.id,
+		duration: opts.duration ?? 5000,
+		action: toastAction(opts.action, () => {
+			if (id !== undefined) toast.dismiss(id);
+		}),
+	});
+	return id;
 }
 
 /** Brief success feedback (optional; keep rare per UI simplicity rules). */

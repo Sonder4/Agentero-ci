@@ -7,6 +7,9 @@
 	},
 	"connect": {
 		"title": "Connect a desktop",
+		"alreadyPending": "Already waiting for the desktop to confirm code {{code}}",
+		"noVault": "Open a Vault on your computer first",
+		"connectedNoVault": "Connected to your computer. No Vault is open on it yet",
 		"paste": "Paste pairing link",
 		"placeholder": "agentero://pair#offer=…",
 		"action": "Connect",
@@ -17,12 +20,14 @@
 		"cameraHint": "Point the camera at the pairing code on your computer.",
 		"cameraUnavailable": "Camera access is unavailable. Paste the pairing link instead.",
 		"pending": "Confirm the code on your desktop",
+		"needsRepair": "Your computer no longer accepts this device (it may have been removed there). Open the pairing code on your computer and pair again.",
 		"progress": {
 			"relayConnecting": "Connecting to relay…",
 			"e2eeHandshake": "Securing the connection…",
 			"pairing": "Requesting pairing…",
 			"authenticating": "Signing in to the desktop…",
-			"connected": "Connected"
+			"connected": "Connected",
+			"offlineLanConnected": "Connected over the local network"
 		}
 	},
 	"library": {
@@ -83,6 +88,36 @@
 		"offline": "Offline",
 		"addDevice": "Add device",
 		"disconnect": "Disconnect"
+	},
+	"bridgeErrors": {
+		"writeConflict": "The file changed on the desktop. Your draft is still open.",
+		"marksChanged": "The desktop changed these annotations. Refresh the paper and try again.",
+		"notFound": "This item no longer exists in the paired Vault.",
+		"trashNotFound": "This item is no longer in the paired Vault’s trash.",
+		"unauthorized": "The desktop could not authenticate this device. Pair it again and retry.",
+		"permissionDenied": "The paired Vault does not grant access to this item.",
+		"importTooLarge": "The paired Vault accepts PDFs up to 8 MiB.",
+		"fileTooLarge": "This file exceeds the paired Vault’s transfer limit.",
+		"marksTooLarge": "These annotations exceed the paired Vault’s size limit.",
+		"writingTooLarge": "This source file exceeds the paired Vault’s size limit.",
+		"unsupported": "The paired desktop does not support this action.",
+		"outcomeUnknown": "The connection dropped before the desktop answered, so the result is unknown. Refresh to check first, then decide whether to retry.",
+		"requestsBusy": "Too many requests are waiting for your computer. Wait a moment and try again.",
+		"pairingCooldown": "Your computer declined this device a moment ago. Wait a minute and try again.",
+		"pairingBusy": "Too many pairing requests are waiting on your computer. Handle them there, then try again.",
+		"pairingReplaced": "A newer pairing request from this device replaced this one.",
+		"pairingTimeout": "Your computer did not confirm the pairing in time. Try pairing again.",
+		"pairingDeclined": "The pairing was declined on your computer.",
+		"pairingEnded": "Pairing did not finish. Try pairing again.",
+		"pairingInvalid": "This pairing request is invalid. Generate a new QR code on your computer and try again.",
+		"pairingStoreFailed": "Your computer could not save this device. Check it there, then pair again.",
+		"authTimeout": "Your computer did not respond. Retrying…",
+		"notSent": "The connection dropped before this request reached your computer. You can retry it.",
+		"hostOffline": "Your computer is offline. Turn on mobile access on the computer first.",
+		"relayRestarting": "The relay is restarting. Try again in a moment.",
+		"relayInvalidOffer": "This pairing link is invalid or expired. Generate a new QR code on the computer.",
+		"relayOverloaded": "The connection was dropped because too much data was queued. Try again.",
+		"relayHandshake": "The encrypted connection to your computer was interrupted. Make sure the computer is online, then try again."
 	},
 	"errors": {
 		"connect": "Could not connect",

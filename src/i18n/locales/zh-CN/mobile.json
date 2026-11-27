@@ -7,6 +7,9 @@
 	},
 	"connect": {
 		"title": "连接电脑",
+		"alreadyPending": "已在等待电脑确认，验证码 {{code}}",
+		"noVault": "请先在电脑上打开一个 Vault",
+		"connectedNoVault": "已连接电脑，电脑上还没有打开 Vault",
 		"paste": "粘贴配对链接",
 		"placeholder": "agentero://pair#offer=…",
 		"action": "连接",
@@ -17,12 +20,14 @@
 		"cameraHint": "将相机对准电脑上的配对二维码。",
 		"cameraUnavailable": "无法使用相机，请改为粘贴配对链接。",
 		"pending": "请在电脑上确认验证码",
+		"needsRepair": "电脑已不再接受这台设备（可能已在电脑上移除）。请在电脑上打开配对二维码，重新扫码配对。",
 		"progress": {
 			"relayConnecting": "正在连接中转服务器…",
 			"e2eeHandshake": "正在建立加密连接…",
 			"pairing": "正在请求配对…",
 			"authenticating": "正在登录桌面端…",
-			"connected": "已连接"
+			"connected": "已连接",
+			"offlineLanConnected": "已通过局域网连接"
 		}
 	},
 	"library": {
@@ -83,6 +88,36 @@
 		"offline": "离线",
 		"addDevice": "添加设备",
 		"disconnect": "断开连接"
+	},
+	"bridgeErrors": {
+		"writeConflict": "电脑上的文件已更改，当前草稿仍保留在编辑器中。",
+		"marksChanged": "电脑上的批注已更改。请刷新论文后重试。",
+		"notFound": "这项内容已不在配对的文献库中。",
+		"trashNotFound": "这项内容已不在配对文献库的回收站中。",
+		"unauthorized": "电脑无法验证此设备。请重新配对后重试。",
+		"permissionDenied": "当前配对权限无法访问这项内容。",
+		"importTooLarge": "配对文献库仅接受不超过 8 MiB 的 PDF。",
+		"fileTooLarge": "此文件超出了配对文献库的传输大小限制。",
+		"marksTooLarge": "这些批注超出了配对文献库的大小限制。",
+		"writingTooLarge": "此源文件超出了配对文献库的大小限制。",
+		"unsupported": "配对的电脑不支持此操作。",
+		"outcomeUnknown": "电脑回复前连接已断开，结果未知。请先刷新确认，再决定是否重试。",
+		"requestsBusy": "等待电脑处理的请求过多，请稍后再试。",
+		"pairingCooldown": "电脑刚拒绝过此设备的配对，请等一分钟再试。",
+		"pairingBusy": "电脑上等待确认的配对请求过多，请先在电脑上处理后再试。",
+		"pairingReplaced": "此设备发起了新的配对请求，本次请求已被替换。",
+		"pairingTimeout": "电脑端没有及时确认，请重新配对。",
+		"pairingDeclined": "电脑端拒绝了本次配对。",
+		"pairingEnded": "配对没有完成，请重新配对。",
+		"pairingInvalid": "配对请求无效，请在电脑上重新生成二维码后再试。",
+		"pairingStoreFailed": "电脑没能保存这台设备，请在电脑上检查后重新配对。",
+		"authTimeout": "电脑端没有响应，正在重试…",
+		"notSent": "请求还没送到电脑，连接就断开了，可以直接重试。",
+		"hostOffline": "电脑不在线，请先在电脑上开启移动端访问。",
+		"relayRestarting": "中转服务正在重启，请稍后重试。",
+		"relayInvalidOffer": "配对链接无效或已过期，请在电脑上重新生成二维码。",
+		"relayOverloaded": "连接数据过多被中断，请重试。",
+		"relayHandshake": "与电脑建立加密连接时中断，请确认电脑在线后重试。"
 	},
 	"errors": {
 		"connect": "无法连接",
