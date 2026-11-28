@@ -1489,6 +1489,12 @@
 		"rename": "Rename",
 		"renamed": "Account renamed",
 		"browse": "Browse Google Drive",
+		"scope": {
+			"label": "Where to browse",
+			"myDrive": "My Drive",
+			"sharedWithMe": "Shared with me",
+			"sharedDrives": "Shared drives"
+		},
 		"search": "Search files",
 		"up": "Root folder",
 		"import": "Import PDF",

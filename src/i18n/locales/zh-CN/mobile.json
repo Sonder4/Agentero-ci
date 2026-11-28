@@ -37,6 +37,12 @@
 	},
 	"drive": {
 		"title": "Google Drive",
+		"scope": {
+			"label": "浏览位置",
+			"myDrive": "我的云端硬盘",
+			"sharedWithMe": "与我共享",
+			"sharedDrives": "共享云端硬盘"
+		},
 		"description": "将 PDF 导入已配对电脑的论文库。",
 		"close": "关闭",
 		"loading": "正在处理…",

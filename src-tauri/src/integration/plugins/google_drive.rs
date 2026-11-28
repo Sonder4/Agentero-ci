@@ -4,16 +4,15 @@ use crate::app::vault_session::VaultHolders;
 use crate::features::paper::import::{self, ImportLocalPdfArgs, LocalPdfImportEntry};
 use agentero_core::error::AppError;
 use agentero_core::features::google_drive::{
-    self, DriveAccount, DriveAuthorization, DriveClient, DrivePage,
+    self, DriveAccount, DriveClient, DrivePage, DriveScope,
+};
+use agentero_core::features::oauth::{
+    CallbackListener, PendingAuthorization, DEFAULT_AUTH_TIMEOUT, FLOW_SLOT,
 };
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-
-static LOGIN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+use tokio::io::AsyncReadExt;
 
 fn code(result: AppError) -> String {
     // Never include Google response bodies, paths or credentials in logs.
@@ -54,92 +53,110 @@ pub fn gdrive_accounts(window: WebviewWindow) -> Result<Vec<DriveAccount>, Strin
     google_drive::accounts().map_err(code)
 }
 
+/// True when this build ships a Google OAuth client, so the pane can offer a
+/// one-click connect instead of the credentials form.
+#[tauri::command]
+#[specta::specta]
+pub fn gdrive_has_builtin_client(window: WebviewWindow) -> Result<bool, String> {
+    settings_only(&window)?;
+    Ok(google_drive::has_builtin_client())
+}
+
+/// Browser sign-in. Omit both credentials to use the built-in client.
+///
+/// Only one authorization runs at a time: starting this again cancels the
+/// previous attempt (its listener closes and its wait returns `oauth_cancelled`)
+/// before a new loopback listener is bound.
 #[tauri::command]
 #[specta::specta]
 pub async fn gdrive_connect(
     window: WebviewWindow,
-    client_id: String,
-    client_secret: String,
+    client_id: Option<String>,
+    client_secret: Option<String>,
 ) -> Result<DriveAccount, String> {
     settings_only(&window)?;
-    let _session = LOGIN.try_lock().map_err(|_| "gdrive_busy")?;
-    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
-        .await
-        .map_err(|e| code(e.into()))?;
-    let port = listener.local_addr().map_err(|e| code(e.into()))?.port();
-    let authorization = DriveAuthorization::new(&client_id, &client_secret, port).map_err(code)?;
-    window
-        .opener()
-        .open_url(authorization.authorize_url().as_str(), None::<&str>)
-        .map_err(|_| "gdrive_browser")?;
-    let callback = tokio::time::timeout(
-        Duration::from_secs(180),
-        wait_callback(&listener, &authorization),
+    // Validate the client before taking the slot or opening a browser: a
+    // misconfigured build must fail in the app, not on a Google error page.
+    let provider = google_drive::provider_for_connect(
+        client_id.as_deref(),
+        client_secret.as_deref(),
     )
-    .await
-    .map_err(|_| "gdrive_timeout")?
     .map_err(code)?;
-    drop(listener);
-    let account = authorization.finish(&callback).await.map_err(code)?;
+    // Registering the cancel token happens synchronously here, before any
+    // await, so a superseded flow can never still accept a callback.
+    let cancel = FLOW_SLOT.begin();
+    let listener = match CallbackListener::bind(None, "/oauth/callback") {
+        Ok(listener) => listener,
+        Err(error) => {
+            FLOW_SLOT.release(&cancel);
+            return Err(code(error));
+        }
+    };
+    let port = listener.port();
+    let pending = match PendingAuthorization::new(provider, port, "/oauth/callback") {
+        Ok(pending) => pending,
+        Err(error) => {
+            FLOW_SLOT.release(&cancel);
+            return Err(code(error));
+        }
+    };
+    if window
+        .opener()
+        .open_url(pending.authorize_url().as_str(), None::<&str>)
+        .is_err()
+    {
+        FLOW_SLOT.release(&cancel);
+        return Err("gdrive_browser".into());
+    }
+    let wait_cancel = cancel.clone();
+    let callback = tokio::task::spawn_blocking(move || {
+        listener.wait_for_code(pending, DEFAULT_AUTH_TIMEOUT, &|| wait_cancel.is_cancelled())
+    })
+    .await;
+    let (pending, callback) = match callback {
+        Ok(Ok(callback)) => callback,
+        Ok(Err(error)) => {
+            FLOW_SLOT.release(&cancel);
+            return Err(code(error));
+        }
+        Err(join_error) => {
+            FLOW_SLOT.release(&cancel);
+            // A panic or an aborted task is an internal fault, not a timeout.
+            // Never log the payload: it may carry the callback URL.
+            log::error!(
+                target: "agentero::google_drive",
+                "OAuth callback task failed (panicked: {})",
+                join_error.is_panic()
+            );
+            return Err("gdrive_internal".into());
+        }
+    };
+    if cancel.is_cancelled() {
+        FLOW_SLOT.release(&cancel);
+        return Err("oauth_cancelled".into());
+    }
+    let account = google_drive::connect(
+        pending,
+        &callback,
+        client_id.as_deref(),
+        client_secret.as_deref(),
+    )
+    .await;
+    FLOW_SLOT.release(&cancel);
+    let account = account.map_err(code)?;
     log::info!(target: "agentero::google_drive", "connected account");
     Ok(account)
 }
 
-async fn wait_callback(
-    listener: &TcpListener,
-    authorization: &DriveAuthorization,
-) -> Result<String, AppError> {
-    loop {
-        let (mut socket, _) = listener.accept().await?;
-        let result = tokio::time::timeout(Duration::from_secs(2), request_target(&mut socket))
-            .await
-            .ok()
-            .flatten()
-            .and_then(|target| authorization.callback(&target));
-        let (status, body) = match &result {
-            Some(Ok(_)) => (
-                "200 OK",
-                "Return to Agentero to finish connecting. 请返回 Agentero 完成连接。",
-            ),
-            Some(Err(_)) => (
-                "400 Bad Request",
-                "Authorization did not complete. 授权未完成。",
-            ),
-            None => ("404 Not Found", "Not found"),
-        };
-        let reply = format!("HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}", body.len());
-        let _ =
-            tokio::time::timeout(Duration::from_secs(1), socket.write_all(reply.as_bytes())).await;
-        if let Some(result) = result {
-            return result;
-        }
-    }
-}
-
-async fn request_target(socket: &mut TcpStream) -> Option<String> {
-    let mut request = [0u8; 8192];
-    let mut len = 0;
-    while len < request.len() {
-        let read = socket.read(&mut request[len..]).await.ok()?;
-        if read == 0 {
-            return None;
-        }
-        len += read;
-        if let Some(end) = request[..len]
-            .windows(4)
-            .position(|part| part == b"\r\n\r\n")
-        {
-            let headers = std::str::from_utf8(&request[..end]).ok()?;
-            let mut words = headers.lines().next()?.split_ascii_whitespace();
-            if words.next()? != "GET" {
-                return None;
-            }
-            let target = words.next()?;
-            return matches!(words.next(), Some("HTTP/1.1" | "HTTP/1.0"))
-                .then(|| target.to_owned());
-        }
-    }
-    None
+/// Record that an API call was refused for insufficient permission.
+#[tauri::command]
+#[specta::specta]
+pub fn gdrive_report_insufficient_scopes(
+    window: WebviewWindow,
+    account_id: String,
+) -> Result<DriveAccount, String> {
+    settings_only(&window)?;
+    google_drive::report_insufficient_scopes(&account_id).map_err(code)
 }
 
 #[tauri::command]
@@ -166,9 +183,9 @@ pub fn gdrive_set_mobile_access(
 
 #[tauri::command]
 #[specta::specta]
-pub fn gdrive_disconnect(window: WebviewWindow, account_id: String) -> Result<(), String> {
+pub async fn gdrive_disconnect(window: WebviewWindow, account_id: String) -> Result<(), String> {
     settings_only(&window)?;
-    google_drive::disconnect(&account_id).map_err(code)
+    google_drive::disconnect(&account_id).await.map_err(code)
 }
 
 #[tauri::command]
@@ -179,6 +196,7 @@ pub async fn gdrive_list(
     folder_id: Option<String>,
     search: Option<String>,
     page_token: Option<String>,
+    scope: Option<DriveScope>,
 ) -> Result<DrivePage, String> {
     settings_only(&window)?;
     list(
@@ -186,19 +204,23 @@ pub async fn gdrive_list(
         folder_id.as_deref(),
         search.as_deref(),
         page_token.as_deref(),
+        scope.unwrap_or_default(),
     )
     .await
     .map_err(code)
 }
 
+/// `scope` picks the start entry while no folder is open; a missing value
+/// (an older phone over the bridge) means My Drive.
 pub async fn list(
     account_id: &str,
     folder_id: Option<&str>,
     search: Option<&str>,
     page_token: Option<&str>,
+    scope: DriveScope,
 ) -> Result<DrivePage, AppError> {
     DriveClient::for_account(account_id)?
-        .list(folder_id, search, page_token)
+        .list(folder_id, search, page_token, scope)
         .await
 }
 

@@ -37,6 +37,12 @@
 	},
 	"drive": {
 		"title": "Google Drive",
+		"scope": {
+			"label": "Where to browse",
+			"myDrive": "My Drive",
+			"sharedWithMe": "Shared with me",
+			"sharedDrives": "Shared drives"
+		},
 		"description": "Import PDFs into the library on your paired desktop.",
 		"close": "Close",
 		"loading": "Working…",

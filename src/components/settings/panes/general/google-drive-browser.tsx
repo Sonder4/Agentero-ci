@@ -12,6 +12,11 @@ import {
 	gdriveImport,
 	gdriveList,
 } from "@/lib/google-drive/api";
+import {
+	DRIVE_SCOPES,
+	type DriveScope,
+	driveScopeLabelKey,
+} from "@/lib/google-drive/scope";
 
 export function GoogleDriveBrowser({
 	accountId,
@@ -23,6 +28,7 @@ export function GoogleDriveBrowser({
 	disabled: boolean;
 }) {
 	const { t } = useTranslation("settings");
+	const [scope, setScope] = useState<DriveScope>("myDrive");
 	const [folders, setFolders] = useState<DriveFile[]>([]);
 	const [draft, setDraft] = useState("");
 	const [search, setSearch] = useState("");
@@ -45,6 +51,7 @@ export function GoogleDriveBrowser({
 					folderId,
 					search || null,
 					pageToken,
+					scope,
 				);
 				setFiles((current) =>
 					pageToken ? [...current, ...page.files] : page.files,
@@ -56,7 +63,7 @@ export function GoogleDriveBrowser({
 				setLoading(false);
 			}
 		},
-		[accountId, folderId, search, failure],
+		[accountId, folderId, search, scope, failure],
 	);
 	useEffect(() => {
 		setFiles([]);
@@ -86,6 +93,28 @@ export function GoogleDriveBrowser({
 	return (
 		<SettingsRow label={folder?.name ?? t("googleDrive.browse")}>
 			<div className="w-full min-w-0 space-y-2">
+				<fieldset className="m-0 flex flex-wrap gap-1 border-0 p-0">
+					<legend className="sr-only">{t("googleDrive.scope.label")}</legend>
+					{DRIVE_SCOPES.map((entry) => (
+						<Button
+							key={entry}
+							type="button"
+							size="sm"
+							variant={entry === scope ? "secondary" : "ghost"}
+							aria-pressed={entry === scope}
+							disabled={busy}
+							data-ui-action={`googleDrive.browser.scope.${entry}`}
+							onClick={() => {
+								setScope(entry);
+								setFolders([]);
+								setDraft("");
+								setSearch("");
+							}}
+						>
+							{t(`googleDrive.${driveScopeLabelKey(entry)}`)}
+						</Button>
+					))}
+				</fieldset>
 				<form
 					className="flex flex-wrap gap-2"
 					onSubmit={(event) => {

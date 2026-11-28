@@ -683,7 +683,13 @@ export const commands = {
 	gdriveRename: (accountId: string, nickname: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_rename", { accountId, nickname })),
 	gdriveSetMobileAccess: (accountId: string, enabled: boolean) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_set_mobile_access", { accountId, enabled })),
 	gdriveDisconnect: (accountId: string) => typedError<null, string>(__TAURI_INVOKE("gdrive_disconnect", { accountId })),
-	gdriveList: (accountId: string, folderId: string | null, search: string | null, pageToken: string | null) => typedError<DrivePage, string>(__TAURI_INVOKE("gdrive_list", { accountId, folderId, search, pageToken })),
+	gdriveList: (accountId: string, folderId: string | null, search: string | null, pageToken: string | null, scope:
+/**  The account's own My Drive, from its root folder. */
+"myDrive" |
+/**  Files and folders other people shared with the account. */
+"sharedWithMe" |
+/**  The shared drives the account belongs to, listed as folders. */
+"sharedDrives" | null) => typedError<DrivePage, string>(__TAURI_INVOKE("gdrive_list", { accountId, folderId, search, pageToken, scope })),
 	gdriveImport: (vaultPath: string, accountId: string, fileId: string) => typedError<string, string>(__TAURI_INVOKE("gdrive_import", { vaultPath, accountId, fileId })),
 	gdriveDownload: (vaultPath: string, accountId: string, fileId: string, destination: string) => typedError<string, string>(__TAURI_INVOKE("gdrive_download", { vaultPath, accountId, fileId, destination })),
 	gdriveCreateSyncFolder: (accountId: string, name: string) => typedError<string, string>(__TAURI_INVOKE("gdrive_create_sync_folder", { accountId, name })),
@@ -3416,6 +3422,18 @@ export type DrivePage = {
 	files: DriveFile[],
 	nextPageToken: string | null,
 };
+
+/**
+ *  Where the browser starts while no folder is open. Folders and searches
+ *  reach every drive the account can see, whichever entry they started from.
+ */
+export type DriveScope =
+/**  The account's own My Drive, from its root folder. */
+"myDrive" |
+/**  Files and folders other people shared with the account. */
+"sharedWithMe" |
+/**  The shared drives the account belongs to, listed as folders. */
+"sharedDrives";
 
 /**  A set of catalog rows sharing the same `id` or `path`. */
 export type DuplicateGroup = {

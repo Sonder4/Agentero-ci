@@ -1488,6 +1488,12 @@
 		"rename": "重命名",
 		"renamed": "账号已重命名",
 		"browse": "浏览 Google Drive",
+		"scope": {
+			"label": "浏览位置",
+			"myDrive": "我的云端硬盘",
+			"sharedWithMe": "与我共享",
+			"sharedDrives": "共享云端硬盘"
+		},
 		"search": "搜索文件",
 		"up": "根文件夹",
 		"import": "导入 PDF",

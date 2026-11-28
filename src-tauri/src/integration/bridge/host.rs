@@ -811,6 +811,9 @@ async fn dispatch_rpc(
                 folder_id: Option<String>,
                 search: Option<String>,
                 page_token: Option<String>,
+                /// Absent from older phones: My Drive.
+                #[serde(default)]
+                scope: Option<agentero_core::features::google_drive::DriveScope>,
             }
             let args: Params = serde_json::from_value(params)?;
             require_mobile_access(&args.account_id)?;
@@ -819,6 +822,7 @@ async fn dispatch_rpc(
                 args.folder_id.as_deref(),
                 args.search.as_deref(),
                 args.page_token.as_deref(),
+                args.scope.unwrap_or_default(),
             )
             .await?;
             require_mobile_access(&args.account_id)?;
