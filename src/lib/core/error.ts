@@ -1,11 +1,36 @@
 /**
+ * Unicode format characters (category Cf) are invisible but change how text
+ * is laid out: bidi overrides and isolates (U+202A–202E, U+2066–2069) can
+ * make an error read backwards or disguise a file name, and zero-width
+ * characters hide inside words. Display text drops them. Two uses that real
+ * text needs survive: a zero-width joiner between emoji (family, profession
+ * and flag sequences) and the tag characters of a subdivision flag. Line
+ * breaks and other control characters (category Cc) are left alone.
+ */
+const FORMAT_CHARS =
+	/(\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F)?\u200D(?=\p{Extended_Pictographic}))|(\u{1F3F4}[\u{E0020}-\u{E007E}]+\u{E007F})|\p{Cf}/gu;
+
+/** `text` without Unicode format characters, for showing to the user. */
+export function stripFormatChars(text: string): string {
+	return text.replace(
+		FORMAT_CHARS,
+		(_match, joined?: string, flag?: string) => joined ?? flag ?? "",
+	);
+}
+
+/**
  * Coerce unknown thrown values into a display string.
  *
  * Tauri plugin and IPC failures often reject with a plain object rather than
  * an `Error`; `String()` turned those into "[object Object]" in toasts. Use
- * the object's `message` when it has one, otherwise its JSON.
+ * the object's `message` when it has one, otherwise its JSON. Unicode format
+ * characters are removed (see `stripFormatChars`).
  */
 export function errorText(error: unknown): string {
+	return stripFormatChars(rawErrorText(error));
+}
+
+function rawErrorText(error: unknown): string {
 	if (error instanceof Error) return error.message;
 	if (typeof error === "string") return error;
 	if (error && typeof error === "object") {
