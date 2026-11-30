@@ -104,6 +104,44 @@ Introspect curated machine ops (agent schema). Omit id for the full index
 
 Paper catalog operations
 
+### `agentero paper semantic`
+
+Index prepared paper bodies and search them with a local embedding model
+
+#### `agentero paper semantic status`
+
+Count stored document identities and passages
+
+`agentero paper semantic status`
+
+#### `agentero paper semantic rebuild`
+
+Index a bounded range of prepared Catalog documents
+
+`agentero paper semantic rebuild --runtime-dir <RUNTIME_DIR> --model <MODEL>`
+
+- `--runtime-dir <RUNTIME_DIR>`
+- `--model <MODEL>`
+- `--projector <PROJECTOR>`
+- `--gpu`
+- `--prefix <PREFIX>` — [default: papers]
+- `--offset <OFFSET>` — [default: 0]
+- `--limit <LIMIT>` — [default: 10]
+- `--force`
+
+#### `agentero paper semantic query`
+
+Search passages using the same local model and output dimension
+
+`agentero paper semantic query --runtime-dir <RUNTIME_DIR> --model <MODEL> <QUERY>`
+
+- `<QUERY>`
+- `--runtime-dir <RUNTIME_DIR>`
+- `--model <MODEL>`
+- `--projector <PROJECTOR>`
+- `--gpu`
+- `--top-k <TOP_K>` — [default: 10]
+
 ### `agentero paper list`
 
 List papers from catalog (L1 index)
@@ -865,6 +903,18 @@ Save a PNG of a running Agentero window (Linux: page content only)
 - `--window <WINDOW>` — [default: main]
 - `-o, --out <FILE>` — Output PNG (default: agentero-<window>-<time>.png in the current directory)
 - `--overwrite` — Replace an existing output file
+- `--no-restore` — Fail with window_minimized instead of restoring a minimized window first
+
+### `agentero ui pdf-export`
+
+Save a ready translated or bilingual PDF to a new file in the open local Vault
+
+`agentero ui pdf-export --out <OUT> <FORMAT>`
+
+- `<FORMAT>` — [possible values: translated, bilingual]
+- `-o, --out <OUT>` — Vault-relative PDF path with an existing parent directory
+- `--occurrence <OCCURRENCE>`
+- `--window <WINDOW>` — [default: main]
 
 ### `agentero ui chatgpt`
 
