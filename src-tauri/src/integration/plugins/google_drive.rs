@@ -10,8 +10,10 @@ use agentero_core::features::oauth::{
     CallbackListener, PendingAuthorization, DEFAULT_AUTH_TIMEOUT, FLOW_SLOT,
 };
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
+
+use crate::core::webview::AppWebview;
 use tokio::io::AsyncReadExt;
 
 fn code(result: AppError) -> String {
@@ -25,7 +27,7 @@ fn code(result: AppError) -> String {
 /// browser, mint or revoke refresh tokens, and change what the mobile bridge
 /// may reach. None of that should be reachable from a webview surface other
 /// than the one the user explicitly opened to manage connections.
-fn settings_only(window: &WebviewWindow) -> Result<(), String> {
+fn settings_only(window: &AppWebview) -> Result<(), String> {
     if window.label() == "settings" {
         Ok(())
     } else {
@@ -38,7 +40,7 @@ fn settings_only(window: &WebviewWindow) -> Result<(), String> {
 /// doc popouts (`feature-*`, `doc-*`) are excluded even though they share
 /// the desktop IPC capability, since they can render less-trusted content
 /// and have no Vault-holding role.
-fn vault_capable_window(window: &WebviewWindow) -> bool {
+fn vault_capable_window(window: &AppWebview) -> bool {
     let label = window.label();
     label == "settings" || label == "main" || label.starts_with("agentero-")
 }
@@ -49,7 +51,7 @@ fn vault_capable_window(window: &WebviewWindow) -> bool {
 /// calls — not that the window is specifically Settings. This is what lets
 /// the Vault sidebar drive these commands directly instead of going through
 /// the Settings-only picker.
-fn local_vault(window: &WebviewWindow, vault: &str) -> Result<PathBuf, String> {
+fn local_vault(window: &AppWebview, vault: &str) -> Result<PathBuf, String> {
     if !vault_capable_window(window) {
         return Err("settings_only".into());
     }
@@ -71,7 +73,7 @@ fn local_vault(window: &WebviewWindow, vault: &str) -> Result<PathBuf, String> {
 
 #[tauri::command]
 #[specta::specta]
-pub fn gdrive_accounts(window: WebviewWindow) -> Result<Vec<DriveAccount>, String> {
+pub fn gdrive_accounts(window: AppWebview) -> Result<Vec<DriveAccount>, String> {
     if !vault_capable_window(&window) {
         return Err("settings_only".into());
     }
@@ -82,7 +84,7 @@ pub fn gdrive_accounts(window: WebviewWindow) -> Result<Vec<DriveAccount>, Strin
 /// one-click connect instead of the credentials form.
 #[tauri::command]
 #[specta::specta]
-pub fn gdrive_has_builtin_client(window: WebviewWindow) -> Result<bool, String> {
+pub fn gdrive_has_builtin_client(window: AppWebview) -> Result<bool, String> {
     settings_only(&window)?;
     Ok(google_drive::has_builtin_client())
 }
@@ -95,7 +97,7 @@ pub fn gdrive_has_builtin_client(window: WebviewWindow) -> Result<bool, String> 
 #[tauri::command]
 #[specta::specta]
 pub async fn gdrive_connect(
-    window: WebviewWindow,
+    window: AppWebview,
     client_id: Option<String>,
     client_secret: Option<String>,
 ) -> Result<DriveAccount, String> {
@@ -177,7 +179,7 @@ pub async fn gdrive_connect(
 #[tauri::command]
 #[specta::specta]
 pub fn gdrive_report_insufficient_scopes(
-    window: WebviewWindow,
+    window: AppWebview,
     account_id: String,
 ) -> Result<DriveAccount, String> {
     settings_only(&window)?;
@@ -187,7 +189,7 @@ pub fn gdrive_report_insufficient_scopes(
 #[tauri::command]
 #[specta::specta]
 pub fn gdrive_rename(
-    window: WebviewWindow,
+    window: AppWebview,
     account_id: String,
     nickname: String,
 ) -> Result<DriveAccount, String> {
@@ -198,7 +200,7 @@ pub fn gdrive_rename(
 #[tauri::command]
 #[specta::specta]
 pub fn gdrive_set_mobile_access(
-    window: WebviewWindow,
+    window: AppWebview,
     account_id: String,
     enabled: bool,
 ) -> Result<DriveAccount, String> {
@@ -208,7 +210,7 @@ pub fn gdrive_set_mobile_access(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn gdrive_disconnect(window: WebviewWindow, account_id: String) -> Result<(), String> {
+pub async fn gdrive_disconnect(window: AppWebview, account_id: String) -> Result<(), String> {
     settings_only(&window)?;
     google_drive::disconnect(&account_id).await.map_err(code)
 }
@@ -220,7 +222,7 @@ pub async fn gdrive_disconnect(window: WebviewWindow, account_id: String) -> Res
 #[tauri::command]
 #[specta::specta]
 pub async fn gdrive_list(
-    window: WebviewWindow,
+    window: AppWebview,
     account_id: String,
     folder_id: Option<String>,
     search: Option<String>,
@@ -258,7 +260,7 @@ pub async fn list(
 #[tauri::command]
 #[specta::specta]
 pub async fn gdrive_import(
-    window: WebviewWindow,
+    window: AppWebview,
     vault_path: String,
     account_id: String,
     file_id: String,
@@ -364,7 +366,7 @@ pub async fn import_pdf(
 #[tauri::command]
 #[specta::specta]
 pub async fn gdrive_download(
-    window: WebviewWindow,
+    window: AppWebview,
     vault_path: String,
     account_id: String,
     file_id: String,
@@ -453,7 +455,7 @@ fn same_directory_spelling(on_disk: &Path, requested: &Path) -> bool {
 #[tauri::command]
 #[specta::specta]
 pub async fn gdrive_cache_file(
-    window: WebviewWindow,
+    window: AppWebview,
     vault_path: String,
     account_id: String,
     file_id: String,
@@ -570,7 +572,7 @@ fn sanitize_cache_filename(name: &str) -> String {
 #[tauri::command]
 #[specta::specta]
 pub async fn gdrive_create_sync_folder(
-    window: WebviewWindow,
+    window: AppWebview,
     account_id: String,
     name: String,
 ) -> Result<String, String> {

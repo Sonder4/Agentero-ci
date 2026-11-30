@@ -1,0 +1,10 @@
+# The main window hosts embedded child WebViews (the web chat sidebar). From
+# then on Tauri no longer treats it as a `WebviewWindow`, so these APIs fail
+# or silently skip it. See docs/backend/api.md.
+disallowed-types = [
+    { path = "tauri::WebviewWindow", reason = "fails for a window with a child WebView; take `crate::core::webview::AppWebview` in commands, or `tauri::Window` / `tauri::Webview`" },
+]
+disallowed-methods = [
+    { path = "tauri::Manager::get_webview_window", reason = "returns None for a window with a child WebView; use `get_window` or `get_webview`" },
+    { path = "tauri::Manager::webview_windows", reason = "omits windows with a child WebView; use `windows` or `webviews`" },
+]

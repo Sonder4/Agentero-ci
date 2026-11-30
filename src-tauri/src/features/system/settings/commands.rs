@@ -43,9 +43,9 @@ pub async fn institution_proxy_login_open(app: AppHandle, prefix: String) -> Res
         url
     };
     let title = login_url.host_str().unwrap_or_default().to_string();
-    if let Some(window) = app.get_webview_window(PROXY_LOGIN_WINDOW) {
-        window.navigate(login_url).map_err(|e| e.to_string())?;
-        window.set_focus().map_err(|e| e.to_string())?;
+    if let Some(page) = app.get_webview(PROXY_LOGIN_WINDOW) {
+        page.navigate(login_url).map_err(|e| e.to_string())?;
+        page.window().set_focus().map_err(|e| e.to_string())?;
     } else {
         app.state::<crate::core::webview::WebviewProxyConfig>()
             .apply(WebviewWindowBuilder::new(
@@ -77,12 +77,12 @@ async fn monitor_institution_login(app: AppHandle, prefix: String) -> bool {
     let mut interval = tokio::time::interval(Duration::from_secs(2));
     loop {
         interval.tick().await;
-        let Some(window) = app.get_webview_window(PROXY_LOGIN_WINDOW) else {
+        let Some(page) = app.get_webview(PROXY_LOGIN_WINDOW) else {
             return false;
         };
         let url = gateway_url.clone();
         let cookie =
-            match tauri::async_runtime::spawn_blocking(move || window.cookies_for_url(url)).await {
+            match tauri::async_runtime::spawn_blocking(move || page.cookies_for_url(url)).await {
                 Ok(Ok(cookies)) => cookies
                     .into_iter()
                     .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
@@ -111,7 +111,7 @@ async fn monitor_institution_login(app: AppHandle, prefix: String) -> bool {
             continue;
         };
         let _ = app.emit("settings:changed", settings);
-        if let Some(window) = app.get_webview_window(PROXY_LOGIN_WINDOW) {
+        if let Some(window) = app.get_window(PROXY_LOGIN_WINDOW) {
             let _ = window.close();
         }
         return true;

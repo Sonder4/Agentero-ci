@@ -19,6 +19,8 @@ use serde::Deserialize;
 use std::sync::Arc;
 use tauri::State;
 
+use crate::core::webview::AppWebview;
+
 #[cfg(target_os = "android")]
 mod android_pdf;
 
@@ -183,7 +185,7 @@ pub fn skill_discard(discovery_id: String) -> ApiResult<()> {
 #[tauri::command]
 #[specta::specta]
 pub async fn paper_import_local_pdf(
-    window: tauri::WebviewWindow,
+    window: AppWebview,
     app: tauri::AppHandle,
     remote: State<'_, Arc<dyn RemoteImportOps>>,
     cache: State<'_, CapsCache>,

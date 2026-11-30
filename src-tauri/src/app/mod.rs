@@ -230,6 +230,9 @@ pub fn run() {
         builder = builder
             .plugin(tauri_plugin_updater::Builder::new().build())
             .plugin(tauri_plugin_process::init())
+            // Must precede window-state, which skips a window with a child
+            // WebView when it saves on exit.
+            .plugin(crate::core::webview::release_embedded_on_exit())
             // Only the main window remembers geometry; settings / feature /
             // doc popouts keep their own fixed sizes.
             .plugin(
@@ -337,7 +340,10 @@ pub fn run() {
     #[cfg(not(target_os = "ios"))]
     {
         builder = builder.on_page_load(move |webview, payload| {
-            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+            // An embedded child page must not reveal its host window.
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+                && crate::core::webview::is_window_content(webview)
+            {
                 // The HTML boot shell is ready now; reveal it while React hydrates.
                 // On Linux/GTK, calling show() on an already-visible window can
                 // corrupt the native titlebar hit-test (buttons become dead until
@@ -554,7 +560,7 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         {
             menu::setup(app.handle())?;
-            if let Some(main_win) = app.get_webview_window("main") {
+            if let Some(main_win) = app.get_window("main") {
                 window::commands::enable_window_tiling(&main_win);
             }
         }
@@ -678,7 +684,7 @@ pub fn run() {
                 // that native window instead of forwarding the command to the
                 // main renderer, where it would close the active document tab.
                 if let Some(settings) =
-                    app.get_webview_window(crate::app::window::commands::SETTINGS_WINDOW_LABEL)
+                    app.get_window(crate::app::window::commands::SETTINGS_WINDOW_LABEL)
                 {
                     if settings.is_focused().unwrap_or(false) {
                         let _ = settings.close();

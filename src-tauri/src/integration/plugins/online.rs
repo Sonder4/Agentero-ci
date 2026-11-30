@@ -13,7 +13,9 @@ use std::{
     sync::{Mutex, MutexGuard},
     time::Duration,
 };
-use tauri::{Emitter, Manager, WebviewWindow};
+use tauri::{Emitter, Manager};
+
+use crate::core::webview::AppWebview;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -125,7 +127,7 @@ impl OnlinePlugins {
     }
 }
 
-fn vault(window: &WebviewWindow, input: &str, settings: bool) -> Result<PathBuf, String> {
+fn vault(window: &AppWebview, input: &str, settings: bool) -> Result<PathBuf, String> {
     let path = local_directory(input)?;
     let key = path.to_string_lossy();
     let holders = window.state::<VaultHolders>();
@@ -192,7 +194,7 @@ pub fn plugin_online_status(
 #[tauri::command]
 #[specta::specta]
 pub fn plugin_online_configure(
-    window: WebviewWindow,
+    window: AppWebview,
     vault_path: String,
     provider: OnlineProvider,
     enabled: bool,
@@ -242,7 +244,7 @@ pub fn plugin_online_configure(
 #[tauri::command]
 #[specta::specta]
 pub async fn plugin_online_run(
-    window: WebviewWindow,
+    window: AppWebview,
     vault_path: String,
     mode: OnlineMode,
     job_id: String,
@@ -328,7 +330,7 @@ pub async fn plugin_online_run(
 #[tauri::command]
 #[specta::specta]
 pub fn plugin_online_cancel(
-    window: WebviewWindow,
+    window: AppWebview,
     provider: OnlineProvider,
     job_id: String,
 ) -> Result<(), String> {
@@ -347,7 +349,7 @@ pub fn plugin_online_cancel(
 #[tauri::command]
 #[specta::specta]
 pub async fn plugin_online_save(
-    window: WebviewWindow,
+    window: AppWebview,
     vault_path: String,
     job_id: String,
 ) -> Result<String, String> {

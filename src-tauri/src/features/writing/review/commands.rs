@@ -2,7 +2,9 @@ use super::models::{ReviewDecision, ReviewSnapshot};
 use super::ReviewService;
 use crate::core::error::{map_err, ApiResult};
 use std::sync::Arc;
-use tauri::{Manager, State, WebviewWindow};
+use tauri::{Manager, State};
+
+use crate::core::webview::AppWebview;
 
 fn reply<T: serde::Serialize>(result: Result<T, crate::core::error::AppError>) -> ApiResult<T> {
     match result {
@@ -15,7 +17,7 @@ fn reply<T: serde::Serialize>(result: Result<T, crate::core::error::AppError>) -
 #[tauri::command]
 #[specta::specta]
 pub async fn writing_review_start(
-    window: WebviewWindow,
+    window: AppWebview,
     vault_path: String,
     tex_path: String,
 ) -> ApiResult<ReviewSnapshot> {
@@ -30,7 +32,7 @@ pub async fn writing_review_start(
 #[tauri::command]
 #[specta::specta]
 pub fn writing_review_get(
-    window: WebviewWindow,
+    window: AppWebview,
     service: State<'_, Arc<ReviewService>>,
     task_id: String,
 ) -> ApiResult<ReviewSnapshot> {
@@ -40,7 +42,7 @@ pub fn writing_review_get(
 #[tauri::command]
 #[specta::specta]
 pub fn writing_review_decide(
-    window: WebviewWindow,
+    window: AppWebview,
     service: State<'_, Arc<ReviewService>>,
     task_id: String,
     round: u32,
@@ -61,7 +63,7 @@ pub fn writing_review_decide(
 #[tauri::command]
 #[specta::specta]
 pub fn writing_review_apply(
-    window: WebviewWindow,
+    window: AppWebview,
     service: State<'_, Arc<ReviewService>>,
     task_id: String,
     round: u32,
@@ -79,7 +81,7 @@ pub fn writing_review_apply(
 #[tauri::command]
 #[specta::specta]
 pub fn writing_review_cancel(
-    window: WebviewWindow,
+    window: AppWebview,
     service: State<'_, Arc<ReviewService>>,
     task_id: String,
 ) -> ApiResult<()> {

@@ -118,7 +118,7 @@ pub fn emit_window_closed(app: &AppHandle, kind: &str, view: Option<&str>) {
 /// applied to the window state before the next one reads it. macOS and Linux
 /// keep plain `set_focus` — their implementations already deminiaturize and
 /// raise the window.
-fn raise_existing_window(window: &tauri::WebviewWindow) {
+fn raise_existing_window(window: &tauri::Window) {
     #[cfg(windows)]
     {
         let win = window.clone();
@@ -178,7 +178,7 @@ fn chatgpt_sidebar_geometry(
 /// `async` (see [`window_new`]), so hop back to the main thread with
 /// `run_on_main_thread`.
 #[cfg(target_os = "macos")]
-pub fn enable_window_tiling(window: &tauri::WebviewWindow) {
+pub fn enable_window_tiling(window: &tauri::Window) {
     let window = window.clone();
     let scheduler = window.clone();
     let _ = scheduler.run_on_main_thread(move || {
@@ -265,7 +265,7 @@ pub async fn window_new(app: AppHandle) -> Result<(), String> {
         }
     };
     #[cfg(target_os = "macos")]
-    enable_window_tiling(&window);
+    enable_window_tiling(&window.as_ref().window());
     let _ = window.set_focus();
 
     // Native menu is macOS-only; other platforms drive actions from the React
@@ -544,7 +544,7 @@ pub async fn settings_window_open(
 ) -> Result<(), String> {
     let op = OpTimer::start("settings_window_open");
 
-    if let Some(win) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
+    if let Some(win) = app.get_window(SETTINGS_WINDOW_LABEL) {
         if let Some(section) = section {
             win.emit_to(
                 EventTarget::webview_window(SETTINGS_WINDOW_LABEL),
@@ -681,7 +681,7 @@ pub async fn feature_window_open(
     validate_feature_view(&view)?;
     let label = feature_window_label(&view);
 
-    if let Some(win) = app.get_webview_window(&label) {
+    if let Some(win) = app.get_window(&label) {
         raise_existing_window(&win);
         op.finish_ok_extra(format!("existing view={view}"));
         return Ok(());
@@ -778,7 +778,7 @@ pub async fn doc_window_open(
     }
     let label = doc_window_label(&path);
 
-    if let Some(win) = app.get_webview_window(&label) {
+    if let Some(win) = app.get_window(&label) {
         raise_existing_window(&win);
         op.finish_ok_extra(format!("existing label={label}"));
         return Ok(());
@@ -840,7 +840,7 @@ pub async fn doc_window_open(
         }
     };
     #[cfg(target_os = "macos")]
-    enable_window_tiling(&window);
+    enable_window_tiling(&window.as_ref().window());
     let _ = window.set_focus();
 
     op.finish_ok_extra(format!("new label={label}"));

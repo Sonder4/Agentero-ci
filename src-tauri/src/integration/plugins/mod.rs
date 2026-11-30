@@ -7,6 +7,7 @@ mod packages;
 pub use packages::*;
 
 use crate::app::vault_session::VaultHolders;
+use crate::core::webview::AppWebview;
 use agentero_plugin_host::{manifest, Invocation};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -91,7 +92,7 @@ impl PluginManager {
 #[tauri::command]
 #[specta::specta]
 pub async fn plugin_dev_load(
-    window: tauri::WebviewWindow,
+    window: AppWebview,
     directory: String,
     vault_path: String,
 ) -> Result<DevelopmentPluginInfo, String> {
@@ -120,7 +121,7 @@ pub async fn plugin_dev_load(
 }
 
 fn register(
-    window: &tauri::WebviewWindow,
+    window: &AppWebview,
     plugin: manifest::DevelopmentPlugin,
     vault: PathBuf,
     grants: Vec<String>,
@@ -184,7 +185,7 @@ fn register(
 
 #[tauri::command]
 #[specta::specta]
-pub fn plugin_unload(window: tauri::WebviewWindow, instance_id: Option<String>) {
+pub fn plugin_unload(window: AppWebview, instance_id: Option<String>) {
     window
         .state::<PluginManager>()
         .unload(window.label(), instance_id.as_deref(), None);
@@ -193,7 +194,7 @@ pub fn plugin_unload(window: tauri::WebviewWindow, instance_id: Option<String>) 
 #[tauri::command]
 #[specta::specta]
 pub fn plugin_editor_state(
-    window: tauri::WebviewWindow,
+    window: AppWebview,
     vault_path: String,
     paths: Vec<String>,
 ) -> Result<(), String> {
@@ -252,7 +253,7 @@ fn finish_plugin_run(plugin_id: &str, result: Result<String, String>) -> Result<
 #[tauri::command]
 #[specta::specta]
 pub async fn plugin_run(
-    window: tauri::WebviewWindow,
+    window: AppWebview,
     instance_id: String,
     command_id: String,
     context: DevelopmentPluginContext,

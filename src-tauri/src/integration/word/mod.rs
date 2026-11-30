@@ -325,7 +325,7 @@ async fn prepare(app: &AppHandle, command: String) -> Result<(), String> {
             ctrl.fail(&expiry_app, "word.expired".into());
         }
     });
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_window("main") {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let _ = window.unminimize();
         let _ = window.show();

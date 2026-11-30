@@ -1,6 +1,8 @@
 use agentero_core::app_handle::AppHandle as CoreAppHandle;
 use tauri::Manager;
 
+use crate::core::webview::AppWebview;
+
 use crate::app::android_storage::stage_pdf;
 use crate::app::vault_session::VaultHolders;
 use crate::core::{error::AppError, fs::resolve_vault};
@@ -11,7 +13,7 @@ use crate::features::paper::import::{
 };
 
 pub(super) async fn import(
-    window: &tauri::WebviewWindow,
+    window: &AppWebview,
     app: &tauri::AppHandle,
     mut args: ImportLocalPdfArgs,
     host: &CoreAppHandle,
@@ -108,7 +110,7 @@ pub(super) async fn import(
 }
 
 async fn validate_scope(
-    window: &tauri::WebviewWindow,
+    window: &AppWebview,
     vault_key: &str,
     task_id: Option<&str>,
 ) -> Result<(), AppError> {

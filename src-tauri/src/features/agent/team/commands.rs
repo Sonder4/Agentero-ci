@@ -1,5 +1,7 @@
 use std::sync::Arc;
-use tauri::{State, WebviewWindow};
+use tauri::State;
+
+use crate::core::webview::AppWebview;
 
 use crate::core::error::{map_err, ApiResult};
 use crate::features::agent::team::models::{TeamAction, TeamReportBatch, TeamSnapshot};
@@ -8,7 +10,7 @@ use crate::features::agent::team::TeamService;
 #[tauri::command]
 #[specta::specta]
 pub fn agent_team_open(
-    window: WebviewWindow,
+    window: AppWebview,
     service: State<'_, Arc<TeamService>>,
     vault_path: String,
     team_id: String,
@@ -22,7 +24,7 @@ pub fn agent_team_open(
 #[tauri::command]
 #[specta::specta]
 pub fn agent_team_action(
-    window: WebviewWindow,
+    window: AppWebview,
     service: State<'_, Arc<TeamService>>,
     team_id: String,
     action: TeamAction,
@@ -40,7 +42,7 @@ pub fn agent_team_action(
 #[tauri::command]
 #[specta::specta]
 pub fn agent_team_claim_reports(
-    window: WebviewWindow,
+    window: AppWebview,
     service: State<'_, Arc<TeamService>>,
     team_id: String,
 ) -> ApiResult<Option<TeamReportBatch>> {
@@ -53,7 +55,7 @@ pub fn agent_team_claim_reports(
 #[tauri::command]
 #[specta::specta]
 pub fn agent_team_finish_reports(
-    window: WebviewWindow,
+    window: AppWebview,
     service: State<'_, Arc<TeamService>>,
     team_id: String,
     batch_id: String,

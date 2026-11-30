@@ -6,6 +6,8 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use tauri::{Manager, State};
 
+use crate::core::webview::AppWebview;
+
 use super::{
     emit_job_changed, layout_readiness::read_layout_input_readiness, parse_lane,
     start_enqueued_job, JobCenter, JobKind, JobLane, JobSnapshot, JobState, StartOutcome,
@@ -784,7 +786,7 @@ pub struct JobLayoutTranslateClaimArgs {
 #[tauri::command]
 #[specta::specta]
 pub async fn job_layout_translate_claim(
-    window: tauri::WebviewWindow,
+    window: AppWebview,
     center: State<'_, JobCenter>,
     args: JobLayoutTranslateClaimArgs,
 ) -> Result<ApiResult<bool>, String> {

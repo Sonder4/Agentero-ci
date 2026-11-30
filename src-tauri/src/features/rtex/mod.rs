@@ -174,7 +174,7 @@ pub fn rtex_status(app: tauri::AppHandle) -> ApiResult<RtexStatus> {
 #[specta::specta]
 pub async fn rtex_start(
     app: tauri::AppHandle,
-    window: tauri::Window,
+    window: crate::core::webview::AppWebview,
     tex_path: String,
     vault_path: String,
     fresh: bool,

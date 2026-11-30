@@ -2,6 +2,8 @@
 
 use tauri::{Manager, State};
 
+use crate::core::webview::AppWebview;
+
 use crate::features::vault::watcher::FsWatchController;
 
 /// Start (or restart) watching `vault_path` for this window. Emits
@@ -9,7 +11,7 @@ use crate::features::vault::watcher::FsWatchController;
 #[tauri::command]
 #[specta::specta]
 pub fn fs_watch_start(
-    window: tauri::WebviewWindow,
+    window: AppWebview,
     controller: State<'_, FsWatchController>,
     vault_path: String,
 ) -> Result<(), String> {
@@ -39,7 +41,7 @@ pub fn fs_watch_start(
 #[tauri::command]
 #[specta::specta]
 pub fn fs_watch_stop(
-    window: tauri::WebviewWindow,
+    window: AppWebview,
     controller: State<'_, FsWatchController>,
 ) -> Result<(), String> {
     use crate::core::log_util::OpTimer;

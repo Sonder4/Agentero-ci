@@ -9,6 +9,8 @@ use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder, WINDOW_SUBMENU_I
 #[cfg(target_os = "macos")]
 use tauri::Manager;
 
+use crate::core::webview::AppWebview;
+
 #[cfg(target_os = "macos")]
 #[derive(Default)]
 struct NativeMenuState {
@@ -393,10 +395,7 @@ pub fn release_window(app: &tauri::AppHandle, label: &str) {
 /// Other platforms have no native menu and need only the renderer recording guard.
 #[tauri::command]
 #[specta::specta]
-pub fn set_menu_shortcut_recording(
-    window: tauri::WebviewWindow,
-    recording: bool,
-) -> Result<(), String> {
+pub fn set_menu_shortcut_recording(window: AppWebview, recording: bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         let app = window.app_handle();

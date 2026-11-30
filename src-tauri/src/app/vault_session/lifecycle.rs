@@ -9,6 +9,8 @@ use crate::features::jobs::{emit_job_changed, JobCenter};
 use crate::features::paper::catalog::CapsCache;
 use tauri::Manager;
 
+use crate::core::webview::AppWebview;
+
 /// Register this window as a holder of `vault`.
 ///
 /// Paired with [`vault_release`]: a window holds a vault for as long as its
@@ -17,7 +19,7 @@ use tauri::Manager;
 /// Idempotent per (vault, window).
 #[tauri::command]
 #[specta::specta]
-pub async fn vault_hold(window: tauri::WebviewWindow, path: String) -> ApiResult<()> {
+pub async fn vault_hold(window: AppWebview, path: String) -> ApiResult<()> {
     let op = OpTimer::start_with("vault_hold", format!("path={}", trunc(&path, 200)));
     if let Err(err) = vault_path_arg(&path) {
         op.finish_err(&err);
@@ -43,7 +45,7 @@ pub async fn vault_hold(window: tauri::WebviewWindow, path: String) -> ApiResult
 #[specta::specta]
 pub async fn vault_release(
     app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
+    window: AppWebview,
     path: String,
 ) -> ApiResult<()> {
     let op = OpTimer::start_with("vault_release", format!("path={}", trunc(&path, 200)));

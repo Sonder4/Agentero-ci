@@ -6,6 +6,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 use tauri::Emitter;
 
+use crate::core::webview::AppWebview;
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Scope {
@@ -313,7 +315,7 @@ pub fn plugin_remove(app: tauri::AppHandle, id: String) -> Result<(), String> {
 #[tauri::command]
 #[specta::specta]
 pub fn plugin_activate(
-    window: tauri::WebviewWindow,
+    window: AppWebview,
     vault_path: String,
 ) -> Result<Vec<DevelopmentPluginInfo>, String> {
     let vault = vault_dir(&vault_path)?;

@@ -16,11 +16,13 @@ use crate::features::agent::{
 use std::sync::Arc;
 use tauri::{Manager, State};
 
+use crate::core::webview::AppWebview;
+
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::too_many_arguments)]
 pub async fn agent_run_once(
-    window: tauri::Window,
+    window: AppWebview,
     registry: State<'_, AgentRegistry>,
     runs: State<'_, AgentRunController>,
     gate: State<'_, PermissionGate>,
@@ -30,7 +32,7 @@ pub async fn agent_run_once(
     request: RunOnceRequest,
 ) -> Result<ApiResult<RunOnceAccepted>, String> {
     match service::accept_run_once(
-        &window,
+        &window.window(),
         registry.inner(),
         runs.inner(),
         gate.inner(),
@@ -166,7 +168,7 @@ pub fn agent_cancel_run(
 #[tauri::command]
 #[specta::specta]
 pub async fn agent_warm(
-    window: tauri::Window,
+    window: AppWebview,
     registry: State<'_, AgentRegistry>,
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
     warm_gate: State<'_, AgentWarmGate>,

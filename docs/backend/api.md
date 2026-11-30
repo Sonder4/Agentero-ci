@@ -126,6 +126,23 @@ Host 通过 Tauri event 向前端推送事件。文件系统、任务和菜单�
   - 命令返回 `Result<ApiResult<T>, String>`（如 `commands.jobReport(args)`）：bindings 包了一层 `typedError`，resolve 为 `{ status: "ok", data: ApiResult<T> } | { status: "error", error: string }`；先判 `status`（外层 IPC 级错误，对应 Rust `Err(String)`），再判 `data.ok`（业务错误信封）。
 - **前端 helper（`src/lib/core/ipc.ts`）**：`callApi` / `callApiResult` / `callResult` 分别按上述信封形态解包并保留旧的 throw 语义（Host 错误抛出 `Error & { details }`，`fallback` / `desktopOnly` 可定制文案），返回类型由命令函数推断。旧的 `invokeApi` 与 app 命令的裸 `invoke` 已全部迁移删除：新调用点一律 `commands.*` + helper；事件订阅一律 `events.*.listen`（React 侧用 `useTauriEvent(events.x, cb)`，非 UI 模块用 `listenEventSafe(events.x, cb)`）。保留字符串形态的仅限：前端窗口间广播（`workspace:*`、`agent:attach-context` 等）与 iOS bridge client 事件（`bridge:status` / `bridge:progress` / `bridge:pair-pending` / `bridge:event:*`），以及 `src/lib/bridge/client.ts` 中 iOS bridge client **命令**（`bridge_connect` / `bridge_disconnect` / `bridge_resume` / `bridge_status` / `bridge_rpc`，mobile-gated，未进桌面 bindings）的裸 `invoke`。
 
+### 2.7 调用方身份与子 WebView
+
+main 窗口会用 `Window::add_child` 挂载网页聊天侧栏（`chatgpt-sidebar` / `claude-sidebar` / `gemini-sidebar`）。挂载后（含隐藏状态，直到 `chatgpt_sidebar_close`）Tauri 不再把 main 视为 `WebviewWindow`：注入 `tauri::WebviewWindow` 的命令全部返回 `current webview is not a WebviewWindow`，`get_webview_window("main")` 返回 `None`，`webview_windows()` 不含 main。窗口与 WebView 按两种东西处理：
+
+| 用途 | 用法 |
+| --- | --- |
+| 命令里识别调用方（label、state、emit） | `crate::core::webview::AppWebview` |
+| 只允许特定调用方的命令 | `AppWebview` 或 `tauri::Webview`，比对 `label()` |
+| 窗口操作（显示、聚焦、关闭、菜单、原生句柄） | `app.get_window(label)` / `app.windows()` |
+| 页面操作（导航、脚本、Cookie、截图） | `app.get_webview(label)` / `app.webviews()` |
+
+- `AppWebview` 只接受“WebView label 等于所在窗口 label”的调用方，嵌入的子 WebView 得到 `embedded_webview_not_allowed`。不要用 `tauri::Window` 作命令参数识别调用方：它返回宿主窗口，子 WebView 会被认成 main。
+- 子 WebView 的 label 不在任何 capability 的 `webviews` 里，远程来源也没有 `remote` capability，应用命令和插件命令都会被 ACL 拒绝。保持这一点，不要给它加 capability。
+- `src-tauri/clippy.toml` 禁用 `tauri::WebviewWindow`、`Manager::get_webview_window` 和 `Manager::webview_windows`。`WebviewWindowBuilder` 仍用于创建窗口。
+- 应用级 hook（如 `on_page_load`）也会收到子 WebView 事件，只处理窗口自身内容时用 `is_window_content` 过滤。
+- 第三方插件内部可能依赖 `webview_windows()`。`tauri-plugin-window-state` 退出时如此，所以 `release_embedded_on_exit` 插件须注册在它之前。升级或新增 Tauri 插件时检查同类调用。
+
 ## 3. Host 层 Tauri invoke API
 
 ### 3.1 Vault 与窗口
