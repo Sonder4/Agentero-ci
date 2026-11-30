@@ -36,7 +36,7 @@ export function StepsNode({ node }: { node: ElementNode }) {
 										aria-hidden
 									/>
 								) : null}
-								<span className="relative z-10 mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border border-border/60 bg-muted text-[11px] font-medium text-foreground tabular-nums">
+								<span className="relative z-10 mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border border-border/60 bg-muted text-caption font-medium text-foreground tabular-nums">
 									{index + 1}
 								</span>
 								<div className="min-w-0 flex-1 pt-0.5">

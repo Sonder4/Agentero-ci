@@ -94,7 +94,8 @@ describe("translate services registry", () => {
 		expect(isFreeMtProvider("agent")).toBe(false);
 		expect(isFreeMtProvider("deepl")).toBe(false);
 		expect(isFreeMtProvider("deeplx")).toBe(false);
-		expect(isFreeMtProvider("googleapi")).toBe(false);
+		// Restored by this fork (see test/translate-fork-providers.test.ts).
+		expect(isFreeMtProvider("googleapi")).toBe(true);
 	});
 
 	it("settings list includes free engines, commercial BYOK engines, and agent", () => {

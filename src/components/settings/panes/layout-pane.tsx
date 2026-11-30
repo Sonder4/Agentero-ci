@@ -43,6 +43,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { isTabletHostOnlyFailure } from "@/lib/bridge/host-only";
 import { BUILTIN_PROVIDER_ID } from "@/lib/core/builtin";
 import { errorMessage, notifyError, notifySuccess } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
@@ -190,7 +191,12 @@ export function LayoutPane({
 			);
 			setDialogOpen(false);
 		} catch (err) {
-			notifyError(errorMessage(err));
+			// The tablet refuses a body re-parse up front (nothing is deleted),
+			// connected or not: it always has to run on the computer. Fallback
+			// only; the tablet does not offer this action.
+			if (isTabletHostOnlyFailure(errorMessage(err), true))
+				notifyError(t("layout.clearResults.reparseNeedsComputer"));
+			else notifyError(errorMessage(err));
 		} finally {
 			setBusy(false);
 		}

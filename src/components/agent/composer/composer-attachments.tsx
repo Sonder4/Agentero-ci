@@ -147,9 +147,31 @@ export function usePickComposerImages() {
 	return { pickImages, picking };
 }
 
+/**
+ * Whether the send / stop button is disabled. `unavailable` (no computer
+ * link, or still checking it) blocks sending only: stopping a running turn
+ * must stay possible.
+ */
+export function composerSubmitDisabled(state: {
+	stop: boolean;
+	switching: boolean;
+	unavailable: boolean;
+	submitting: boolean;
+	activeTabIsRunning: boolean;
+	idleEmpty: boolean;
+}): boolean {
+	return (
+		state.switching ||
+		(!state.stop && state.unavailable) ||
+		(state.submitting && !state.activeTabIsRunning) ||
+		state.idleEmpty
+	);
+}
+
 export function ComposerSubmitControl({
 	canSubmitBase,
 	switching,
+	unavailable = false,
 	submitting,
 	activeTabIsRunning,
 	compact = false,
@@ -157,6 +179,12 @@ export function ComposerSubmitControl({
 }: {
 	canSubmitBase: boolean;
 	switching: boolean;
+	/**
+	 * Sending is blocked (tablet without its computer, or the link still
+	 * being checked). Stopping a running turn never needs the link, so this
+	 * only disables the send state.
+	 */
+	unavailable?: boolean;
 	submitting: boolean;
 	activeTabIsRunning: boolean;
 	compact?: boolean;
@@ -190,7 +218,14 @@ export function ComposerSubmitControl({
 						: "ready"
 			}
 			onStop={stop ? onCancelRun : undefined}
-			disabled={switching || (submitting && !activeTabIsRunning) || idleEmpty}
+			disabled={composerSubmitDisabled({
+				stop,
+				switching,
+				unavailable,
+				submitting,
+				activeTabIsRunning,
+				idleEmpty,
+			})}
 		/>
 	);
 }

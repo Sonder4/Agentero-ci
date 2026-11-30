@@ -25,6 +25,8 @@ pub struct SiteProxy {
     pub user_agent: &'static str,
     /// Applied to full HTML documents only — see [`looks_like_document`].
     pub rewrite: fn(&str) -> String,
+    /// Applied to JavaScript responses, with the request path.
+    pub rewrite_script: Option<fn(&str, &str) -> String>,
 }
 
 /// Request headers worth forwarding.
@@ -41,6 +43,11 @@ fn response(status: StatusCode, content_type: &str, body: Vec<u8>) -> Response<V
         .header(header::CONTENT_TYPE, content_type)
         .body(body)
         .expect("valid site proxy response")
+}
+
+/// Answer a request a source refuses to forward.
+pub(crate) fn reject(status: StatusCode, responder: tauri::UriSchemeResponder) {
+    responder.respond(response(status, "text/plain", Vec::new()));
 }
 
 /// Whether a body is a full page rather than an XHR fragment.
@@ -148,6 +155,14 @@ pub fn handle(
                     Ok(text) if looks_like_document(&text) => (site.rewrite)(&text).into_bytes(),
                     // XHR fragments go through as-is.
                     _ => bytes.to_vec(),
+                }
+            } else if let Some(rewrite) = site
+                .rewrite_script
+                .filter(|_| content_type.contains("javascript"))
+            {
+                match std::str::from_utf8(&bytes) {
+                    Ok(script) => rewrite(&path, script).into_bytes(),
+                    Err(_) => bytes.to_vec(),
                 }
             } else {
                 bytes.to_vec()

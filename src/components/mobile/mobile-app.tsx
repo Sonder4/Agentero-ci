@@ -1,4 +1,4 @@
-import { ArrowLeft, Search } from "lucide-react";
+import { ArrowLeft, Circle, PanelLeft } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import agenteroLogo from "@/assets/agentero-logo.svg";
@@ -16,6 +16,7 @@ import { MobileHeader } from "@/components/mobile/mobile-header";
 import {
 	MobileAgentToolbar,
 	MobileReaderModeToggle,
+	MobileTabSwitch,
 } from "@/components/mobile/mobile-header-actions";
 import { MobileLibraryPage } from "@/components/mobile/mobile-library-page";
 import { MobileNav, type MobileTab } from "@/components/mobile/mobile-nav";
@@ -23,8 +24,9 @@ import { MobilePairing } from "@/components/mobile/mobile-pairing";
 import { MobileReaderPage } from "@/components/mobile/mobile-reader-page";
 import { MobileSidebar } from "@/components/mobile/mobile-sidebar";
 import type { MobileReaderMode } from "@/components/mobile/types";
+import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper/types";
 
 export default function MobileApp() {
@@ -41,12 +43,20 @@ export default function MobileApp() {
 	const [agentSessionId, setAgentSessionId] = useState<string | null>(null);
 	const [historyOpen, setHistoryOpen] = useState(false);
 
-	const { status, setStatus, pairPending } = useBridgeStatus();
+	const {
+		status,
+		setStatus,
+		refreshStatus,
+		expectComputer,
+		pairPending,
+		errorSeq,
+	} = useBridgeStatus();
 	const paired = status.paired;
 	const connected = status.connected;
 	const {
 		papers,
 		loading: papersLoading,
+		error: papersError,
 		refresh: refreshPapers,
 	} = useMobilePapers({
 		paired,
@@ -111,13 +121,17 @@ export default function MobileApp() {
 		},
 	);
 
-	if (!paired || pairingRequested) {
+	// A device the computer no longer accepts pairs again here too.
+	if (!paired || status.needsRepair || pairingRequested) {
 		return (
 			<MobilePairing
 				status={status}
 				pending={pairPending}
+				errorSeq={errorSeq}
 				initialOffer={pendingOffer}
 				onStatus={setStatus}
+				onExpectComputer={expectComputer}
+				onRefreshStatus={() => void refreshStatus()}
 				onDone={() => {
 					setPendingOffer(null);
 					setPairingRequested(false);
@@ -127,14 +141,39 @@ export default function MobileApp() {
 	}
 
 	const inReader = tab === "library" && selectedPaper !== null;
+	// The first sign-in timeout is retried: the dot says so too.
+	const statusLabel = connected
+		? t("settings.connected")
+		: status.lastErrorCode === "auth_timeout"
+			? t("bridgeErrors.authTimeout")
+			: t("settings.offline");
+	const statusDot = (
+		<Circle
+			className={cn(
+				"size-2 shrink-0 fill-current",
+				connected ? "text-emerald-500" : "text-muted-foreground",
+			)}
+			aria-label={statusLabel}
+		>
+			<title>{statusLabel}</title>
+		</Circle>
+	);
 
 	return (
 		<div
 			className="mobile-shell flex h-dvh min-h-0 overflow-hidden bg-background text-foreground"
 			{...swipeHandlers}
 		>
-			<aside className="hidden w-20 shrink-0 flex-col items-center border-r bg-muted/25 py-6 md:flex">
-				<MobileBrand />
+			{/* Tablet / landscape: the desktop-style icon rail. */}
+			<aside className="hidden w-14 shrink-0 flex-col items-center gap-2 border-r bg-sidebar py-3 md:flex">
+				<button
+					type="button"
+					className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					aria-label={t("settings.menu")}
+					onClick={() => setSidebarOpen(true)}
+				>
+					<img src={agenteroLogo} alt="Agentero" className="size-7" />
+				</button>
 				<MobileNav
 					tab={tab}
 					onTab={setTab}
@@ -142,61 +181,79 @@ export default function MobileApp() {
 				/>
 			</aside>
 			<main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-				<MobileHeader
-					title={inReader ? selectedPaper.title : t(`tabs.${tab}`)}
-					status={status}
-					statusLabel={
-						connected ? t("settings.connected") : t("settings.offline")
-					}
-					brand={<MobileBrand />}
-					brandButtonLabel={t("settings.menu")}
-					onBrandClick={() => setSidebarOpen(true)}
-					showBrand={!selectedPaper}
-					leading={
-						inReader ? (
+				{inReader ? (
+					<MobileHeader
+						leading={
 							<Button
 								type="button"
 								variant="ghost"
 								size="icon-sm"
+								className="size-9"
 								aria-label={t("reader.back")}
 								onClick={closeReader}
 							>
 								<ArrowLeft className="size-4" />
 							</Button>
-						) : undefined
-					}
-					trailing={
-						inReader ? (
+						}
+						trailing={
 							<MobileReaderModeToggle
 								mode={readerMode}
 								onChange={setReaderMode}
 							/>
-						) : tab === "library" ? (
-							<div className="flex shrink-0 items-center gap-1">
-								<MobileDrive connected={connected} onImported={refreshPapers} />
-								<div className="relative w-[min(10rem,30vw)] shrink-0">
-									<Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-									<Input
-										value={libraryQuery}
-										onChange={(event) => setLibraryQuery(event.target.value)}
-										placeholder={t("library.search")}
-										aria-label={t("library.search")}
-										className="h-10 w-full pl-8 text-base md:text-sm"
-									/>
-								</div>
-							</div>
-						) : (
-							<MobileAgentToolbar
-								agents={agents}
-								loading={agentsLoading}
-								selectedAgentId={selectedAgentId}
-								onSelectAgent={handleSelectAgent}
-								onOpenHistory={() => setHistoryOpen(true)}
+						}
+					>
+						<span className="line-clamp-1 min-w-0 flex-1 font-medium text-sm leading-5">
+							<PaperTitle text={selectedPaper.title} />
+						</span>
+					</MobileHeader>
+				) : (
+					<MobileHeader
+						leading={
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-sm"
+								className="size-9 md:hidden"
+								aria-label={t("settings.menu")}
+								onClick={() => setSidebarOpen(true)}
+							>
+								<PanelLeft className="size-4" />
+							</Button>
+						}
+						trailing={
+							tab === "library" ? (
+								<MobileDrive
+									connected={connected}
+									// The paired computer only: its id is stable across
+									// reconnects, while the folder name is not. The
+									// desktop keys results by Vault id itself.
+									vaultKey={status.serverId ?? ""}
+									onImported={refreshPapers}
+								/>
+							) : (
+								<MobileAgentToolbar
+									agents={agents}
+									loading={agentsLoading}
+									selectedAgentId={selectedAgentId}
+									onSelectAgent={handleSelectAgent}
+									onOpenHistory={() => setHistoryOpen(true)}
+								/>
+							)
+						}
+					>
+						<div className="md:hidden">
+							<MobileTabSwitch
+								tab={tab}
+								onTab={setTab}
+								agentTemplate={selectedAgent?.template}
 							/>
-						)
-					}
-				/>
-				<div className="h-16 shrink-0 md:hidden" aria-hidden="true" />
+						</div>
+						<span className="hidden font-medium text-sm md:inline">
+							{t(`tabs.${tab}`)}
+						</span>
+						{statusDot}
+					</MobileHeader>
+				)}
 				<div className="min-h-0 flex-1 overflow-hidden">
 					{tab === "library" ? (
 						selectedPaper ? (
@@ -207,9 +264,13 @@ export default function MobileApp() {
 							<MobileLibraryPage
 								papers={papers}
 								loading={papersLoading}
+								error={papersError}
+								vaultName={status.vaultName}
+								onRetry={() => void refreshPapers()}
 								selected={selectedPaper}
 								onSelect={setSelectedPaper}
 								query={libraryQuery}
+								onQueryChange={setLibraryQuery}
 							/>
 						)
 					) : null}
@@ -237,8 +298,4 @@ export default function MobileApp() {
 			/>
 		</div>
 	);
-}
-
-function MobileBrand() {
-	return <img src={agenteroLogo} alt="Agentero" className="size-8" />;
 }

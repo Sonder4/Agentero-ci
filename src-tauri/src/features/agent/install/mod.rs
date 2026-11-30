@@ -156,15 +156,24 @@ fn probe_cli_version(path: &Path) -> Option<String> {
 
 /// Directory for the downloaded/managed CLI binary (outside the App bundle).
 pub(crate) fn managed_cli_dir() -> PathBuf {
-    if let Some(base) = dirs::data_local_dir() {
-        return base.join("Agentero").join("cli");
+    // Android has no home or local-data dir, and "." is the read-only process
+    // cwd. Status probes still call this, so keep it absolute and app-private.
+    #[cfg(target_os = "android")]
+    {
+        crate::core::paths::agentero_data_dir().join("cli")
     }
-    dirs::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".local")
-        .join("share")
-        .join("Agentero")
-        .join("cli")
+    #[cfg(not(target_os = "android"))]
+    {
+        if let Some(base) = dirs::data_local_dir() {
+            return base.join("Agentero").join("cli");
+        }
+        dirs::home_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(".local")
+            .join("share")
+            .join("Agentero")
+            .join("cli")
+    }
 }
 
 pub(crate) fn managed_cli_binary() -> PathBuf {
@@ -357,6 +366,18 @@ fn windows_shim_binary_path(binary: &Path) -> String {
 }
 
 fn preferred_bin_dir() -> PathBuf {
+    #[cfg(target_os = "android")]
+    {
+        crate::core::paths::agentero_data_dir().join("bin")
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        preferred_desktop_bin_dir()
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn preferred_desktop_bin_dir() -> PathBuf {
     if let Some(home) = dirs::home_dir() {
         let local = home.join(".local").join("bin");
         if local.is_dir() || !cfg!(windows) {

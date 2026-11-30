@@ -568,6 +568,7 @@ fn caption_starts_with_number(text: &str, section: &str, number: usize) -> bool 
 /// fallback only accepts a real caption tail. The label may follow a column
 /// separator on the same line (`long n=105 Figure 7 ...`), so scan after
 /// non-alphanumeric boundaries and reject prose lead-ins (`in Figure 6`).
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn caption_line_starts_with_number(text: &str, section: &str, number: usize) -> bool {
     let mut previous_non_space: Option<char> = None;
     for (index, ch) in text.char_indices() {

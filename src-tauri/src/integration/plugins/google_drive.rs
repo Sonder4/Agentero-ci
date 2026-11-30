@@ -4,16 +4,15 @@ use crate::app::vault_session::VaultHolders;
 use crate::features::paper::import::{self, ImportLocalPdfArgs, LocalPdfImportEntry};
 use agentero_core::error::AppError;
 use agentero_core::features::google_drive::{
-    self, DriveAccount, DriveAuthorization, DriveClient, DrivePage,
+    self, DriveAccount, DriveClient, DrivePage, DriveScope,
+};
+use agentero_core::features::oauth::{
+    CallbackListener, PendingAuthorization, DEFAULT_AUTH_TIMEOUT, FLOW_SLOT,
 };
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-
-static LOGIN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+use tokio::io::AsyncReadExt;
 
 fn code(result: AppError) -> String {
     // Never include Google response bodies, paths or credentials in logs.
@@ -21,6 +20,11 @@ fn code(result: AppError) -> String {
     result.code().to_owned()
 }
 
+/// Account management (OAuth connect/disconnect, nicknames, mobile-access
+/// toggles) stays confined to the Settings window: these calls open a system
+/// browser, mint or revoke refresh tokens, and change what the mobile bridge
+/// may reach. None of that should be reachable from a webview surface other
+/// than the one the user explicitly opened to manage connections.
 fn settings_only(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == "settings" {
         Ok(())
@@ -29,18 +33,36 @@ fn settings_only(window: &WebviewWindow) -> Result<(), String> {
     }
 }
 
+/// True for the windows that can hold a Vault: the main window, a `⌘N`
+/// window (`agentero-*`), or Settings, which manages Drive accounts. Feature and
+/// doc popouts (`feature-*`, `doc-*`) are excluded even though they share
+/// the desktop IPC capability, since they can render less-trusted content
+/// and have no Vault-holding role.
+fn vault_capable_window(window: &WebviewWindow) -> bool {
+    let label = window.label();
+    label == "settings" || label == "main" || label.starts_with("agentero-")
+}
+
+/// Browsing, importing and downloading only need proof that the calling
+/// window currently has this exact Vault open — the same ownership check
+/// [`crate::integration::plugins::online::vault`] uses for its provider
+/// calls — not that the window is specifically Settings. This is what lets
+/// the Vault sidebar drive these commands directly instead of going through
+/// the Settings-only picker.
 fn local_vault(window: &WebviewWindow, vault: &str) -> Result<PathBuf, String> {
-    settings_only(window)?;
+    if !vault_capable_window(window) {
+        return Err("settings_only".into());
+    }
     let path = Path::new(vault);
     if !path.is_absolute() {
         return Err("local_only".into());
     }
     let path = path.canonicalize().map_err(|_| "local_only")?;
+    let key = path.to_string_lossy();
+    let holders = window.state::<VaultHolders>();
     if !path.is_dir()
-        || window
-            .state::<VaultHolders>()
-            .holder_count(&path.to_string_lossy())
-            == 0
+        || !(holders.holds(&key, window.label())
+            || (window.label() == "settings" && holders.holder_count(&key) > 0))
     {
         return Err("vault_changed".into());
     }
@@ -50,96 +72,116 @@ fn local_vault(window: &WebviewWindow, vault: &str) -> Result<PathBuf, String> {
 #[tauri::command]
 #[specta::specta]
 pub fn gdrive_accounts(window: WebviewWindow) -> Result<Vec<DriveAccount>, String> {
-    settings_only(&window)?;
+    if !vault_capable_window(&window) {
+        return Err("settings_only".into());
+    }
     google_drive::accounts().map_err(code)
 }
 
+/// True when this build ships a Google OAuth client, so the pane can offer a
+/// one-click connect instead of the credentials form.
+#[tauri::command]
+#[specta::specta]
+pub fn gdrive_has_builtin_client(window: WebviewWindow) -> Result<bool, String> {
+    settings_only(&window)?;
+    Ok(google_drive::has_builtin_client())
+}
+
+/// Browser sign-in. Omit both credentials to use the built-in client.
+///
+/// Only one authorization runs at a time: starting this again cancels the
+/// previous attempt (its listener closes and its wait returns `oauth_cancelled`)
+/// before a new loopback listener is bound.
 #[tauri::command]
 #[specta::specta]
 pub async fn gdrive_connect(
     window: WebviewWindow,
-    client_id: String,
-    client_secret: String,
+    client_id: Option<String>,
+    client_secret: Option<String>,
 ) -> Result<DriveAccount, String> {
     settings_only(&window)?;
-    let _session = LOGIN.try_lock().map_err(|_| "gdrive_busy")?;
-    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
-        .await
-        .map_err(|e| code(e.into()))?;
-    let port = listener.local_addr().map_err(|e| code(e.into()))?.port();
-    let authorization = DriveAuthorization::new(&client_id, &client_secret, port).map_err(code)?;
-    window
+    // Validate the client before taking the slot or opening a browser: a
+    // misconfigured build must fail in the app, not on a Google error page.
+    let provider =
+        google_drive::provider_for_connect(client_id.as_deref(), client_secret.as_deref())
+            .map_err(code)?;
+    // Registering the cancel token happens synchronously here, before any
+    // await, so a superseded flow can never still accept a callback.
+    let cancel = FLOW_SLOT.begin();
+    let listener = match CallbackListener::bind(None, "/oauth/callback") {
+        Ok(listener) => listener,
+        Err(error) => {
+            FLOW_SLOT.release(&cancel);
+            return Err(code(error));
+        }
+    };
+    let port = listener.port();
+    let pending = match PendingAuthorization::new(provider, port, "/oauth/callback") {
+        Ok(pending) => pending,
+        Err(error) => {
+            FLOW_SLOT.release(&cancel);
+            return Err(code(error));
+        }
+    };
+    if window
         .opener()
-        .open_url(authorization.authorize_url().as_str(), None::<&str>)
-        .map_err(|_| "gdrive_browser")?;
-    let callback = tokio::time::timeout(
-        Duration::from_secs(180),
-        wait_callback(&listener, &authorization),
+        .open_url(pending.authorize_url().as_str(), None::<&str>)
+        .is_err()
+    {
+        FLOW_SLOT.release(&cancel);
+        return Err("gdrive_browser".into());
+    }
+    let wait_cancel = cancel.clone();
+    let callback = tokio::task::spawn_blocking(move || {
+        listener.wait_for_code(pending, DEFAULT_AUTH_TIMEOUT, &|| {
+            wait_cancel.is_cancelled()
+        })
+    })
+    .await;
+    let (pending, callback) = match callback {
+        Ok(Ok(callback)) => callback,
+        Ok(Err(error)) => {
+            FLOW_SLOT.release(&cancel);
+            return Err(code(error));
+        }
+        Err(join_error) => {
+            FLOW_SLOT.release(&cancel);
+            // A panic or an aborted task is an internal fault, not a timeout.
+            // Never log the payload: it may carry the callback URL.
+            log::error!(
+                target: "agentero::google_drive",
+                "OAuth callback task failed (panicked: {})",
+                join_error.is_panic()
+            );
+            return Err("gdrive_internal".into());
+        }
+    };
+    if cancel.is_cancelled() {
+        FLOW_SLOT.release(&cancel);
+        return Err("oauth_cancelled".into());
+    }
+    let account = google_drive::connect(
+        pending,
+        &callback,
+        client_id.as_deref(),
+        client_secret.as_deref(),
     )
-    .await
-    .map_err(|_| "gdrive_timeout")?
-    .map_err(code)?;
-    drop(listener);
-    let account = authorization.finish(&callback).await.map_err(code)?;
+    .await;
+    FLOW_SLOT.release(&cancel);
+    let account = account.map_err(code)?;
     log::info!(target: "agentero::google_drive", "connected account");
     Ok(account)
 }
 
-async fn wait_callback(
-    listener: &TcpListener,
-    authorization: &DriveAuthorization,
-) -> Result<String, AppError> {
-    loop {
-        let (mut socket, _) = listener.accept().await?;
-        let result = tokio::time::timeout(Duration::from_secs(2), request_target(&mut socket))
-            .await
-            .ok()
-            .flatten()
-            .and_then(|target| authorization.callback(&target));
-        let (status, body) = match &result {
-            Some(Ok(_)) => (
-                "200 OK",
-                "Return to Agentero to finish connecting. 请返回 Agentero 完成连接。",
-            ),
-            Some(Err(_)) => (
-                "400 Bad Request",
-                "Authorization did not complete. 授权未完成。",
-            ),
-            None => ("404 Not Found", "Not found"),
-        };
-        let reply = format!("HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}", body.len());
-        let _ =
-            tokio::time::timeout(Duration::from_secs(1), socket.write_all(reply.as_bytes())).await;
-        if let Some(result) = result {
-            return result;
-        }
-    }
-}
-
-async fn request_target(socket: &mut TcpStream) -> Option<String> {
-    let mut request = [0u8; 8192];
-    let mut len = 0;
-    while len < request.len() {
-        let read = socket.read(&mut request[len..]).await.ok()?;
-        if read == 0 {
-            return None;
-        }
-        len += read;
-        if let Some(end) = request[..len]
-            .windows(4)
-            .position(|part| part == b"\r\n\r\n")
-        {
-            let headers = std::str::from_utf8(&request[..end]).ok()?;
-            let mut words = headers.lines().next()?.split_ascii_whitespace();
-            if words.next()? != "GET" {
-                return None;
-            }
-            let target = words.next()?;
-            return matches!(words.next(), Some("HTTP/1.1" | "HTTP/1.0"))
-                .then(|| target.to_owned());
-        }
-    }
-    None
+/// Record that an API call was refused for insufficient permission.
+#[tauri::command]
+#[specta::specta]
+pub fn gdrive_report_insufficient_scopes(
+    window: WebviewWindow,
+    account_id: String,
+) -> Result<DriveAccount, String> {
+    settings_only(&window)?;
+    google_drive::report_insufficient_scopes(&account_id).map_err(code)
 }
 
 #[tauri::command]
@@ -166,11 +208,15 @@ pub fn gdrive_set_mobile_access(
 
 #[tauri::command]
 #[specta::specta]
-pub fn gdrive_disconnect(window: WebviewWindow, account_id: String) -> Result<(), String> {
+pub async fn gdrive_disconnect(window: WebviewWindow, account_id: String) -> Result<(), String> {
     settings_only(&window)?;
-    google_drive::disconnect(&account_id).map_err(code)
+    google_drive::disconnect(&account_id).await.map_err(code)
 }
 
+/// Browsing has no Vault of its own to check ownership against (a folder
+/// listing isn't scoped to one), so this only confirms the window is one of
+/// the Vault-holding surfaces, same as [`local_vault`] does before it
+/// additionally checks Vault ownership for import/download.
 #[tauri::command]
 #[specta::specta]
 pub async fn gdrive_list(
@@ -179,26 +225,33 @@ pub async fn gdrive_list(
     folder_id: Option<String>,
     search: Option<String>,
     page_token: Option<String>,
+    scope: Option<DriveScope>,
 ) -> Result<DrivePage, String> {
-    settings_only(&window)?;
+    if !vault_capable_window(&window) {
+        return Err("settings_only".into());
+    }
     list(
         &account_id,
         folder_id.as_deref(),
         search.as_deref(),
         page_token.as_deref(),
+        scope.unwrap_or_default(),
     )
     .await
     .map_err(code)
 }
 
+/// `scope` picks the start entry while no folder is open; a missing value
+/// (an older phone over the bridge) means My Drive.
 pub async fn list(
     account_id: &str,
     folder_id: Option<&str>,
     search: Option<&str>,
     page_token: Option<&str>,
+    scope: DriveScope,
 ) -> Result<DrivePage, AppError> {
     DriveClient::for_account(account_id)?
-        .list(folder_id, search, page_token)
+        .list(folder_id, search, page_token, scope)
         .await
 }
 
@@ -332,9 +385,13 @@ pub async fn gdrive_download(
     {
         return Err("vault_changed".into());
     }
-    staged
-        .persist_noclobber(&target)
-        .map_err(|e| code(e.error.into()))?;
+    staged.persist_noclobber(&target).map_err(|e| {
+        if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+            "gdrive_destination_exists".to_owned()
+        } else {
+            code(e.error.into())
+        }
+    })?;
     log::info!(target: "agentero::google_drive", "downloaded Drive file to Vault");
     Ok(relative)
 }
@@ -359,11 +416,19 @@ fn download_path(vault: &Path, input: &str) -> Result<(String, PathBuf), AppErro
     }) {
         return Err(invalid());
     }
-    let target = vault.join(&relative);
-    let parent = target.parent().ok_or_else(invalid)?;
-    if parent.canonicalize().ok().as_deref() != Some(parent) || !parent.is_dir() {
+    let requested = vault.join(&relative);
+    let parent = requested.parent().ok_or_else(invalid)?;
+    let name = requested.file_name().ok_or_else(invalid)?;
+    let on_disk = parent.canonicalize().map_err(|_| invalid())?;
+    if !same_directory_spelling(&on_disk, parent) || !on_disk.is_dir() {
         return Err(invalid());
     }
+    let target = on_disk.join(name);
+    let relative = target
+        .strip_prefix(vault)
+        .map_err(|_| invalid())?
+        .to_string_lossy()
+        .replace('\\', "/");
     if target.symlink_metadata().is_ok() {
         return Err(AppError::domain(
             "gdrive_destination_exists",
@@ -371,6 +436,135 @@ fn download_path(vault: &Path, input: &str) -> Result<(String, PathBuf), AppErro
         ));
     }
     Ok((relative, target))
+}
+
+/// True when canonicalizing `requested` changed nothing, apart from letter case
+/// on Windows. Any other difference means a link redirected the path.
+fn same_directory_spelling(on_disk: &Path, requested: &Path) -> bool {
+    if !cfg!(windows) {
+        return on_disk == requested;
+    }
+    let folded = |path: &Path| path.to_string_lossy().to_lowercase();
+    folded(on_disk) == folded(requested)
+}
+
+/// Stage fresh Drive bytes in the open Vault's hidden cache and return a
+/// Vault-relative path that the Agent context planner can grant access to.
+#[tauri::command]
+#[specta::specta]
+pub async fn gdrive_cache_file(
+    window: WebviewWindow,
+    vault_path: String,
+    account_id: String,
+    file_id: String,
+) -> Result<String, String> {
+    let vault = local_vault(&window, &vault_path)?;
+    let client = DriveClient::for_account(&account_id).map_err(code)?;
+    let file = client.file(&file_id).await.map_err(code)?;
+    let key = uuid::Uuid::new_v4().to_string();
+    let name = sanitize_cache_filename(&file.name);
+    let dir = drive_cache_dir(&vault, &key)?;
+    let saved = async {
+        let staged = tempfile::NamedTempFile::new_in(&dir).map_err(|e| code(e.into()))?;
+        let mut open = tokio::fs::File::from_std(staged.reopen().map_err(|e| code(e.into()))?);
+        let downloaded = client.download(&file, &mut open).await;
+        // Waits for in-flight writes, so the handle is closed before any cleanup.
+        let synced = open.sync_all().await;
+        drop(open);
+        downloaded.map_err(code)?;
+        synced.map_err(|e| code(e.into()))?;
+        if local_vault(&window, &vault_path)? != vault || !is_real_dir(&dir) {
+            return Err("vault_changed".to_owned());
+        }
+        publish_drive_snapshot(staged, &dir, &name)
+    }
+    .await;
+    if let Err(error) = saved {
+        discard_empty_cache_dir(&dir);
+        return Err(error);
+    }
+    Ok(format!(".agentero/drive-cache/{key}/{name}"))
+}
+
+/// Remove the directory made for a snapshot that was never published. The
+/// removal is not recursive, and a path that now goes through a link stays.
+fn discard_empty_cache_dir(dir: &Path) {
+    if is_real_dir(dir) && std::fs::remove_dir(dir).is_err() {
+        log::warn!(
+            target: "agentero::google_drive",
+            "could not remove an unused Drive cache directory"
+        );
+    }
+}
+
+fn publish_drive_snapshot(
+    staged: tempfile::NamedTempFile,
+    dir: &Path,
+    name: &str,
+) -> Result<(), String> {
+    if !dir.ancestors().take(4).all(is_real_dir) {
+        return Err("gdrive_invalid_destination".into());
+    }
+    staged
+        .persist_noclobber(dir.join(name))
+        .map_err(|e| code(e.error.into()))?;
+    Ok(())
+}
+
+fn is_real_dir(path: &Path) -> bool {
+    path.is_dir() && path.canonicalize().ok().as_deref() == Some(path)
+}
+
+fn drive_cache_dir(vault: &Path, key: &str) -> Result<PathBuf, String> {
+    let mut path = vault.to_path_buf();
+    for part in [".agentero", "drive-cache", key] {
+        path.push(part);
+        match std::fs::create_dir(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(code(error.into())),
+        }
+        if !is_real_dir(&path) {
+            return Err("gdrive_invalid_destination".into());
+        }
+    }
+    Ok(path)
+}
+
+/// Collapse a Drive file name into a safe cache-file suffix: keep it
+/// human-readable for debugging, strip anything that could escape the
+/// account's cache directory or confuse the OS.
+fn sanitize_cache_filename(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| if ":*?<>|\"/\\".contains(c) { '_' } else { c })
+        .collect();
+    let trimmed = cleaned.trim_matches(|c: char| c.is_whitespace() || c == '.');
+    let name = trimmed[..trimmed.floor_char_boundary(150)].trim_end_matches([' ', '.']);
+    if name.is_empty() {
+        return "file".to_owned();
+    }
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || stem
+            .strip_prefix("COM")
+            .or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|suffix| {
+                matches!(
+                    suffix,
+                    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            });
+    if reserved {
+        format!("_{name}")
+    } else {
+        name.to_owned()
+    }
 }
 
 #[tauri::command]

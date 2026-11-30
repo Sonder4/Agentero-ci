@@ -417,11 +417,26 @@ export function registerTaskExecutor(
 	registerJobExecutor(kind, (offer) => runTaskExecutor(offer, executor));
 }
 
+/** Renderer executors running in this window, by job id. */
+const localExecutors = new Map<string, AbortController>();
+
+/**
+ * Abort an executor running in this window now, without waiting for the
+ * Host's `job:changed(cancelled)` round trip. Returns whether one was running.
+ */
+export function abortLocalTaskExecutor(jobId: string): boolean {
+	const controller = localExecutors.get(jobId);
+	if (!controller) return false;
+	controller.abort();
+	return true;
+}
+
 function runTaskExecutor(
 	offer: JobOfferPayload,
 	executor: TaskExecutor,
 ): Promise<void> {
 	const controller = new AbortController();
+	localExecutors.set(offer.jobId, controller);
 	const dispose = listenEventSafe(events.jobChanged, ({ job }) => {
 		if (job.id === offer.jobId && job.state === "cancelled") {
 			controller.abort();
@@ -435,8 +450,28 @@ function runTaskExecutor(
 		force: offer.force,
 		params: offer.params,
 		signal: controller.signal,
-		report: (args) => jobReport({ jobId: offer.jobId, ...args }),
-	}).finally(dispose);
+		report: (args) =>
+			jobReport({ jobId: offer.jobId, ...args }).catch((error) => {
+				// The Host refuses reports for a job it no longer runs (cancelled,
+				// or gone with its Vault). A missed `job:changed` must not leave the
+				// executor working for nobody.
+				if (
+					/not running/i.test(errorText(error)) &&
+					!controller.signal.aborted
+				) {
+					logger.info("task executor aborted", {
+						jobId: offer.jobId,
+						reason: "host-not-running",
+					});
+					controller.abort();
+				}
+				throw error;
+			}),
+	}).finally(() => {
+		dispose();
+		if (localExecutors.get(offer.jobId) === controller)
+			localExecutors.delete(offer.jobId);
+	});
 }
 
 /**

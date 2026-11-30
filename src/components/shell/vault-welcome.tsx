@@ -7,7 +7,9 @@ import {
 	RemoteVaultDialog,
 } from "@/components/dialogs/remote-vault-dialog";
 import { Button } from "@/components/ui/button";
+import { requestBridgeVault } from "@/lib/bridge/vault-scope";
 import { displayPath } from "@/lib/core/path";
+import { isTabletWorkspace } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { vaultDisplayName } from "@/lib/vault";
 import {
@@ -95,6 +97,7 @@ export function VaultWelcome({
 	className?: string;
 }) {
 	const { t } = useTranslation(["app", "sidebar", "settings"]);
+	const tablet = isTabletWorkspace();
 	const [remoteOpen, setRemoteOpen] = useState(false);
 	const [connecting, setConnecting] = useState(false);
 	const [recentRemotes, setRecentRemotes] = useState<RecentRemoteVault[]>(() =>
@@ -149,24 +152,27 @@ export function VaultWelcome({
 						variant="outline"
 						size="sm"
 						disabled={busy}
-						onClick={() => setRemoteOpen(true)}
+						data-ui-action={tablet ? "tablet.vault.connect" : undefined}
+						onClick={tablet ? requestBridgeVault : () => setRemoteOpen(true)}
 					>
 						<Server className="size-3.5" />
 						{t("app:vault.openRemoteVaultButton")}
 					</Button>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						disabled={busy}
-						onClick={onMigrateZotero}
-					>
-						<SiZotero className="size-3.5 text-[#CC2936]" />
-						{t("sidebar:zoteroMigrate.button")}
-					</Button>
+					{!tablet && (
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={busy}
+							onClick={onMigrateZotero}
+						>
+							<SiZotero className="size-3.5 text-[#CC2936]" />
+							{t("sidebar:zoteroMigrate.button")}
+						</Button>
+					)}
 				</div>
 
-				{recentVaults.length > 0 || recentRemotes.length > 0 ? (
+				{recentVaults.length > 0 || (!tablet && recentRemotes.length > 0) ? (
 					<div className="overflow-hidden rounded-lg border bg-background shadow-raised">
 						<div className="border-b px-3 py-2">
 							<p className="font-medium text-muted-foreground text-xs">
@@ -174,40 +180,41 @@ export function VaultWelcome({
 							</p>
 						</div>
 						<ul className="max-h-56 divide-y overflow-y-auto">
-							{recentRemotes.map((entry) => {
-								const key = `${entry.host}\0${entry.user ?? ""}\0${entry.remotePath}`;
-								const name = entry.label || entry.remotePath;
-								return (
-									<RecentRow
-										key={key}
-										disabled={busy || connecting}
-										title={name}
-										leading={
-											<Server className="size-3 shrink-0 text-muted-foreground" />
-										}
-										badge={
-											<span className="shrink-0 rounded bg-muted px-1 py-0.5 text-caption text-muted-foreground">
-												{t("app:vault.remoteBadge")}
-											</span>
-										}
-										subtitle={`${entry.host}:${entry.remotePath}`}
-										onOpen={() =>
-											void runRemoteConnect({
-												host:
-													entry.user && !entry.host.includes("@")
-														? `${entry.user}@${entry.host}`
-														: entry.host,
-												remotePath: entry.remotePath,
-											})
-										}
-										onRemove={() => {
-											removeRecentRemoteVault(entry);
-											setRecentRemotes(getRecentRemoteVaults());
-										}}
-										removeAria={t("vault.removeRecent", { name })}
-									/>
-								);
-							})}
+							{!tablet &&
+								recentRemotes.map((entry) => {
+									const key = `${entry.host}\0${entry.user ?? ""}\0${entry.remotePath}`;
+									const name = entry.label || entry.remotePath;
+									return (
+										<RecentRow
+											key={key}
+											disabled={busy || connecting}
+											title={name}
+											leading={
+												<Server className="size-3 shrink-0 text-muted-foreground" />
+											}
+											badge={
+												<span className="shrink-0 rounded bg-muted px-1 py-0.5 text-caption text-muted-foreground">
+													{t("app:vault.remoteBadge")}
+												</span>
+											}
+											subtitle={`${entry.host}:${entry.remotePath}`}
+											onOpen={() =>
+												void runRemoteConnect({
+													host:
+														entry.user && !entry.host.includes("@")
+															? `${entry.user}@${entry.host}`
+															: entry.host,
+													remotePath: entry.remotePath,
+												})
+											}
+											onRemove={() => {
+												removeRecentRemoteVault(entry);
+												setRecentRemotes(getRecentRemoteVaults());
+											}}
+											removeAria={t("vault.removeRecent", { name })}
+										/>
+									);
+								})}
 							{recentVaults.map((path) => {
 								const name = vaultDisplayName(path);
 								return (

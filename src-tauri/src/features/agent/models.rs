@@ -36,6 +36,9 @@ pub struct AgentListResponse {
     pub agents: Vec<AgentDescriptor>,
     pub default_id: Option<String>,
     pub enabled: bool,
+    /// See [`AgentRegistryState::enabled_agents`] (defaults applied).
+    #[serde(default)]
+    pub enabled_agents: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -81,6 +84,9 @@ pub struct CatalogEntry {
     pub template_id: String,
     #[serde(default)]
     pub dismissed: bool,
+    /// Switched on in Settings (key = `template_id`); pickers list only these.
+    #[serde(default)]
+    pub enabled: bool,
     pub name: String,
     pub description: String,
     pub command: String,
@@ -157,6 +163,9 @@ pub struct CatalogScanResponse {
     /// See [`AgentRegistryState::user_agent_provider_ids`].
     #[serde(default)]
     pub user_agent_provider_ids: String,
+    /// See [`AgentRegistryState::enabled_agents`] (defaults applied).
+    #[serde(default)]
+    pub enabled_agents: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

@@ -26,7 +26,9 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useTabletNeedsComputer } from "@/hooks/use-bridge-connection";
 import type { PromptImage } from "@/lib/agent";
+import { requestBridgeVault } from "@/lib/bridge/vault-scope";
 import { backgroundTasksStore } from "@/lib/core/background-tasks";
 import { sameRelPaperPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
@@ -473,6 +475,8 @@ export function FiguresPanel({
 			(!documentId && !paperKey));
 	const runningUi = storeRunningForPaper ? ui : null;
 	const running = analyzing || runningUi != null || layoutJobPending;
+	// Tablet without the computer: layout analysis cannot run (desktop: false).
+	const needsComputer = useTabletNeedsComputer();
 
 	const empty = gallery.length === 0;
 	const hasRaw = rawSidebarCount > 0;
@@ -506,13 +510,15 @@ export function FiguresPanel({
 				? t("figures.progressPct", { pct: Math.round(analysisProgress) })
 				: null;
 
-	const analyzeTooltip = running
-		? analysisMessage
-		: ui.stage === "error"
-			? ui.message
-			: result
-				? t("figures.reanalyze")
-				: t("figures.analyze");
+	const analyzeTooltip = needsComputer
+		? t("pdf.parseNeedsComputer")
+		: running
+			? analysisMessage
+			: ui.stage === "error"
+				? ui.message
+				: result
+					? t("figures.reanalyze")
+					: t("figures.analyze");
 
 	const handleToggleOverlay = useCallback(() => {
 		if (!documentId) return;
@@ -544,7 +550,8 @@ export function FiguresPanel({
 													result ? t("figures.reanalyze") : t("figures.analyze")
 												}
 												aria-busy={running}
-												disabled={running}
+												disabled={running || needsComputer}
+												data-ui-action="pdf.figures.analyze"
 												onClick={onAnalyze}
 											>
 												{running ? (
@@ -603,14 +610,29 @@ export function FiguresPanel({
 			) : !hasRaw ? (
 				<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-4">
 					<p className="text-center text-muted-foreground text-xs">
-						{viewerReady ? t("figures.empty") : t("figures.viewerUnavailable")}
+						{!viewerReady
+							? t("figures.viewerUnavailable")
+							: needsComputer
+								? t("pdf.parseNeedsComputer")
+								: t("figures.empty")}
 					</p>
-					{viewerReady ? (
+					{viewerReady && needsComputer ? (
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							data-ui-action="pdf.figures.connectComputer"
+							onClick={requestBridgeVault}
+						>
+							{t("pdf.connectComputer")}
+						</Button>
+					) : viewerReady ? (
 						<Button
 							type="button"
 							variant="outline"
 							size="sm"
 							disabled={running}
+							data-ui-action="pdf.figures.analyzeEmpty"
 							onClick={onAnalyze}
 						>
 							{running ? (

@@ -21,6 +21,7 @@ pub enum SyncBackendKind {
     S3,
     Webdav,
     Git,
+    /// Google Drive app-data folder sync.
     #[serde(rename = "googleDrive")]
     GoogleDrive,
     /// Official Agentero cloud. The login token is attached at sync time and
@@ -28,7 +29,8 @@ pub enum SyncBackendKind {
     Agentero,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default, specta::Type)]
+/// `Debug` is written by hand below so secrets never reach logs.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Default, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncBackendConfig {
     /// Backend discriminator; S3 fields or WebDAV fields apply accordingly.
@@ -48,6 +50,9 @@ pub struct SyncBackendConfig {
     pub access_key: String,
     #[serde(default)]
     pub secret_key: String,
+    /// Temporary S3 credential included in the SigV4 signed headers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_token: Option<String>,
     /// `{endpoint}/{bucket}/key` instead of `{bucket}.{endpoint}/key`.
     /// Path style works with R2 / MinIO / AWS alike, so it is the default.
     #[serde(default = "default_true")]
@@ -60,8 +65,11 @@ pub struct SyncBackendConfig {
     /// Masked (`*`) on the way to the WebView, like the S3 secret key.
     #[serde(default)]
     pub webdav_password: String,
+    /// Google Drive account that authorized this sync folder.
     #[serde(default)]
     pub google_drive_account_id: String,
+    /// Provisioned Drive folder ID. Drive IDs are global, so different
+    /// authorized accounts can join the same folder.
     #[serde(default)]
     pub google_drive_folder_id: String,
     /// Git remote URL or local path. Credentials are never stored here; the
@@ -104,10 +112,77 @@ pub struct SyncBackendConfig {
     /// Last conditional-write probe result. Unsafe stores cannot publish.
     #[serde(default = "default_true")]
     pub conditional_writes: bool,
+    /// Explicit per-device opt-in to the degraded protocol for stores that
+    /// ignore conditional writes (publish lock + plain HEAD PUT + read-back
+    /// verification). Off by default; the engine still hard-stops without it.
+    /// Phase 1: WebDAV only. See「降级模式与发布锁（WebDAV）」in
+    /// `docs/backend/sync.md`.
+    #[serde(default)]
+    pub allow_degraded_sync: bool,
     /// Which bulky paper assets (PDF / LaTeX source / attachments) take part
     /// in sync. Notes, sidecars and marks always sync. Default: everything.
     #[serde(default)]
     pub scope: SyncScope,
+}
+
+/// Secrets print as `<redacted>` (or `""` when unset), and a URL loses any
+/// `user:pass@` it carries. Everything else prints as-is.
+impl std::fmt::Debug for SyncBackendConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fn secret(value: &str) -> &'static str {
+            if value.is_empty() {
+                ""
+            } else {
+                "<redacted>"
+            }
+        }
+        f.debug_struct("SyncBackendConfig")
+            .field("backend", &self.backend)
+            .field("endpoint", &redact_url_userinfo(&self.endpoint))
+            .field("region", &self.region)
+            .field("bucket", &self.bucket)
+            .field("prefix", &self.prefix)
+            .field("access_key", &self.access_key)
+            .field("secret_key", &secret(&self.secret_key))
+            .field("session_token", &self.session_token.as_deref().map(secret))
+            .field("force_path_style", &self.force_path_style)
+            .field("webdav_url", &redact_url_userinfo(&self.webdav_url))
+            .field("webdav_username", &self.webdav_username)
+            .field("webdav_password", &secret(&self.webdav_password))
+            .field("google_drive_account_id", &self.google_drive_account_id)
+            .field("google_drive_folder_id", &self.google_drive_folder_id)
+            .field("git_remote", &redact_url_userinfo(&self.git_remote))
+            .field("git_branch", &self.git_branch)
+            .field("git_allow_insecure_http", &self.git_allow_insecure_http)
+            .field("git_ssl_ca_info", &self.git_ssl_ca_info)
+            .field("agentero_subject", &self.agentero_subject)
+            .field("agentero_org_id", &self.agentero_org_id)
+            .field("agentero_api", &self.agentero_api)
+            .field("agentero_token", &secret(&self.agentero_token))
+            .field("auto_sync", &self.auto_sync)
+            .field("interval_minutes", &self.interval_minutes)
+            .field("conditional_writes", &self.conditional_writes)
+            .field("allow_degraded_sync", &self.allow_degraded_sync)
+            .field("scope", &self.scope)
+            .finish()
+    }
+}
+
+/// Replace the `user:pass@` part of a URL's authority with `***@`.
+/// Strings without `scheme://` come back unchanged. A password holding a
+/// raw `/`, `?` or `#` hides the authority's end, so when the apparent
+/// authority has no `@` the whole rest is searched; everything from the
+/// scheme to the last `@` is masked, erring towards hiding too much.
+pub(crate) fn redact_url_userinfo(url: &str) -> std::borrow::Cow<'_, str> {
+    let Some(scheme_end) = url.find("://").map(|i| i + 3) else {
+        return url.into();
+    };
+    let rest = &url[scheme_end..];
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    match rest[..authority_end].rfind('@').or_else(|| rest.rfind('@')) {
+        Some(at) => format!("{}***{}", &url[..scheme_end], &rest[at..]).into(),
+        None => url.into(),
+    }
 }
 
 fn default_region() -> String {
@@ -198,7 +273,17 @@ impl SyncBackendConfig {
                         "server url, username and password are required",
                     ));
                 }
-                require_https("server url", &self.webdav_url)
+                require_https("server url", &self.webdav_url)?;
+                // Credentials belong in the username and password fields; a
+                // URL is logged and shown in errors.
+                let url = url::Url::parse(self.webdav_url.trim())
+                    .map_err(|_| AppError::message("server url is not a valid URL"))?;
+                if !url.username().is_empty() || url.password().is_some() {
+                    return Err(AppError::message(
+                        "server url must not contain a username or password; use the username and password fields",
+                    ));
+                }
+                Ok(())
             }
             SyncBackendKind::GoogleDrive => {
                 if self.google_drive_account_id.trim().is_empty()
@@ -243,6 +328,11 @@ impl SyncBackendConfig {
         self.prefix = self.prefix.trim().trim_matches('/').to_string();
         self.access_key = self.access_key.trim().to_string();
         self.secret_key = self.secret_key.trim().to_string();
+        self.session_token = self
+            .session_token
+            .take()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
         self.webdav_url = normalize_webdav_url(&self.webdav_url);
         self.webdav_username = self.webdav_username.trim().to_string();
         self.webdav_password = self.webdav_password.trim().to_string();
@@ -271,6 +361,7 @@ impl SyncBackendConfig {
     pub fn masked(&self) -> Self {
         let mut out = self.clone();
         out.secret_key = mask_secret(&out.secret_key);
+        out.session_token = out.session_token.as_deref().map(mask_secret);
         out.webdav_password = mask_secret(&out.webdav_password);
         out.agentero_token.clear();
         out
@@ -280,6 +371,9 @@ impl SyncBackendConfig {
     pub fn merge_mask(&mut self, previous: Option<&Self>) {
         if is_masked_secret(&self.secret_key) {
             self.secret_key = previous.map(|p| p.secret_key.clone()).unwrap_or_default();
+        }
+        if self.session_token.as_deref().is_some_and(is_masked_secret) {
+            self.session_token = previous.and_then(|p| p.session_token.clone());
         }
         if is_masked_secret(&self.webdav_password) {
             self.webdav_password = previous
@@ -302,12 +396,13 @@ impl SyncBackendConfig {
                 normalize_webdav_url(&self.webdav_url),
                 self.webdav_username
             ),
-            // Drive IDs are global. Different authorized accounts can join the same folder.
-            SyncBackendKind::GoogleDrive => {
-                format!("googleDrive|{}", self.google_drive_folder_id.trim())
-            }
             SyncBackendKind::Git => {
                 format!("git|{}|{}", self.git_remote.trim(), self.git_branch.trim())
+            }
+            // Drive IDs are global. Different authorized accounts can join the
+            // same folder, so the folder alone identifies the remote.
+            SyncBackendKind::GoogleDrive => {
+                format!("googleDrive|{}", self.google_drive_folder_id.trim())
             }
             SyncBackendKind::Agentero => format!(
                 "agentero|{}|{}|{}",
@@ -502,35 +597,168 @@ fn validate_branch(raw: &str) -> Result<(), AppError> {
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct SyncConfigFile {
     #[serde(default)]
-    vaults: HashMap<String, SyncBackendConfig>,
+    vaults: HashMap<String, serde_json::Value>,
+}
+
+/// One vault's sync binding: exactly one authoritative backend plus optional
+/// read-only mirrors.
+///
+/// Mirrors are publish-only: a pass pushes the vault's local state to them and
+/// never merges their content back. Two bidirectional backends would each hold
+/// their own merge base and fight over deletions, so the authority is singular
+/// by construction.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VaultSyncConfig {
+    pub primary: SyncBackendConfig,
+    pub mirrors: Vec<SyncBackendConfig>,
+}
+
+impl VaultSyncConfig {
+    pub fn new(primary: SyncBackendConfig) -> Self {
+        Self {
+            primary,
+            mirrors: Vec::new(),
+        }
+    }
+
+    /// Validate the primary and every mirror. Mirrors may not be the official
+    /// cloud: its login session is bound to the primary binding.
+    pub fn validate(&self) -> Result<(), AppError> {
+        self.primary.validate()?;
+        for mirror in &self.mirrors {
+            if mirror.backend == SyncBackendKind::Agentero {
+                return Err(AppError::message(
+                    "Agentero cloud cannot be a mirror backend",
+                ));
+            }
+            mirror.validate()?;
+        }
+        Ok(())
+    }
+
+    pub fn auto_sync(&self) -> bool {
+        self.primary.auto_sync
+    }
+
+    pub fn interval_minutes(&self) -> u32 {
+        self.primary.interval_minutes
+    }
+
+    /// True when a mirror points at the same remote as the primary (or another
+    /// mirror). Rejected on save: publishing one store twice would race itself.
+    pub fn duplicate_remote(&self) -> Option<&SyncBackendConfig> {
+        let mut seen = vec![backend_identity(&self.primary)];
+        for mirror in &self.mirrors {
+            let id = backend_identity(mirror);
+            if seen.contains(&id) {
+                return Some(mirror);
+            }
+            seen.push(id);
+        }
+        None
+    }
+
+    /// Masked copy for the WebView: primary plus each mirror.
+    pub fn masked(&self) -> Self {
+        Self {
+            primary: self.primary.masked(),
+            mirrors: self.mirrors.iter().map(SyncBackendConfig::masked).collect(),
+        }
+    }
+
+    /// Restore masked secrets from the previous binding, position by position.
+    pub fn merge_mask(&mut self, previous: Option<&Self>) {
+        let Some(previous) = previous else {
+            return;
+        };
+        self.primary.merge_mask(Some(&previous.primary));
+        let previous_by_id: HashMap<String, &SyncBackendConfig> = previous
+            .mirrors
+            .iter()
+            .map(|cfg| (backend_identity(cfg), cfg))
+            .collect();
+        for mirror in &mut self.mirrors {
+            mirror.merge_mask(previous_by_id.get(&backend_identity(mirror)).copied());
+        }
+    }
+}
+
+/// Stable id of one backend binding: derived from [`SyncBackendConfig::remote_identity`],
+/// which carries no secret. Doubles as the mirror state-directory name.
+pub fn backend_identity(cfg: &SyncBackendConfig) -> String {
+    crate::features::sync::snapshot::hash_bytes(cfg.remote_identity().as_bytes())
+}
+
+fn parse_vault(value: serde_json::Value) -> Result<VaultSyncConfig, AppError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Multi {
+        primary: SyncBackendConfig,
+        #[serde(default)]
+        mirrors: Vec<SyncBackendConfig>,
+    }
+    if value.get("primary").is_some() {
+        let multi: Multi = serde_json::from_value(value)
+            .map_err(|e| AppError::message(format!("invalid sync binding: {e}")))?;
+        Ok(VaultSyncConfig {
+            primary: multi.primary,
+            mirrors: multi.mirrors,
+        })
+    } else {
+        let primary: SyncBackendConfig = serde_json::from_value(value)
+            .map_err(|e| AppError::message(format!("invalid sync binding: {e}")))?;
+        Ok(VaultSyncConfig::new(primary))
+    }
+}
+
+/// Serialize one binding: the legacy single-backend shape while there are no
+/// mirrors, so an older build can still read the file.
+fn vault_to_value(cfg: &VaultSyncConfig) -> Result<serde_json::Value, AppError> {
+    if cfg.mirrors.is_empty() {
+        return Ok(serde_json::to_value(&cfg.primary)?);
+    }
+    Ok(serde_json::json!({
+        "primary": cfg.primary,
+        "mirrors": cfg.mirrors,
+    }))
 }
 
 fn config_path() -> PathBuf {
     paths::agentero_config_dir().join("sync.json")
 }
 
-fn read_all() -> Result<HashMap<String, SyncBackendConfig>, AppError> {
+fn read_all() -> Result<HashMap<String, VaultSyncConfig>, AppError> {
     let path = config_path();
     match fs::read(path) {
-        Ok(raw) => Ok(serde_json::from_slice::<SyncConfigFile>(&raw)?.vaults),
+        Ok(raw) => {
+            let file: SyncConfigFile = serde_json::from_slice(&raw)?;
+            file.vaults
+                .into_iter()
+                .map(|(key, value)| parse_vault(value).map(|cfg| (key, cfg)))
+                .collect()
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
         Err(e) => Err(e.into()),
     }
 }
 
 /// All configured vaults (used at app start / exit to drive auto sync).
-pub fn list_all() -> HashMap<String, SyncBackendConfig> {
+pub fn list_all() -> HashMap<String, VaultSyncConfig> {
     read_all().unwrap_or_else(|e| {
         log::warn!(target: "agentero::sync", "read sync.json: {e}");
         HashMap::new()
     })
 }
 
-fn write_all(vaults: HashMap<String, SyncBackendConfig>) -> Result<(), AppError> {
+fn write_all(vaults: HashMap<String, VaultSyncConfig>) -> Result<(), AppError> {
     let path = config_path();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
+    let vaults = vaults
+        .into_iter()
+        .map(|(key, cfg)| vault_to_value(&cfg).map(|value| (key, value)))
+        .collect::<Result<HashMap<_, _>, AppError>>()?;
     // Owner-only (0o600 on Unix): this file holds S3 credentials.
     crate::fs::json_store_with(
         &path,
@@ -539,7 +767,7 @@ fn write_all(vaults: HashMap<String, SyncBackendConfig>) -> Result<(), AppError>
     )
 }
 
-pub fn get(vault_path: &str) -> Option<SyncBackendConfig> {
+pub fn get(vault_path: &str) -> Option<VaultSyncConfig> {
     list_all().remove(vault_path)
 }
 
@@ -555,7 +783,7 @@ fn config_lock() -> Result<fs::File, AppError> {
     Ok(file)
 }
 
-pub fn set(vault_path: &str, config: SyncBackendConfig) -> Result<(), AppError> {
+pub fn set(vault_path: &str, config: VaultSyncConfig) -> Result<(), AppError> {
     let _lock = config_lock()?;
     let mut all = read_all()?;
     all.insert(vault_path.to_string(), config);
@@ -673,6 +901,62 @@ mod tests {
         assert!(s3.validate().is_err());
         s3.endpoint = "not a url".into();
         assert!(s3.validate().is_err());
+    }
+
+    #[test]
+    fn debug_output_hides_secrets() {
+        // Sample values and URL userinfo are assembled at runtime so the
+        // source holds no credential-shaped literal.
+        let mark = |n: u8| format!("marker{n}x{n}");
+        let at = '@';
+        let mut fields = serde_json::Map::new();
+        fields.insert("accessKey".into(), "VISIBLEKEYID".into());
+        fields.insert("secretKey".into(), mark(1).into());
+        fields.insert("sessionToken".into(), mark(2).into());
+        fields.insert(
+            "webdavUrl".into(),
+            format!("https://{}:{}{at}dav.example.com/dav/", mark(3), mark(4)).into(),
+        );
+        fields.insert(["webdav", "Password"].concat(), mark(5).into());
+        fields.insert(
+            "gitRemote".into(),
+            format!("https://{}:{}{at}git.example.com/r.git", mark(6), mark(7)).into(),
+        );
+        let mut cfg: SyncBackendConfig =
+            serde_json::from_value(serde_json::Value::Object(fields)).unwrap();
+        cfg.agentero_token = mark(8);
+        let debug = format!("{cfg:?}");
+        for n in 1..=8 {
+            let raw = mark(n);
+            assert!(!debug.contains(&raw), "Debug leaked {raw}: {debug}");
+        }
+        assert!(debug.contains("VISIBLEKEYID"));
+        assert!(debug.contains("https://***@dav.example.com/dav/"));
+        assert!(debug.contains("https://***@git.example.com/r.git"));
+        let empty = format!("{:?}", SyncBackendConfig::default());
+        assert!(empty.contains("secret_key: \"\""), "{empty}");
+    }
+
+    #[test]
+    fn redact_url_userinfo_only_touches_the_authority() {
+        assert_eq!(redact_url_userinfo("https://u@h/x"), "https://***@h/x");
+        assert_eq!(redact_url_userinfo("/local/path"), "/local/path");
+        assert_eq!(
+            redact_url_userinfo("git@host:repo.git"),
+            "git@host:repo.git"
+        );
+        assert_eq!(redact_url_userinfo("https://h/p"), "https://h/p");
+        // A raw `/`, `?` or `#` in the password ends the apparent authority
+        // early; the userinfo is still masked up to the last `@`.
+        for url in [
+            "https://user:pa/ss@host/dav",
+            "https://user:pa?ss@host/dav",
+            "https://user:pa#ss@host/dav",
+        ] {
+            assert_eq!(redact_url_userinfo(url), "https://***@host/dav", "{url}");
+        }
+        // An `@` only in the path is masked too: hiding too much is safe.
+        assert_eq!(redact_url_userinfo("https://h/p@q"), "https://***@q");
     }
 
     #[test]

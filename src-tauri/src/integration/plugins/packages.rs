@@ -21,6 +21,8 @@ pub struct Package {
     pub manifest: manifest::Manifest,
     pub source: String,
     #[serde(default)]
+    pub modules: BTreeMap<String, String>,
+    #[serde(default)]
     pub scopes: BTreeMap<String, Scope>,
 }
 
@@ -46,14 +48,19 @@ pub fn packages() -> Result<Vec<Package>, String> {
         })
         .collect()
 }
-fn key(vault: &str) -> Result<String, String> {
+/// Canonical Vault directory. Broker calls, holder checks and private storage
+/// keep using this path; only the registry's scope key is simplified.
+fn vault_dir(vault: &str) -> Result<PathBuf, String> {
     if vault.starts_with("remote:") {
         return Err("plugin_local_only".into());
     }
     PathBuf::from(vault)
         .canonicalize()
-        .map(|p| p.to_string_lossy().into_owned())
         .map_err(|e| e.to_string())
+}
+/// Scope key shared with the CLI and plugin service (no `\\?\` prefix).
+fn key(vault: &str) -> Result<String, String> {
+    vault_dir(vault).map(|path| agentero_core::plugins::scope_key(&path))
 }
 fn changed(app: &tauri::AppHandle, id: &str) {
     let manager = app.state::<PluginManager>();
@@ -148,6 +155,8 @@ pub fn plugin_list(app: tauri::AppHandle, vault_path: String) -> Result<JsonValu
 #[specta::specta]
 pub fn plugin_inspect(directory: String) -> Result<JsonValue, String> {
     let plugin = manifest::load(std::path::Path::new(&directory))?;
+    manifest::check_engine(&plugin.manifest, env!("CARGO_PKG_VERSION"))?;
+    agentero_plugin_service::check_command_schemas(&plugin.manifest)?;
     serde_json::to_value(plugin.manifest)
         .map(JsonValue)
         .map_err(|e| e.to_string())
@@ -157,11 +166,16 @@ pub fn plugin_inspect(directory: String) -> Result<JsonValue, String> {
 #[specta::specta]
 pub fn plugin_install(app: tauri::AppHandle, directory: String) -> Result<(), String> {
     let plugin = manifest::load(std::path::Path::new(&directory))?;
+    manifest::check_engine(&plugin.manifest, env!("CARGO_PKG_VERSION"))?;
+    agentero_plugin_service::check_command_schemas(&plugin.manifest)?;
     let manager = app.state::<PluginManager>();
     let _lock = manager.1.lock().unwrap_or_else(|e| e.into_inner());
     let _file_lock = agentero_core::fs::SidecarLock::acquire(&agentero_core::paths::plugins_path())
         .map_err(|e| e.to_string())?;
     let mut document = read()?;
+    if plugin.manifest.api_version == 2 {
+        document["schemaVersion"] = json!(2);
+    }
     let id = install_snapshot(&mut document, plugin)?;
     write(document)?;
     changed(&app, &id);
@@ -172,12 +186,27 @@ fn install_snapshot(
     document: &mut Value,
     plugin: manifest::DevelopmentPlugin,
 ) -> Result<String, String> {
+    // Every install/update path persists through here; reject argument and
+    // flag collisions before the snapshot is written, not at dynamic load.
+    manifest::validate(&plugin.manifest)?;
+    agentero_plugin_service::check_command_schemas(&plugin.manifest)?;
     let entries = document["plugins"].as_array_mut().unwrap();
     let id = plugin.manifest.id.clone();
+    if let Some(cli) = &plugin.manifest.cli {
+        let collision = entries
+            .iter()
+            .filter(|entry| entry["id"].as_str() != Some(&id))
+            .filter_map(|entry| entry["manifest"]["cli"]["namespace"].as_str())
+            .any(|namespace| namespace.eq_ignore_ascii_case(&cli.namespace));
+        if collision {
+            return Err("plugin_namespace_conflict".into());
+        }
+    }
     let package = Package {
         id: id.clone(),
         manifest: plugin.manifest,
         source: plugin.source,
+        modules: plugin.modules,
         scopes: BTreeMap::new(),
     };
     let value = serde_json::to_value(package).map_err(|e| e.to_string())?;
@@ -287,16 +316,13 @@ pub fn plugin_activate(
     window: tauri::WebviewWindow,
     vault_path: String,
 ) -> Result<Vec<DevelopmentPluginInfo>, String> {
-    let vault = PathBuf::from(key(&vault_path)?);
+    let vault = vault_dir(&vault_path)?;
+    let scope_key = agentero_core::plugins::scope_key(&vault);
     let manager = window.state::<PluginManager>();
     let _lock = manager.1.lock().unwrap_or_else(|e| e.into_inner());
     let mut prepared = Vec::new();
     for package in packages()? {
-        let Some(scope) = package
-            .scopes
-            .get(vault.to_string_lossy().as_ref())
-            .filter(|s| s.enabled)
-        else {
+        let Some(scope) = package.scopes.get(&scope_key).filter(|s| s.enabled) else {
             continue;
         };
         let scope = resolve_scope(
@@ -314,6 +340,7 @@ pub fn plugin_activate(
         let plugin = manifest::DevelopmentPlugin {
             manifest: package.manifest,
             source: package.source,
+            modules: package.modules,
         };
         prepared.push((plugin, scope));
     }
@@ -373,11 +400,13 @@ mod tests {
                 kind: "string".into(),
                 default: json!("Highlights"),
             }],
+            ..Default::default()
         };
         manifest::validate(&manifest).unwrap();
         manifest::DevelopmentPlugin {
             manifest,
             source: "export async function onEvent() {}".into(),
+            modules: BTreeMap::new(),
         }
     }
     #[test]
@@ -397,6 +426,21 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("onEvent"));
+    }
+    #[test]
+    fn install_snapshot_rejects_cli_flag_conflicts_before_writing() {
+        let mut plugin = example();
+        plugin.manifest.api_version = 2;
+        plugin.manifest.cli = serde_json::from_value(json!({"namespace":"demo","commands":[{
+            "id":"run","summary":{"en":"Run","zh-CN":"运行"},"output":{"type":"object"},
+            "args":{"type":"object","properties":{"target":{"type":"string","x-flag":"--vault"}}}}]}))
+        .unwrap();
+        let mut doc = json!({"schemaVersion":2,"plugins":[]});
+        assert_eq!(
+            install_snapshot(&mut doc, plugin).unwrap_err(),
+            "plugin_invalid_schema"
+        );
+        assert_eq!(doc["plugins"], json!([]));
     }
     #[test]
     fn grants_and_setting_values_are_validated() {

@@ -5,6 +5,7 @@ Headless Vault / Catalog / Wiki 接口；**不含** BYOA / paper-reader。
 ## 位置
 
 - 目录：`cli/`（crate `agentero-cli`）
+  - 开发构建中，`target/debug/agentero` 是桌面程序（Windows 带 `.exe`），终端命令使用同目录的 `agentero-cli`。桌面程序收到帮助或版本参数会立即返回，收到 `ui` 子命令会提示使用 CLI。
 - path 依赖 `agentero-core` 与 `agentero-mcp`（**不**依赖 `agentero_lib`，依赖树无 tauri/wry/tao）：`features::{vault,catalog,import,wiki,zotero,feeds,translate,doctor,trash,pdf_locate,open_request,sync}` + 顶层 `{error,fs}`。`agentero mcp serve` 与桌面端共用 `agentero-mcp` 的工具面
 - 同版本 CLI 安装（不随桌面安装包打入，减小体积 [#285](https://github.com/poco-ai/Agentero/issues/285)；open/deep-link 仍见 [#165](https://github.com/poco-ai/Agentero/issues/165) / [#166](https://github.com/poco-ai/Agentero/issues/166)）
   - 设置 → 关于：**安装 CLI** 从 GitHub Release 下载与 App **同版本** 的 `agentero-cli-{ver}-{triple}` 归档，校验 `.sha256` 后写入用户目录并创建 PATH shim。归档里的 PDFium 共享库解到可执行文件同级；归档没有该成员时从 App bundle 拷贝。没有这份库时 `paper parse` 无法从 PDF 生成 `PAPER.md`。POSIX 写 `~/.local/bin/agentero` 软链（不静默改 shell rc）；Windows 写 `agentero-cli.cmd` 并**自动把安装目录加入用户 PATH**（`HKCU\Environment`，广播 `WM_SETTINGCHANGE`，无需重启，新开终端即可用 `agentero-cli`）。下载 404 的错误文案会带上完整资产 URL（含宿主 triple），架构/版本不匹配时自解释；`CliInstallStatus.commandName` 供前端按平台展示验证命令
@@ -509,6 +510,20 @@ agentero paper tag list --all
 
 `paper delete` 默认移入可恢复回收站（由桌面端管理恢复与清空）；明确传 `--files` 才会物理删除。
 
+### 论文语义索引（`paper semantic`）
+
+在 Windows x64 上，用固定版本的 llama.cpp CPU/Vulkan 运行时对 Vault 中已生成的 `PAPER.md` 做批量嵌入和检索。先走常规 PDF 入库及本地 `paper parse`。桌面本地版面分析可同时生成 PDF 区域，但向量索引只需正文。每次 CLI 调用在回环地址启动独立模型进程，退出释放进程。使用安装资源 `embedding-runtime` 或构建前置脚本生成的目录。
+
+```bash
+agentero --vault E:/qa/vault paper semantic status --json
+agentero --vault E:/qa/vault paper semantic rebuild --prefix papers/qa --limit 10 --runtime-dir E:/qa/embedding-runtime --model E:/models/model.gguf --projector E:/models/mmproj.gguf --json
+agentero --vault E:/qa/vault paper semantic query --runtime-dir E:/qa/embedding-runtime --model E:/models/model.gguf --projector E:/models/mmproj.gguf --top-k 10 "视觉表征学习" --json
+```
+
+`--projector` 仅在模型需要时提供。默认 CPU，`--gpu` 优先 Vulkan 而后回退 CPU。已核对的 EmbeddingGemma 2 Q8_0 和 Nomic Embed Text v1.5 Q4_K_M 使用各自的文档、查询提示，其它兼容 GGUF 使用通用文本。向量空间按运行时、模型、投影器、提示方式及维度区分。
+
+`status` 统计已保存的论文和片段，涵盖各模型。重建按 Catalog 去重后处理指定路径前缀，每批最多 50 篇，返回 `indexed`、`reused`、`skipped`、`failed`、片段数、维度和 `nextOffset`。有 `hasMore` 时用该偏移继续，批次期间应保持入库范围稳定。全库查找结果按余弦分数排序，返回 `PAPER.md` 相对路径、1 起始行号和 0 起始片段序号。结果只来自当前向量空间、仍匹配当前 Catalog 与正文的片段。修改 PDF 后可先用 `paper parse --force` 刷新正文。重建支持 `--force`，按 Ctrl+C 后已提交的论文可复用。
+
 ### 更新论文元数据（`paper set-meta` / `paper update`）
 
 `paper set-meta`（别名 `update`）用于更新 catalog 中的论文元数据，并同步落盘到该论文目录下的 `metadata.json`。支持修改出版物/期刊会议（`--publication`）、标题（`--title`）、发表日期（`--date`）、DOI（`--doi`）、arXiv ID（`--arxiv-id`）以及作者列表（`--authors`）：
@@ -620,6 +635,18 @@ agentero paper open papers/nlp/attention --json
 
 #### 触发运行中窗口的控件
 
+桌面译文生成后，可用 `ui pdf-export` 直接指定保存位置。目标是当前阅读器所属本地 Vault 内的全新 `.pdf` 文件，父目录须已存在且不能含链接。导出沿用下载菜单的 PDF 构建和写入授权，已有目标返回 `pdf_export_output_exists`。用 `--window` 选择文档窗口，多处同时可导出时用 `--occurrence` 选择序号。
+
+```bash
+agentero ui wait pdf.translate.export.menu --in-viewport --timeout 120 --json
+agentero ui pdf-export translated --out qa-translated.pdf --json
+agentero ui pdf-export bilingual --out qa-bilingual.pdf --json
+```
+
+成功结果包含相对路径、字节数和 `actionId`。窗口不存在返回 `window_not_open`。指定窗口须显示已生成译文的「译文」或「对照」阅读器，无可见导出控件时返回 `control_not_found`。路径无效返回 `invalid_argument`，导出期间阅读会话变更返回 `pdf_export_unavailable`，生成或写入失败返回 `pdf_export_failed`。
+
+使用同一构建版本的桌面 Host、界面和 CLI。窗口在 10 秒内未接收请求时返回 `no_ack`。已接收但 120 秒内未完成时返回 `pdf_export_timeout`，此时先查日志和目标文件再决定是否重试。日志 `ui_action accepted` 记录窗口接收，`pdf.reflow.exportBuild` 记录生成阶段耗时，`pdf.reflow.export` 记录写入结果。CLI 动作日志可按 `actionId` 查询。
+
 `agentero ui command chatgpt.selection.ask` 直接把当前活动 Markdown 编辑器的选区加入网页聊天引用区，无需打开右键菜单。没有选区时引用当前整篇笔记（含尚未保存的修改，支持排版和源码模式）；引用带文件来源，沿用现有 24 KiB 截断限制。
 
 没有活动的非空 Markdown 编辑器时命令不可用，返回 `command_unavailable`，不会引用其它面板、固定选区或磁盘旧稿。命令保持当前聊天站点，只添加引用，不自动附加或发送。随后可用 `ui actions` 检查 `chatgpt.quote.attach` 是否仅在 ChatGPT 出现；Claude / Gemini 的引用区仍可复制。原 `chatgpt.askSelection` 保留选区草稿入口。
@@ -636,6 +663,8 @@ agentero ui command settings.open
 agentero ui actions --window settings --json
 agentero ui scroll settings.github.token --window settings
 agentero ui actions --window settings --json
+agentero ui actions --window settings --match 'settings.github.*' --compact --json
+agentero ui actions --include commands --match 'chatgpt.*'
 agentero ui click "<actions 返回的控件名称>" --window settings
 agentero ui click "<同名控件>" --occurrence 2
 agentero ui click "<阅读区或控件>" --right
@@ -645,24 +674,30 @@ agentero ui click chatgpt.quote.attach
 agentero ui wait settings.general.language --timeout 5
 agentero ui wait "<对话框按钮>" --gone
 agentero ui wait --idle --timeout 60
+agentero ui wait settings.appearance.nightMode --state checked=true --timeout 5
+agentero ui assert settings.github.token --window settings
+agentero ui assert chat.site.claude --state pressed=true --json
+agentero ui assert "<对话框按钮>" --gone
 agentero ui slide pdf.zoom.slider 150
 agentero ui slide settings.appearance.fontSize max --window settings
 agentero ui slide settings.appearance.fontSize -2 --window settings
 agentero ui screenshot -o step-01.png
 agentero ui screenshot --window settings -o settings.png --overwrite
+agentero ui screenshot -o step-02.png --no-restore
 ```
 
 - `actions` 列出当前窗口可用的命令、全局快捷键和可见控件。`--json` 输出中每个控件带 `role`，有可观察状态时带 `state`：`checked`（勾选框、开关、单选，可能为 `"mixed"`）、`selected`、`expanded`、`pressed`、`focused`，输入框、文本域、下拉框和可编辑区的 `value`（最多 200 字符），滑动条的 `value` / `min` / `max` / `step`。禁用的控件不在列表中。文本输出在控件后附状态，滑动条行以 `slide` 开头。
-- `wait` 等待匹配操作 ID 或名称的控件出现，加 `--gone` 等待它消失；默认 10 秒，`--timeout` 最多 120 秒。控件只要已渲染、未禁用就算出现，不要求在视口内。超时以非零状态退出。返回的 `controls` 带每个匹配控件的状态和 `visible`。等待期间同一窗口的其他 `ui` 动作排在其后，排队超过 8 秒会过期，脚本应顺序执行。`wait --idle` 由 Host 回答，不需要指定控件：等到后台任务队列（入库、解析、版面分析、翻译、同步、下载、编译等 JobCenter 任务）连续 0.75 秒没有排队或运行中的任务；超时错误列出仍在进行的任务种类和数量。Agent 回复、PDF 渲染和网络请求不在任务队列里，请用 `ui wait <结果控件>` 等待。
+- `wait` 等待匹配操作 ID 或名称的控件出现，加 `--gone` 等待它消失；默认 10 秒，`--timeout` 最多 120 秒。默认按已渲染且未禁用判定出现，不要求在视口内。使用 `--gone` 时，和 `ui actions --include controls` 一样，只有在当前视口能点到的控件才算存在。控件仍挂载但被遮挡、移出视口或不能接收点击时，也算消失。超时以非零状态退出。返回的 `controls` 带每个匹配控件的状态和 `visible`。等待期间同一窗口的其他 `ui` 动作排在其后，排队超过 8 秒会过期，脚本应顺序执行。`wait --idle` 由 Host 回答，不需要指定控件：等到后台任务队列（入库、解析、版面分析、翻译、同步、下载、编译等 JobCenter 任务）连续 0.75 秒没有排队或运行中的任务；超时错误列出仍在进行的任务种类和数量。Agent 回复、PDF 渲染和网络请求不在任务队列里，请用 `ui wait <结果控件>` 等待。
 - `slide` 把滑动条设为数值、`min`、`max`，或按 `+N` / `-N` 移动 N 个步长（1 到 10000）。带正负号的纯整数总是步数，负的绝对值写成 `-3.0`。原生 `<input type=range>` 走与拖动相同的 input 事件；只有 ARIA `role=slider` 的控件用方向键、Home / End 驱动。超出范围的数值直接报错，不会被截断。返回值包含设置前后的值和范围；实际值按滑动条步长取整，应用拒绝时为原值。
-- `screenshot` 由桌面 Host 截图，窗口最小化、隐藏或截图全黑时返回错误：
+- `screenshot` 由桌面 Host 截图。窗口最小化时先还原（与 `agentero open` 唤回窗口相同，Windows 上即 `SW_RESTORE`），等窗口离开最小化状态（最多 3 秒）并留 0.4 秒重绘，再截图；截完不再最小化，结果里 `restored` 为 `true`。加 `--no-restore` 时不还原，直接返回 `window_minimized`。Windows 上还原会把 Agentero 窗口带到前台并抢走焦点。Linux Wayland 不报告最小化状态，所以不会触发还原，直接截图。窗口隐藏或截图全黑时返回错误。Windows 上最小化的窗口仍保留 WS_VISIBLE，所以会同时看到 `IsWindowVisible` 为真、`IsIconic` 为真（`showCmd` 为 `SW_SHOWMINIMIZED`），这不代表窗口在屏幕上：
   - Windows：截取整个原生窗口，包括标题栏、PDF 画布与 ChatGPT 子 WebView，被其它窗口遮挡也能截到，按显示器实际像素输出 PNG。
   - macOS：用系统 `screencapture -l` 截取原生窗口。第一次使用时系统会请求「屏幕录制」权限，需要在「系统设置 > 隐私与安全性」中允许 Agentero（开发时是启动它的终端），未授权时返回 `capture_failed`。
   - Linux：由 WebKitGTK 截取主 WebView 的可见页面（X11 与 Wayland 均可），不含标题栏和 ChatGPT 子 WebView。
 
   输出文件用 `-o` / `--out` 指定（全局 `--output` 是输出格式），默认为当前目录的 `agentero-<window>-<毫秒时间戳>.png`，已有文件需加 `--overwrite`。
-- 本地 `ui` 动作（`actions`、`shortcut`、`command`、`click`、`scroll`、`key`、`fill`、`wait`、`slide`、`screenshot`）的结果都带 `actionId`；已投递但失败或超时的动作，错误 JSON 的 `error.details.actionId` 给出同一 id。应用日志以同一 id 记录 `op start ui_action id=…` 与 `op end ui_action … id=…`，可用 `agentero logs tail --since <actionId>` 读取本次动作及其后的日志。`ui open/close/window/split` 的 `actionId` 记录在 `op end ui_request delivery=…`。`fill` 的文本不写入日志。控件有操作 ID 时优先使用 ID。也可使用当前界面语言的完整名称，同名控件用从 1 开始的 `occurrence` 选择。菜单或模态对话框打开时，列表以当前交互范围为准。
-- 已投递的本地动作失败时，`error.code` 说明原因，退出码均为 1。没有应答（`no_ack`）时，先确认应用在运行、目标窗口已打开。
+- 本地 `ui` 动作（`actions`、`shortcut`、`command`、`click`、`scroll`、`key`、`fill`、`wait`、`slide`、`screenshot`、`pdf-export`）的结果都带 `actionId`；已投递但失败或超时的动作，错误 JSON 的 `error.details.actionId` 给出同一 id。应用日志以同一 id 记录 `op start ui_action id=…` 与 `op end ui_action … id=…`，可用 `agentero logs tail --since <actionId>` 读取本次动作及其后的日志。`ui open/close/window/split` 的 `actionId` 记录在 `op end ui_request delivery=…`。`fill` 的文本不写入日志。控件有操作 ID 时优先使用 ID。也可使用当前界面语言的完整名称，同名控件用从 1 开始的 `occurrence` 选择。菜单或模态对话框打开时，列表以当前交互范围为准。
+- CLI 的帮助和版本输出在读取共享设置、启动异步运行时之前返回。普通本地动作等待应用应答最多 10 秒，截图最多 20 秒，ChatGPT 网页操作最多 57 秒。`wait` 会在指定等待时长上再加 10 秒，用于请求投递和接收。
+- 已投递的本地动作失败时，`error.code` 说明原因，退出码均为 1。超时未收到应答（`no_ack`）会清理待处理的请求文件。请确认应用在运行、目标窗口已打开。
 
   | `error.code` | 含义 | 脚本通常怎么做 |
   |---|---|---|
@@ -675,7 +710,8 @@ agentero ui screenshot --window settings -o settings.png --overwrite
   | `command_unavailable` / `shortcut_unavailable` | 命令当前不可用，或该窗口没有全局快捷键 | 先进入对应界面 |
   | `invalid_key_chord` / `focus_in_frame` / `no_editable_focus` | `key` / `fill` 的参数或焦点不对 | 先点击目标输入框 |
   | `wait_timeout` | `wait` 超时 | 视为失败，或加大 `--timeout` |
-  | `window_not_open` / `window_minimized` / `window_hidden` | 目标窗口不存在、最小化或隐藏 | `ui window` 打开或恢复窗口 |
+  | `assert_failed` | `assert` 的条件不成立（包括没有匹配） | 读 `error.details.actual`，记为失败后继续 |
+  | `window_not_open` / `window_minimized` / `window_hidden` | 目标窗口不存在、最小化（`screenshot --no-restore`，或还原后 3 秒内仍未离开最小化）或隐藏 | `ui window` 打开或恢复窗口；截图去掉 `--no-restore` |
   | `capture_failed` / `capture_blank` / `unsupported_platform` | 截图失败、全黑，或平台不支持 | 见上方 `screenshot` |
   | `no_ack` | 应用在超时内没有应答 | 启动应用后重试 |
   | `action_failed` | 其它失败（包括旧版应用未给出原因） | 读 `error.message` 和日志 |
@@ -683,7 +719,10 @@ agentero ui screenshot --window settings -o settings.png --overwrite
 - `shortcut` 按稳定 ID 调用现有快捷键处理器，遵循快捷键开关、平台、焦点和弹层条件。`command` 使用命令面板的 ID 和可用条件。
 - `click` 使用应用内键盘导航已有的控件激活流程，等待目标控件出现最多 2 秒。唯一匹配的控件若被滚动容器裁出可见区域，按名称或操作 ID 点击会先将其滚入视野。例如可用 `agentero ui click library.column.sort.date` 点击裁出的日期排序按钮。加 `--right` 触发应用自己的右键菜单。`key` 把按键交给当前焦点的应用端事件处理器，支持 `Ctrl`、`Alt`、`Shift` 和 `Meta` 组合，也能在聚焦的可编辑区执行全选。
 - `fill` 替换当前聚焦的应用文本框、文本域或可编辑区，触发应用的输入逻辑，支持空值清空。密码和令牌设置使用对应的 `settings` 命令。
+- `actions` 默认返回 `shortcuts`、`commands`、`controls` 和文本 `lines`，与旧版逐字节一致。加任一精简参数后由 CLI 在本地裁剪，应用端不变：`--include controls,commands,shortcuts` 选择返回的部分，未指定时只返回 `controls`；`--match PATTERN` 按操作 ID 或完整名称过滤（`*` 为通配，区分大小写，可重复）；`--fields id,label,role,state,occurrence,visible` 只保留这些键，未知键名是参数错误；`--compact` 去掉值为 1 的 `occurrence`、空 `state`，控件有操作 ID 时省略名称（同时写 `--fields label` 则保留）。文本输出按保留的条目重新生成。只关心少数控件时先用 `--match` 或 `--compact`，输出通常只有完整列表的几分之一。
 - `scroll <操作ID或完整名称>` 将已渲染的目标滚到视口中央；可穿过嵌套滚动容器，不点击、不修改值或焦点。允许定位禁用控件，同名目标先用 `--occurrence N` 选择，未消歧时不会滚动。目标等待最多 2 秒，返回 `id`、`role`、`state`、`disabled` 和 `inViewport`；失败沿用 `control_not_found`、`control_ambiguous`、`occurrence_out_of_range`、`control_obscured`。滚动后再查询 `ui actions`；禁用控件仍按既有规则不出现在 actions 中。它只在当前菜单/模态范围内定位，不会打开隐藏分区或创建未渲染的虚拟列表项。
+- `assert <操作ID或完整名称>` 立即判定一次，不等待：控件已渲染（不要求在视口内）且满足全部条件即通过，退出码 0，返回 `assert.pass`、`assert.matched` 和满足条件的 `controls[]`。不满足时退出码 1，`error.code` 统一为 `assert_failed`（没有任何匹配也是这个码），`error.details` 含 `expected`、`matched` 和最多 5 个候选控件 `actual`（`id`、`label`、`role`、`state`、`disabled`、`visible`）。条件参数与 `wait` 共用：`--state KEY=VALUE` 可重复、全部成立（按字符串比较；键限 `checked`、`selected`、`expanded`、`pressed`、`focused`、`disabled`、`value`、`min`、`max`、`step`，未上报的布尔键视为 `false`）；`--text SUBSTR` 要求名称或值包含该子串；`--count N` 要求恰好 N 个满足；`--gone` 要求当前视口内没有能点到且满足条件的控件（不能与 `--count` 同用）；`--occurrence N` 只判定第 N 个匹配；`--in-viewport` 只计可见区域内的控件。默认只考虑未禁用的控件，条件里写了 `disabled` 时才包括禁用控件。`--fields`、`--compact` 同时作用于 `controls[]` 和 `error.details.actual`。
+- `wait` 带上述任一条件时轮询到条件成立为止，超时返回 `wait_timeout`，`details` 同样附 `expected` 和 `actual`；不带条件时行为与旧版一致。`--idle` 不能与条件参数同用。
 
   GitHub 验收可先执行 `agentero ui window settings --section general`，再执行 `agentero ui scroll settings.github.token --window settings`。CLI 与桌面 App 都需包含此命令的新版本；随后用 `ui actions --window settings --json` 检查该区域的可用操作。
 - 默认目标为 `main`，可用 `--window` 显式指定 `settings` 或已打开的应用窗口 label。请求由当前用户的本地目录投递，等待对应窗口挂载后处理。浏览器深链无法投递这些操作。桌面确认动作分派后，界面继续处理对话框和后台任务。测试脚本可再次查询 `ui actions --json` 检查下一步控件。
@@ -741,7 +780,18 @@ agentero ui chatgpt archive-chat --target "$moved_chat"
 `features::open_request::collect_open_args`（GUI argv 支持 `agentero://` URL 与**裸目录路径**，裸路径对空格、`&`、`%`、中文路径无损）：
 
 - **Windows 资源管理器**：NSIS 安装钩子（`src-tauri/nsis/hooks.nsh`，经 `bundle.windows.nsis.installerHooks` 引入）在 `Software\Classes\Directory\shell` 与 `Directory\Background\shell` 下写入 `OpenWithAgentero` 条目，命令为 `"$INSTDIR\agentero.exe" "%1"`；卸载时仅清理指向本安装位置的条目。Win11 新式菜单中条目位于「显示更多选项」。
+- **打开方式（open-with）**：`path_open_with_apps` 列出路径栏「打开方式」菜单的行：系统文件管理器、本机已安装的编辑器（Cursor / VS Code / Zed / Sublime Text）、终端；`path_open_with` 按行 id 打开（目录本身，文件取父目录）。检测只用已知位置：macOS 查 `/Applications` 与 `~/Applications` 的 `.app`；Windows 查 `%LOCALAPPDATA%\Programs`、`%ProgramFiles%`、`%ProgramFiles(x86)%` 的固定安装目录，再退回 `PATH`；Linux 只用 `PATH`。探测不到的编辑器不显示。图标是真实应用图标（PNG data URL）：macOS 用 `plutil` + `sips` 从 `.icns` 转 128px PNG，Windows 用 `SHGetFileInfoW` + `GetDIBits` 读系统图标后合成到白底；取不到时返回 `None`，界面画通用字形。实现：`src-tauri/src/app/open_with/`。
 - **macOS 访达**：Finder 对目录没有「打开方式」，改用 Quick Action。桌面 App 启动时自动安装/刷新 `~/Library/Services/Open with Agentero.workflow`（`features::finder_service`，shell 动作直接调用当前 App 二进制并传裸路径）；用户显式移除后写入配置标记（`finder-service.removed`），启动时不再自动恢复。设置 → 通用 → 系统 提供安装/更新/移除入口；App 移动位置后状态显示为过期，可一键更新。
+
+## Google Drive 侧栏
+
+在已打开本地知识库且已经授权 Drive 的桌面客户端中，运行 `agentero ui actions --json` 获取 Drive 文件树的控件。以下动作使用与图形界面相同的操作路径。
+
+- 账号直接显示为侧栏顶层节点。账号、范围、目录和文件按显示名称或 `ui actions` 返回的 ID 操作。
+- 在目录上使用 `ui click <目录控件> --right` 后，可调用 `vault.drive.folder.refresh` 重新加载。
+- 点击第一个文件，再用 `agentero ui key ArrowDown` 移动焦点，用 `agentero ui key Ctrl+Space` 加选或 `agentero ui key Shift+Space` 选取范围。
+- `agentero ui click <文件控件> --right` 打开菜单。可调用 `vault.drive.files.attach` 和 `vault.drive.files.download`。PDF 选区还可调用 `vault.drive.files.import`。
+- 下载弹窗先用 `agentero ui click vault.drive.download.destination` 聚焦目录字段，再用 `agentero ui fill <相对目录>` 填写，通过 `agentero ui click vault.drive.download.confirm` 确认。留空会下载到根目录。此流程和从 Drive 拖到同一目录使用同一下载操作。
 
 ## 云同步（`sync`）
 
@@ -801,3 +851,46 @@ agentero sync now --vault ~/papers --json
 `agentero doctor fix catalog-duplicates -y` 删除 catalog 中重复的论文行，每个论文 id 保留一条规范行（`apply_catalog_duplicate_repairs`）。没有重复时返回 `removedRows: 0`；有重复时 TTY 下提示确认，`--json` 未带 `-y` 返回 `needs_confirmation`，`details.duplicateReport` 列出将处理的重复 id 与路径。
 
 CLI 技能来自 `src-tauri/skills/agentero-cli/`。桌面安装包递归包含 `SKILL.md` 和 `references/`，本地 Vault 与写作项目同步完整技能目录。同一份技能记录各平台的命令差异。CLI flags 变更后运行 `cargo build -p agentero-cli` 和 `pnpm cli:skill-ref`，并提高 `SKILL.md` 的整数 `version`。
+
+## 插件
+
+插件目录含 `manifest.json` 和声明的 JavaScript 入口。安装保存代码快照；授权、启用状态和设置按 Vault 隔离，安装本身不授予权限。
+
+```bash
+agentero plugin inspect ./resources/plugins/hf-daily --json
+agentero plugin install ./resources/plugins/hf-daily --json
+agentero plugin list --json
+agentero plugin info hf-daily --json
+agentero --vault /path/to/vault plugin grant hf-daily --permission net:huggingface.co --json
+agentero --vault /path/to/vault hf daily --limit 3 --json
+agentero --vault /path/to/vault plugin run hf-daily daily --args '{"limit":3}' --json
+agentero plugin logs hf-daily --lines 100 --json
+agentero --vault /path/to/vault plugin revoke hf-daily --permission net:huggingface.co --json
+agentero plugin remove hf-daily --json
+```
+
+`enable` / `disable` 不自动授予权限；`grant` 启用该 Vault 中的插件，并只授予明确列出的权限。更新插件代码目前会撤销原授权。执行中的任务在撤权、停用、卸载或代码更新时取消。未声明的命令或权限、命名空间与内置命令冲突、参数或结果不符合支持的 JSON Schema 子集都会被拒绝。
+
+独立安装的 CLI 使用自身创建隔离的插件工作进程，无须先安装桌面端的插件 sidecar。
+
+`plugin logs` 按插件 ID 筛选桌面应用日志中的开始、完成和失败记录；它不包含插件 JavaScript 的控制台输出，也不收集 CLI 进程的运行记录。可用 `--log-dir` 指定日志目录。
+
+### 插件错误码与退出码
+
+`plugin *` 子命令和插件命名空间命令（如 `agentero hf daily`）失败时，`error.code` 原样使用插件宿主给出的码，完整含义见 [plugins.md](plugins.md)。白名单在 `cli/src/commands/plugin.rs` 的 `PLUGIN_CODES`，测试会检查 `plugins.md` 里出现的每个 `plugin_*` 码都在其中。不在白名单里的失败（文件读写、JSON、注册表损坏等）归为 `plugin_failed`。
+
+| 退出码 | 情况 | 典型 `error.code` |
+|---|---|---|
+| 1 | 安装、授权、执行失败 | `plugin_not_installed`、`plugin_not_enabled`、`plugin_invalid_grant`、`plugin_invalid_package`、`plugin_install_limit`、`plugin_namespace_conflict`（`plugin install`）、`plugin_invalid_arguments`（`plugin run --args` 不合 schema 或不是合法 JSON）、`plugin_invalid_result`、`plugin_permission_denied`、`plugin_exception`、`plugin_timeout`、`plugin_cancelled`、`plugin_worker_missing`、`plugin_worker_failed`、`plugin_worker_start_timeout`、`plugin_frame_too_large`、`plugin_invalid_frame`、`plugin_call_limit`、`plugin_network_*`（`plugin_network_status` 的 message 带 HTTP 状态码）、`plugin_download_timeout`（`net.download` 超过 30 秒：文件过大或网络较慢）、`plugin_operation_unavailable`、`plugin_failed` |
+| 2 | 插件命名空间解析失败 | `plugin_unknown_entry`（命名空间下没有该命令）、`plugin_namespace_conflict`、`plugin_invalid_arguments`（flag / 位置参数不合 schema） |
+| 3 | Vault 不可用 | `vault_not_found` |
+
+插件命名空间在 clap 之前解析，所以和上文「clap 层解析错误不包信封」不同：带 `--json`（或 `--output json`、`AGENTERO_OUTPUT=json`）时，命名空间的解析错误**也**写成标准 `{"ok":false,"error":{…}}` 信封，退出码 2。`plugin run` 的参数错误目前仍是退出码 1（见 `docs/development/code-review-2026-11.md` 第 3 批第 6 条）。
+
+授权按 Vault 隔离，键是 Vault 的规范路径。Windows 上不带 `\\?\` 前缀（与 `dunce::canonicalize` 相同），CLI、MCP 与桌面端读写同一个键；旧版本用 `\\?\E:\...` 存下的授权在读取 `plugins.json` 时自动改成普通路径，不需要重新授权。
+
+声明的 headless 命令通过 clap 动态注册到根帮助，可用 `agentero <namespace> <command> --help` 查看参数，也出现在 `agentero describe`；帮助描述按 `LC_ALL` / `LANG` 选择中文或英文，缺失时回退英文。给当前 Vault 再授权 `agent:tools` 后，新建的 MCP 连接会将允许的命令列为 `plugin__<plugin-id>__<command>`；调用时会再次校验授权。命令面板只展示必填参数都有默认值的 headless 指令。
+
+联网仅支持 HTTPS GET，manifest 声明域名后仍须对每个实际域名单独授权；重定向也需授权。当前不支持私网地址、请求体和流式响应。插件在受限的独立进程中运行，但这不是操作系统级安全沙箱。无法验证桌面未保存编辑状态的 CLI/MCP 文件写入和论文移动会拒绝执行。
+
+Windows 上可运行 `powershell -File resources/plugins/hf-daily/verify.ps1`：脚本在临时目录创建独立配置和 Vault，安装、授权并请求 Hugging Face 的每日论文接口。该在线验证需要本机可直连 `huggingface.co`。

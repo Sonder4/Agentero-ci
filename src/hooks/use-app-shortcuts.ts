@@ -9,6 +9,7 @@ import {
 	type ShortcutId,
 	shortcutBelongsToTextField,
 } from "@/lib/shell/shortcuts";
+import { isTabletSurfaceEscape } from "@/lib/shell/tablet-back";
 
 /** One handler per global keyboard shortcut. */
 export type ShortcutHandlers = Record<ShortcutId, () => void>;
@@ -116,6 +117,7 @@ export function useAppShortcuts(
 			},
 		});
 		const onKeyDown = (event: KeyboardEvent) => {
+			if (isTabletSurfaceEscape(event)) return;
 			const id = resolveShortcutId(event, {
 				settingsOpen: modalOverlayOpenRef.current,
 			});

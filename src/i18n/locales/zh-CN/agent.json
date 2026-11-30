@@ -225,6 +225,16 @@
 			"invalid": "找不到所选工作文件夹。请检查路径后重试。"
 		}
 	},
+	"bridge": {
+		"disconnectedTitle": "未连接到电脑端，Agent 暂不可用",
+		"disconnectedDescription": "平板上的 Agent 运行在电脑上。请在电脑上打开 Agentero 并开启远程访问，再连接这台平板。",
+		"noVaultTitle": "还没打开电脑上的 Vault",
+		"noVaultDescription": "已连接电脑端。打开电脑提供的 Vault 后就能使用 Agent。",
+		"connect": "连接电脑",
+		"openVault": "打开电脑上的 Vault",
+		"composerPlaceholder": "连接电脑端后可用",
+		"runDisconnected": "与电脑端的连接已断开，这次回答没有完成。重新连接后可以重试。"
+	},
 	"empty": {
 		"title": "与你的知识库对话",
 		"description": "消息将发送给你的 ACP Agent。点击上方的 Agent 名称可切换后端。",

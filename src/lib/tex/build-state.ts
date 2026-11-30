@@ -1,7 +1,7 @@
-import { listen } from "@tauri-apps/api/event";
 import { createStore } from "zustand/vanilla";
 import { normalizePath } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
+import { listen } from "@/lib/core/workspace-transport";
 import type {
 	LatexCompileLog,
 	LatexCompileResult,
@@ -152,6 +152,32 @@ export function receiveTexResult(payload: LatexCompileResult): void {
 		...(texBuildStore.getState().dependencies[key] ?? []),
 		...payload.dependencies,
 	]);
+}
+
+export function waitForTexResult(
+	root: string,
+	jobId: string,
+	signal: AbortSignal,
+): Promise<LatexCompileResult | null> {
+	const key = normalizePath(root);
+	return new Promise((resolve) => {
+		const finish = (result: LatexCompileResult | null) => {
+			off();
+			signal.removeEventListener("abort", abort);
+			resolve(result);
+		};
+		const abort = () => finish(null);
+		const check = () => {
+			const snapshot = texBuildStore.getState().byRoot[key];
+			if (snapshot?.jobId !== jobId) return;
+			if (snapshot.result) finish(snapshot.result);
+			else if (snapshot.status === "cancelled") finish(null);
+		};
+		const off = texBuildStore.subscribe(check);
+		signal.addEventListener("abort", abort, { once: true });
+		if (signal.aborted) abort();
+		else check();
+	});
 }
 
 let listeners: Promise<void> | null = null;

@@ -131,7 +131,11 @@ export function applyDocumentChrome(opts: {
 }): void {
 	if (typeof document === "undefined") return;
 	const scale = Number.isFinite(opts.uiScale) ? opts.uiScale : 1;
-	document.documentElement.style.fontSize = `${16 * scale}px`;
+	const root = document.documentElement;
+	const baseSize = `${16 * scale}px`;
+	root.style.fontSize = root.hasAttribute("data-tablet-ui")
+		? `calc(${baseSize} * var(--tablet-ui-scale))`
+		: baseSize;
 	applyChromeFontCss(opts.interfaceFontFamily, opts.monoFontFamily);
 }
 

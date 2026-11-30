@@ -10,6 +10,7 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { errorText } from "@/lib/core/error";
+import { isTabletWorkspace } from "@/lib/core/tauri";
 import {
 	type AgentAcpDiagnostic,
 	type DoctorReport,
@@ -41,6 +42,9 @@ export function DoctorPane({
 	hostContext: SettingsHostContext;
 }) {
 	const { t } = useTranslation("settings");
+	// The tablet runs no Agent, Node runtime or local Vault catalog: those
+	// checks belong to the computer. Only its own network reachability applies.
+	const tablet = isTabletWorkspace();
 	const [report, setReport] = useState<DoctorReport | null>(null);
 	const [hostReport, setHostReport] = useState<HostDoctorReport | null>(null);
 	const [networkReport, setNetworkReport] =
@@ -55,7 +59,7 @@ export function DoctorPane({
 	const [loading, setLoading] = useState(false);
 	// Start true for local so the first paint shows shimmer instead of "none".
 	const [agentsLoading, setAgentsLoading] = useState(
-		() => hostContext.kind !== "remote",
+		() => hostContext.kind !== "remote" && !isTabletWorkspace(),
 	);
 	const [networkLoading, setNetworkLoading] = useState(
 		() => hostContext.kind !== "remote",
@@ -63,7 +67,7 @@ export function DoctorPane({
 	const [wikiPlanning, setWikiPlanning] = useState(false);
 
 	const refresh = useCallback(async () => {
-		if (hostContext.kind === "remote") return;
+		if (hostContext.kind === "remote" || tablet) return;
 		setLoading(true);
 		setHostError(null);
 		setVaultError(null);
@@ -83,12 +87,12 @@ export function DoctorPane({
 		} finally {
 			setLoading(false);
 		}
-	}, [hostContext.kind, vaultPath]);
+	}, [hostContext.kind, tablet, vaultPath]);
 
 	// ACP re-probes can take ~30s per agent, so they load independently of the
 	// fast host/vault checks above.
 	const refreshAgents = useCallback(async () => {
-		if (hostContext.kind === "remote") return;
+		if (hostContext.kind === "remote" || tablet) return;
 		setAgentsLoading(true);
 		setAgentError(null);
 		try {
@@ -98,7 +102,7 @@ export function DoctorPane({
 		} finally {
 			setAgentsLoading(false);
 		}
-	}, [hostContext.kind]);
+	}, [hostContext.kind, tablet]);
 
 	const refreshAgentsAfterLogin = useCallback(() => {
 		for (const delay of [2_000, 5_000, 10_000, 20_000]) {
@@ -185,15 +189,17 @@ export function DoctorPane({
 				}
 			/>
 
-			{vaultPath && (
+			{vaultPath && !tablet && (
 				<DoctorBackfillSection key={vaultPath} vaultPath={vaultPath} />
 			)}
 
-			<DoctorHostRuntimeSection
-				report={hostReport}
-				error={hostError}
-				onRefresh={refresh}
-			/>
+			{tablet ? null : (
+				<DoctorHostRuntimeSection
+					report={hostReport}
+					error={hostError}
+					onRefresh={refresh}
+				/>
+			)}
 
 			<DoctorNetworkSection
 				report={networkReport}
@@ -201,14 +207,16 @@ export function DoctorPane({
 				error={networkError}
 			/>
 
-			<DoctorAgentSection
-				report={agentReport}
-				loading={agentsLoading}
-				error={agentError}
-				onLogin={openAgentLogin}
-			/>
+			{tablet ? null : (
+				<DoctorAgentSection
+					report={agentReport}
+					loading={agentsLoading}
+					error={agentError}
+					onLogin={openAgentLogin}
+				/>
+			)}
 
-			{vaultPath ? (
+			{tablet ? null : vaultPath ? (
 				vaultError ? (
 					<p className="rounded-xl border bg-card px-3.5 py-2.5 text-amber-700 text-xs">
 						{vaultError}

@@ -4,6 +4,7 @@ mod acp_tests;
 pub mod citation;
 pub mod commands;
 mod context_turn;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod delegate;
 pub mod doctor;
 pub mod doctor_agents;

@@ -10,7 +10,7 @@
 
 推荐流程：
 
-1. 执行 `/bump <version>`，同步检查 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`crates/agentero-core/Cargo.toml`、`crates/agentero-mcp/Cargo.toml`、`cli/Cargo.toml`、`src-tauri/ios-project.yml` 和 `Cargo.lock`。
+1. 执行 `/bump <version>`，同步检查 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`cli/Cargo.toml`、`crates/agentero-core/Cargo.toml`、`crates/agentero-mcp/Cargo.toml`、`crates/agentero-bridge/Cargo.toml`、`crates/agentero-plugin-service/Cargo.toml`、`src-tauri/ios-project.yml`（`CFBundleShortVersionString` 和 `CFBundleVersion`）和 `Cargo.lock`。`crates/agentero-plugin-host`、`patches/` 版本独立，不跟着升。`tablet/core` 随 Flutter 平板一起退役，不再单独 bump。
 2. 执行 `/commit`，将版本 bump 作为独立的 `chore(release): bump version to <version>` commit。
 3. 确认 tag `v<version>` 指向该版本 bump commit，且 tag 去掉 `v` 后与所有版本字段一致。
 4. 推送 tag，`.github/workflows/release.yml` 先复用 `ci.yml` 验证该 tag 对应的提交；所有检查通过后才创建 Draft Release 并构建 Tauri installers 和 CLI artifacts。验证失败时先修复并重新按版本流程发布，不会创建新的 Draft 或启动安装包构建。构建前确认 repository secret 已配齐：updater 签名（见下）与内置 provider 的 `AGENTERO_BUILTIN_API_KEY`（见 §内置 Provider 构建期注入）。
@@ -79,6 +79,29 @@ CLI 的 `<rust-host>` 来自发布 runner 上 `rustc -vV` 的 `host` 字段，�
 CLI 压缩包内部包含名为 `agentero`（Windows 为 `agentero.exe`）的可执行文件，以及同级的 PDFium 共享库（`pdfium.dll` / `libpdfium.dylib` / `libpdfium.so`，与 `scripts/prepare-pdfium.mjs` 的 tag 一致）。外部归档名使用 `agentero-cli-` 前缀，避免与桌面安装包混淆。缺少该库时 `paper parse` 无法从 PDF 生成 `PAPER.md`。
 
 桌面安装包 **不** 嵌入真实 CLI（[#285](https://github.com/poco-ai/Agentero/issues/285)）：`externalBin` 只有插件宿主 sidecar `binaries/agentero-plugin-host`，安装目录不含任何 `agentero-cli` 文件（历史上 Windows 随包附带的批处理占位 `.exe` 会触发“不支持的 16 位应用程序”系统弹窗，已根除）。用户从 **设置 → 关于 → 安装 CLI** 下载与 App 同版本的上述归档（Host 校验 sibling `.sha256`）。独立 CLI 归档仍须随 Release 上传，供 headless 与应用内安装共用。
+
+### Android 预发布与 Obtainium
+
+每次推送 `main` 且 CI 通过后，`.github/workflows/android-prerelease.yml` 会自动构建签名 APK，并在 Sonder4/Agentero-ci 发一个 GitHub 预发布版。需要手动重跑时，在 Actions 页对 `main` 运行 `workflow_dispatch`。
+
+- **构建**：检出 CI 实际测过的提交（`workflow_run.head_sha`），用和 `release.yml` 相同的 composite action（`.github/actions/android-apk`）打 aarch64 APK。签名 secret 缺任何一个都会直接失败。keystore 只解码到 `$RUNNER_TEMP`。同一提交的运行可相互取消。构建前和发布前检查 `main`，发现分支已前进则跳过。已发布的同名预发布在重跑时跳过。
+- **版本号**：通过 `tauri android build --config` 传入，不修改 `tauri.conf.json`。
+  - `versionCode` 使用生成构建配置时的 Unix 秒减去 `1767225600`（2026-01-01 UTC）。正式版和预发布版使用相同公式，结果必须大于首个手动 APK 的 `16002`，并低于 `2100000000`。版本码反映生成时间，同秒可能相同，发版草稿的发布时间也可能和构建顺序不同。需要覆盖更新时，使用签名一致且版本码更高的 APK。
+  - 预发布的 `versionName = <version>-pre.<run_number>+<短提交号>`，正式版仍沿用 tag 上的版本号。
+- **发布**：
+  - 手动补打 release APK 时也要保留 Tauri 的 JNI 保留规则。签名校验后，用 ADB 覆盖安装并冷启动一次，确认主界面仍在前台且 crash buffer 没有新增该应用的记录。
+  - tag 是 `android-<version>-pre.<run_number>`。所有 Android 预发布都用 `android-` 前缀，不会匹配 `v*`，所以不会触发 `release.yml`。
+  - 发布标记为 prerelease，附件是 `Agentero_<version>-pre.<n>_aarch64.apk` 和它的 `.sha256`。
+  - 发布说明里写明提交号、versionCode 和签名证书 SHA-256。所有版本用同一个密钥签名，可以覆盖安装。
+- **保留**：只保留最近 5 个 `android-*` 预发布版，手动发布的也算在内。更早的连同 tag 一起删除。正式版（`v*`）不受影响。
+
+在手机上用 Obtainium 跟踪更新：
+
+1. 添加应用，来源地址填 `https://github.com/Sonder4/Agentero-ci`。
+2. 勾选「包含预发布版本」（Include prereleases）。
+3. 在「按正则过滤发布标题」（Filter release titles by regular expression）里填 `^android-`，这样桌面版和 CLI 的发布不会被当成 Android 更新。
+
+第一次安装后，可以在 Obtainium 的应用详情里核对签名证书。指纹应该和发布说明里的 SHA-256 一致。
 
 ### Windows 支持边界
 

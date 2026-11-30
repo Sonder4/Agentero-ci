@@ -3,6 +3,8 @@ import { PdfAnnotationSubtype } from "@embedpdf/models";
 import type { TrackedAnnotation } from "@embedpdf/plugin-annotation";
 import type { AnnotationTransferItem } from "@embedpdf/plugin-annotation/react";
 import i18n from "@/i18n";
+import { listBridgeMarks } from "@/lib/bridge/marks";
+import { isBridgeVaultPath } from "@/lib/bridge/vault-scope";
 import { isTauri } from "@/lib/core/tauri";
 import {
 	dedupeAnnotationItems,
@@ -87,6 +89,15 @@ export async function readStoredAnnotations(
 	paperAbsPath: string,
 ): Promise<AnnotationTransferItem[] | null> {
 	if (!paperAbsPath) return null;
+	if (isBridgeVaultPath(paperAbsPath)) {
+		const marks = await listBridgeMarks<AnnotationTransferItem>(
+			paperAbsPath,
+			"annotation",
+		);
+		return dedupeAnnotationItems(
+			[...marks.values()].map((entry) => reviveAnnotationDates(entry.object)),
+		);
+	}
 	if (!isTauri()) {
 		const items = memoryStore.get(paperAbsPath);
 		return items ? dedupeAnnotationItems(items) : null;

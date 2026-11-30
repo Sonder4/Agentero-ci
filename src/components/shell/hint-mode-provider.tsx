@@ -191,7 +191,7 @@ export function HintModeProvider({ children }: { children: ReactNode }) {
 								return (
 									<span
 										key={`${label}-${target.element.dataset.hint ?? index}`}
-										className="absolute rounded border border-amber-500/80 bg-amber-200/95 px-1.5 py-0.5 font-mono font-semibold text-[11px] text-amber-950 tracking-wide shadow-sm dark:bg-amber-800/95 dark:text-amber-50"
+										className="absolute rounded border border-amber-500/80 bg-amber-200/95 px-1.5 py-0.5 font-mono font-semibold text-caption text-amber-950 tracking-wide shadow-sm dark:bg-amber-800/95 dark:text-amber-50"
 										style={{
 											opacity: matched ? 1 : 0.15,
 											left: target.rect.left,

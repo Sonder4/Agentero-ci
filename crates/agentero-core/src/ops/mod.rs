@@ -19,6 +19,31 @@ use std::sync::OnceLock;
 pub use events::{public_events, PublicEventSpec};
 pub use invariants::{common_invariants_markdown, mcp_invariants_markdown};
 
+/// Core operations that a plugin may never invoke, even with every grant.
+/// Entries ending in `.*` cover that namespace, including future operations.
+pub const PLUGIN_FORBIDDEN_OPERATIONS: &[&str] = &[
+    "credentials.*",
+    "secrets.*",
+    "auth.*",
+    "settings.credentials.*",
+    "provider.credentials.*",
+    "agent.credentials.*",
+    "vault.delete",
+    "vault.migrate",
+    "app.install",
+    "app.update",
+    "plugin.*",
+];
+
+pub fn is_plugin_operation_forbidden(id: &str) -> bool {
+    PLUGIN_FORBIDDEN_OPERATIONS.iter().any(|entry| {
+        entry.strip_suffix(".*").map_or(*entry == id, |prefix| {
+            id.strip_prefix(prefix)
+                .is_some_and(|suffix| suffix.starts_with('.'))
+        })
+    })
+}
+
 /// Side-effect class for an operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,7 +62,7 @@ pub enum OpSurface {
     Mcp,
 }
 
-/// Plugin-contract stability. Only `stable` ids are public.
+/// Contract maturity; plugin access is controlled separately by permissions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OpStability {
@@ -54,6 +79,8 @@ pub enum OpStability {
 #[serde(rename_all = "camelCase")]
 pub enum OpPermission {
     Unspecified,
+    /// Not exposed to plugins. This is not a grantable permission.
+    Reserved,
     #[serde(rename = "vault:read")]
     VaultRead,
     #[serde(rename = "vault:notes:write")]
@@ -62,6 +89,25 @@ pub enum OpPermission {
     CatalogWrite,
     #[serde(rename = "vault:write")]
     VaultWrite,
+    /// Destructive Vault changes require a separate explicit grant.
+    #[serde(rename = "vault:delete")]
+    VaultDelete,
+    #[serde(rename = "system:read")]
+    SystemRead,
+    #[serde(rename = "system:write")]
+    SystemWrite,
+    #[serde(rename = "network:provider")]
+    NetworkProvider,
+    #[serde(rename = "ui:control")]
+    UiControl,
+    /// List OAuth accounts, set the default one, report insufficient scopes.
+    /// Metadata only: never tokens, refresh tokens or client secrets.
+    #[serde(rename = "oauth:accounts")]
+    OauthAccounts,
+    /// Start or end an OAuth sign-in. The host owns the browser flow; the plugin
+    /// receives the resulting account metadata and nothing else.
+    #[serde(rename = "oauth:connect")]
+    OauthConnect,
 }
 
 /// Full operation spec returned by `describe <id>`.
@@ -88,6 +134,9 @@ pub struct OpSpec {
     pub output: Value,
     pub errors: Vec<String>,
     pub examples: Vec<String>,
+    /// The operation's plugin implementation; never part of the wire format.
+    #[serde(skip)]
+    pub(crate) plugin_handler: Option<crate::plugins::broker::Handler>,
 }
 
 /// Compact row for `describe` with no argument.
@@ -237,6 +286,12 @@ mod tests {
         assert!(get("paper.notes.fetch").is_some());
         assert!(get("vault_list").is_some());
         assert!(get("import.pdf").is_some());
+        let screenshot = get("ui.screenshot").expect("ui.screenshot");
+        assert!(screenshot.input.to_string().contains("noRestore"));
+        assert!(screenshot
+            .errors
+            .iter()
+            .any(|code| code == "window_minimized"));
         assert!(get("no.such.op").is_none());
     }
 
@@ -291,7 +346,12 @@ mod tests {
                 .find(|c| c.id == op.id)
                 .unwrap();
             assert_eq!(op.stability, class.stability, "{}", op.id);
-            assert_eq!(op.permission, class.permission, "{}", op.id);
+            let expected = if is_plugin_operation_forbidden(&op.id) {
+                OpPermission::Reserved
+            } else {
+                class.permission
+            };
+            assert_eq!(op.permission, expected, "{}", op.id);
             assert_eq!(op.since, class.since, "{}", op.id);
             match op.stability {
                 OpStability::Internal => assert_eq!(op.since, "0", "{}", op.id),
@@ -300,6 +360,69 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn every_operation_is_classified_and_stable_operations_have_handlers() {
+        for op in all() {
+            assert_ne!(op.permission, OpPermission::Unspecified, "{}", op.id);
+            if op.stability == OpStability::Stable {
+                assert!(op.plugin_handler.is_some(), "{}", op.id);
+                assert_ne!(op.permission, OpPermission::Reserved, "{}", op.id);
+            }
+            assert_eq!(
+                op.permission == OpPermission::Reserved,
+                is_plugin_operation_forbidden(&op.id),
+                "{}",
+                op.id
+            );
+            if op.permission == OpPermission::Reserved {
+                assert!(op.plugin_handler.is_none(), "{}", op.id);
+            }
+        }
+    }
+
+    #[test]
+    fn plugin_forbidden_namespaces_are_narrow_and_cannot_be_granted() {
+        for id in [
+            "credentials.read",
+            "settings.credentials.write",
+            "auth.token",
+            "vault.delete",
+            "vault.migrate",
+            "app.install",
+            "app.update",
+            "plugin.install",
+        ] {
+            assert!(is_plugin_operation_forbidden(id), "{id}");
+        }
+        for id in [
+            "vault.create",
+            "file.delete",
+            "paper.delete",
+            "table.query",
+            "pluginized.run",
+        ] {
+            assert!(!is_plugin_operation_forbidden(id), "{id}");
+        }
+        // Default-open: the denylist must stay a short core list, and no
+        // existing catalog namespace may be swallowed by a wildcard entry.
+        assert!(PLUGIN_FORBIDDEN_OPERATIONS.len() <= 12);
+        for entry in PLUGIN_FORBIDDEN_OPERATIONS {
+            assert!(
+                !entry.is_empty() && *entry != "*" && !entry.starts_with('.'),
+                "{entry}"
+            );
+        }
+        let open = all()
+            .iter()
+            .filter(|op| op.permission != OpPermission::Reserved)
+            .count();
+        assert_eq!(
+            open,
+            all().len(),
+            "a catalog op became reserved; update docs/backend/plugins.md"
+        );
     }
 
     #[test]
@@ -443,7 +566,7 @@ mod tests {
 
         let internal = serde_json::to_value(get("file.delete").unwrap()).unwrap();
         assert_eq!(internal["stability"], "internal");
-        assert_eq!(internal["permission"], "unspecified");
+        assert_eq!(internal["permission"], "vault:delete");
         assert_eq!(internal["since"], "0");
         assert_eq!(internal["sideEffects"], "destructive");
 

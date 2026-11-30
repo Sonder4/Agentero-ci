@@ -49,7 +49,38 @@ export function displayTranslateError(error: string): string {
 	if (error.includes(ERR_TRANSLATE_NO_BUILTIN_KEY))
 		return i18n.t("settings:translate.errors.noBuiltinKey");
 	// A dead endpoint surfaces as a reqwest/TLS string users cannot act on.
-	if (isTranslateTransportError(error))
-		return i18n.t("settings:translate.errors.unreachable");
+	if (isTranslateTransportError(error)) {
+		const kind = translateTransportKind(error);
+		return kind
+			? i18n.t("settings:translate.errors.unreachableReason", {
+					reason: i18n.t(`settings:translate.errors.transport.${kind}`),
+				})
+			: i18n.t("settings:translate.errors.unreachable");
+	}
 	return error;
+}
+
+/** Cause labels the Host appends as `error sending request (<kind>)`. */
+const TRANSPORT_KINDS = [
+	"connect_timeout",
+	"timeout",
+	"refused",
+	"reset",
+	"unreachable",
+	"eof",
+	"dns",
+	"certificate",
+	"tls",
+	"proxy",
+	"connect",
+	"request",
+] as const;
+export type TranslateTransportKind = (typeof TRANSPORT_KINDS)[number];
+
+/** The Host's transport cause label, or null for older / foreign messages. */
+export function translateTransportKind(
+	error: string | null | undefined,
+): TranslateTransportKind | null {
+	const kind = /error sending request \(([a-z_]+)\)/.exec(error ?? "")?.[1];
+	return TRANSPORT_KINDS.find((known) => known === kind) ?? null;
 }

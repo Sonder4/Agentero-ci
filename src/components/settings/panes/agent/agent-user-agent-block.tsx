@@ -75,8 +75,10 @@ export function AgentUserAgentBlock({
 					label={t("agent.userAgent.label")}
 					htmlFor="agent-user-agent"
 				>
-					<div className="flex min-w-0 flex-col items-end gap-1.5">
-						<div className="relative">
+					{/* Same width as the provider-id input below so both right edges and
+					    left edges line up (SettingsRow right-aligns its control). */}
+					<div className="flex w-56 min-w-0 flex-col items-end gap-1.5">
+						<div className="relative w-full">
 							<Input
 								id="agent-user-agent"
 								value={userAgentDraft}
@@ -91,7 +93,7 @@ export function AgentUserAgentBlock({
 								spellCheck={false}
 								autoComplete="off"
 								disabled={!isTauri()}
-								className="h-8 w-44 pr-7 text-xs sm:w-52"
+								className="h-8 w-full bg-background pr-7 text-xs"
 							/>
 							<DropdownMenu>
 								<DropdownMenuTrigger asChild>
@@ -140,8 +142,10 @@ export function AgentUserAgentBlock({
 						placeholder={t("agent.userAgent.providerIdsPlaceholder")}
 						spellCheck={false}
 						autoComplete="off"
-						disabled={!isTauri() || !userAgentDraft.trim()}
-						className="h-8 w-56 text-xs"
+						// Editable even before a User-Agent is chosen: the ids only take
+						// effect once one is set, and a disabled gray field read as broken.
+						disabled={!isTauri()}
+						className="h-8 w-56 bg-background text-xs"
 					/>
 				</SettingsRow>
 			</SettingsGroup>

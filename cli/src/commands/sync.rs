@@ -121,7 +121,12 @@ pub async fn run(cmd: SyncCmd, globals: &GlobalOpts) -> Result<Value, CliError> 
 /// entries by the path string its frontend passed, which can differ in
 /// normalization from CLI resolution (symlinks, `/private` on macOS). Match
 /// by canonical path so both sides keep sharing one entry.
-fn entry_for(dir: &Path) -> (String, Option<SyncBackendConfig>) {
+fn entry_for(
+    dir: &Path,
+) -> (
+    String,
+    Option<agentero_core::features::sync::config::VaultSyncConfig>,
+) {
     let key = dir.to_string_lossy().to_string();
     if let Some(cfg) = sync_config::get(&key) {
         return (key, Some(cfg));
@@ -158,7 +163,8 @@ fn status(vault: &Path, globals: &GlobalOpts) -> Result<Value, CliError> {
 
     let mut lines = Vec::new();
     match &cfg {
-        Some(cfg) => {
+        Some(binding) => {
+            let cfg = &binding.primary;
             let target = match cfg.backend {
                 SyncBackendKind::S3 => format!("s3 {} / {}", cfg.endpoint, cfg.bucket),
                 SyncBackendKind::Webdav => format!("webdav {}", cfg.webdav_url),
@@ -194,8 +200,11 @@ fn status(vault: &Path, globals: &GlobalOpts) -> Result<Value, CliError> {
     if let Some(err) = &meta.last_error {
         lines.push(format!("{} {err}", style.error_label("last error:")));
     }
-    if let (Some(obj), Some(cfg)) = (v.as_object_mut(), cfg) {
-        obj.insert("config".into(), serde_json::to_value(cfg.masked())?);
+    if let (Some(obj), Some(binding)) = (v.as_object_mut(), cfg) {
+        obj.insert(
+            "config".into(),
+            serde_json::to_value(binding.primary.masked())?,
+        );
     }
     if let Some(obj) = v.as_object_mut() {
         obj.insert("lines".into(), json!(lines));
@@ -213,11 +222,11 @@ async fn configure(
     let mut cfg = if args.stdin_cfg {
         read_config_stdin()?
     } else {
-        assemble_config(args, existing.clone(), globals)?
+        assemble_config(args, existing.as_ref().map(|b| b.primary.clone()), globals)?
     };
     // A `*`-masked secret echoed back (e.g. a status payload pasted into
     // stdin JSON) restores the stored value instead of overwriting it.
-    cfg.merge_mask(existing.as_ref());
+    cfg.merge_mask(existing.as_ref().map(|b| &b.primary));
     cfg = cfg.normalized();
     sync_config::hydrate_agentero(&mut cfg);
     cfg.validate().map_err(|e| {
@@ -235,7 +244,10 @@ async fn configure(
         )
     })?;
     cfg.conditional_writes = engine::test_connection(vault, &cfg).await?;
-    sync_config::set(&key, cfg.clone())?;
+    sync_config::set(
+        &key,
+        agentero_core::features::sync::config::VaultSyncConfig::new(cfg.clone()),
+    )?;
 
     let style = globals.style;
     let mut v = json!({
@@ -418,7 +430,7 @@ fn read_config_stdin() -> Result<SyncBackendConfig, CliError> {
 async fn test(vault: &Path) -> Result<Value, CliError> {
     let _lock = SyncLock::acquire(vault)?;
     let (_, cfg) = entry_for(vault);
-    let cfg = cfg.ok_or_else(sync_not_configured)?;
+    let cfg = cfg.ok_or_else(sync_not_configured)?.primary;
     let conditional = engine::test_connection(vault, &cfg).await?;
     Ok(json!({
         "ok": true,
@@ -429,7 +441,7 @@ async fn test(vault: &Path) -> Result<Value, CliError> {
 async fn now(vault: &Path, progress_flag: bool, globals: &GlobalOpts) -> Result<Value, CliError> {
     let lock = SyncLock::acquire(vault)?;
     let (_, cfg) = entry_for(vault);
-    let cfg = cfg.ok_or_else(sync_not_configured)?;
+    let cfg = cfg.ok_or_else(sync_not_configured)?.primary;
 
     let show_progress = progress_flag || !matches!(globals.format, OutputFormat::Json);
     let progress = move |phase: &str, current: usize, total: usize| {
@@ -453,6 +465,19 @@ async fn now(vault: &Path, progress_flag: bool, globals: &GlobalOpts) -> Result<
         )];
         for copy in &outcome.conflict_copies {
             lines.push(format!("{} {copy}", style.error_label("conflict copy:")));
+        }
+        for path in &outcome.unstorable {
+            lines.push(format!(
+                "{} {path} (name cannot be saved on Windows; rename it on another device)",
+                style.warn_label("skipped:")
+            ));
+        }
+        for path in &outcome.ignored_names {
+            lines.push(format!(
+                "{} {path} (name ends with a dot or space and reads as an ignored name; \
+                 rename it to sync it)",
+                style.warn_label("not synced:")
+            ));
         }
         obj.insert("lines".into(), json!(lines));
     }

@@ -8,5 +8,15 @@
 	"remove": "移除",
 	"loading": "加载中",
 	"steps": "步骤",
-	"listening": "监听中"
+	"listening": "监听中",
+	"connectionPath": {
+		"direct": "直连",
+		"relay": "中继",
+		"ipv6": "IPv6",
+		"ipv4Lan": "IPv4 局域网",
+		"ipv4": "IPv4",
+		"irohRelay": "iroh",
+		"wss": "WSS",
+		"rtt": "{{ms}} ms"
+	}
 }

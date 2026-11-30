@@ -117,14 +117,14 @@ pub async fn translate_index_translate(
     let prompt = build_prompt(text, source, target, glossary)?;
     let url = super::optional_endpoint(None, API_ROOT, "/chat/completions");
     let body = chat_body(&prompt, false, model);
-    let client = http::client(timeout)?;
+    let client = super::mt_client(timeout, http::USER_AGENT)?;
     let resp = client
         .post(&url)
         .header("Content-Type", "application/json")
         .json(&body)
         .send()
         .await
-        .map_err(|e| AppError::message(format!("Index-Translate request failed: {e}")))?;
+        .map_err(|e| super::send_error("Index-Translate", e))?;
     let (status, body) = super::read_body(resp).await?;
     if !status.is_success() {
         return Err(super::http_err(status, &body, "Index-Translate"));
@@ -199,14 +199,14 @@ pub async fn translate_index_translate_stream(
 
     let prompt = build_prompt(text, source, target, glossary)?;
     let url = super::optional_endpoint(None, API_ROOT, "/chat/completions");
-    let client = http::client(timeout)?;
+    let client = super::mt_client(timeout, http::USER_AGENT)?;
     let resp = client
         .post(&url)
         .header("Content-Type", "application/json")
         .json(&chat_body(&prompt, true, model))
         .send()
         .await
-        .map_err(|e| AppError::message(format!("Index-Translate request failed: {e}")))?;
+        .map_err(|e| super::send_error("Index-Translate", e))?;
     if !resp.status().is_success() {
         let (status, body) = super::read_body(resp).await?;
         return Err(super::http_err(status, &body, "Index-Translate"));

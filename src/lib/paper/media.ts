@@ -1,4 +1,10 @@
 import { readDir } from "@tauri-apps/plugin-fs";
+import {
+	bridgeRelativePath,
+	currentBridgeVault,
+	invokeVaultRpc,
+	isBridgeVaultPath,
+} from "@/lib/bridge/vault-scope";
 import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
 import { basenameOf, joinPath } from "@/lib/core/path";
@@ -167,9 +173,16 @@ export function canonicalPaperPdfPath(paperDir: string): string | null {
 }
 
 /**
- * Resolve {@link canonicalPaperPdfPath} when the file is already on disk.
- * Returns null while the root PDF has not landed — callers should skip,
- * not search `source/assets/`.
+ * Resolve the paper's main PDF for reading and layout analysis.
+ *
+ * Tries the canonical `{id}.pdf` first, then falls back to
+ * {@link findLocalPdfPath} so papers imported under the legacy
+ * `paper-{hash}.pdf` naming keep working. Renaming files on disk is not an
+ * option: the vault is user data and a batch rename would invalidate every
+ * existing annotation anchor.
+ *
+ * Returns null while no root PDF has landed — callers should skip, not search
+ * `source/assets/`.
  */
 export async function findCanonicalPaperPdfPath(
 	paperDir: string,
@@ -177,7 +190,7 @@ export async function findCanonicalPaperPdfPath(
 	const path = canonicalPaperPdfPath(paperDir);
 	if (!path || !isTauri()) return null;
 	try {
-		return (await vaultPathExists(path)) ? path : null;
+		if (await vaultPathExists(path)) return path;
 	} catch (e) {
 		logger.warn("pdf: canonical paper pdf check failed", {
 			path,
@@ -185,6 +198,8 @@ export async function findCanonicalPaperPdfPath(
 		});
 		return null;
 	}
+	// Legacy naming, remote Vault, or the paired desktop's own choice of name.
+	return findLocalPdfPath(paperDir);
 }
 
 /**
@@ -196,6 +211,21 @@ export async function findLocalPdfPath(
 ): Promise<string | null> {
 	if (!isTauri() || !paperDir?.trim()) return null;
 	const root = paperDir.replace(/[/\\]+$/, "");
+	if (isBridgeVaultPath(root)) {
+		try {
+			const vault = currentBridgeVault(root);
+			const file = await invokeVaultRpc<{ path: string }>(
+				root,
+				"bridge_paper_pdf_info",
+				{
+					paperPath: bridgeRelativePath(root, vault),
+				},
+			);
+			return joinPath(vault.handle, bridgeRelativePath(file.path, vault));
+		} catch {
+			return null;
+		}
+	}
 	// Remote joined path: list via Host SFTP
 	const parsed = parseRemoteJoinedPath(root);
 	if (parsed) {

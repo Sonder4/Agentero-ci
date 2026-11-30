@@ -1,6 +1,5 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import type { LocalePreference } from "@/lib/settings";
 import enAgent from "./locales/en/agent.json";
 import enAiElements from "./locales/en/aiElements.json";
 import enApp from "./locales/en/app.json";
@@ -34,6 +33,8 @@ import zhViewer from "./locales/zh-CN/viewer.json";
 
 const SUPPORTED_LOCALES = ["en", "zh-CN"] as const;
 type Locale = (typeof SUPPORTED_LOCALES)[number];
+/** Mirrors `settings.locale`; kept local so i18n never imports settings (cycle via bindings). */
+type LocalePreference = "system" | Locale;
 
 export const DEFAULT_NS = "common";
 

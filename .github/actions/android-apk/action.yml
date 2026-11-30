@@ -1,0 +1,211 @@
+name: Build signed Android APK
+description: >-
+  Builds the signed universal Agentero APK for one Android target and packages
+  it as dist-android/Agentero_<asset-version>_<target>.apk plus a .sha256 file.
+  Shared by release.yml (tag releases) and android-prerelease.yml (main
+  prereleases). Fails when any signing input is empty. The keystore is decoded
+  into $RUNNER_TEMP only.
+
+inputs:
+  target:
+    description: Rust Android target prefix (aarch64, armv7, ...)
+    default: aarch64
+  ndk:
+    description: Android NDK version installed through sdkmanager
+    default: "29.0.14206865"
+  asset-version:
+    description: Version used in the asset file name; a leading "v" is removed
+    required: true
+  version:
+    description: Optional app version override (becomes the Android versionName)
+    default: ""
+  print-cert:
+    description: Verify the APK signature and output its certificate SHA-256
+    default: "false"
+  keystore:
+    description: Base64-encoded release keystore
+    required: true
+  keystore-password:
+    description: Keystore password
+    required: true
+  key-alias:
+    description: Key alias inside the keystore
+    required: true
+  key-password:
+    description: Key password
+    required: true
+
+outputs:
+  version-code:
+    description: Android versionCode computed from the build time
+    value: ${{ steps.version.outputs.version-code }}
+  apk-path:
+    description: Path of the packaged APK
+    value: ${{ steps.package.outputs.apk-path }}
+  sha256-path:
+    description: Path of the APK checksum file
+    value: ${{ steps.package.outputs.sha256-path }}
+  cert-sha256:
+    description: Signing certificate SHA-256 (only with print-cert)
+    value: ${{ steps.cert.outputs.sha256 }}
+
+runs:
+  using: composite
+  steps:
+    - name: Require Android signing inputs
+      shell: bash
+      env:
+        ANDROID_KEYSTORE: ${{ inputs.keystore }}
+        ANDROID_KEYSTORE_PASSWORD: ${{ inputs.keystore-password }}
+        ANDROID_KEY_ALIAS: ${{ inputs.key-alias }}
+        ANDROID_KEY_PASSWORD: ${{ inputs.key-password }}
+      run: |
+        set -euo pipefail
+        missing=()
+        for VAR in ANDROID_KEYSTORE ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+          if [[ -z "${!VAR:-}" ]]; then
+            missing+=("$VAR")
+          fi
+        done
+        if ((${#missing[@]} > 0)); then
+          echo "::error::Android signing inputs are missing: ${missing[*]}"
+          exit 1
+        fi
+
+    - name: Setup Java
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: 17
+
+    - name: Install Android NDK
+      shell: bash
+      env:
+        NDK_VERSION: ${{ inputs.ndk }}
+      run: |
+        set -euo pipefail
+        # `yes` dies with SIGPIPE (141) once sdkmanager stops reading; under
+        # pipefail that would fail the step even when the install succeeded.
+        (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" > /dev/null
+        echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+    - name: Setup pnpm
+      uses: pnpm/action-setup@v4
+      with:
+        run_install: false
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v5
+      with:
+        node-version: 24
+        cache: pnpm
+
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: ${{ inputs.target }}-linux-android
+
+    - name: Install frontend dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Install release keystore
+      shell: bash
+      env:
+        ANDROID_KEYSTORE: ${{ inputs.keystore }}
+        ANDROID_KEYSTORE_PASSWORD: ${{ inputs.keystore-password }}
+        ANDROID_KEY_ALIAS: ${{ inputs.key-alias }}
+        ANDROID_KEY_PASSWORD: ${{ inputs.key-password }}
+      run: |
+        set -euo pipefail
+        KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+        echo "$ANDROID_KEYSTORE" | base64 --decode > "$KEYSTORE_PATH"
+        cat > src-tauri/gen/android/app/keystore.properties <<EOF
+        keyAlias=${ANDROID_KEY_ALIAS}
+        keyPassword=${ANDROID_KEY_PASSWORD}
+        storeFile=${KEYSTORE_PATH}
+        storePassword=${ANDROID_KEYSTORE_PASSWORD}
+        EOF
+
+    - name: Compute versionCode and write the version override
+      id: version
+      shell: bash
+      env:
+        APP_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        # Use the same build-time scale for both workflows.
+        EPOCH=1767225600
+        NOW="$(date +%s)"
+        VERSION_CODE=$((NOW - EPOCH))
+        # 16002 is the default code of the 0.16.2 APK built before this formula.
+        if ((VERSION_CODE <= 16002 || VERSION_CODE >= 2100000000)); then
+          echo "::error::versionCode ${VERSION_CODE} is outside (16002, 2100000000)"
+          exit 1
+        fi
+        echo "versionCode=${VERSION_CODE} (build time ${NOW})"
+        CONFIG="$RUNNER_TEMP/android-version.json"
+        VERSION_CODE="$VERSION_CODE" node -e '
+          const config = { bundle: { android: { versionCode: Number(process.env.VERSION_CODE) } } };
+          if (process.env.APP_VERSION) config.version = process.env.APP_VERSION;
+          require("node:fs").writeFileSync(process.argv[1], JSON.stringify(config));
+        ' "$CONFIG"
+        cat "$CONFIG"
+        echo "config=$CONFIG" >> "$GITHUB_OUTPUT"
+        echo "version-code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+    - name: Build signed APK
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        CONFIG: ${{ steps.version.outputs.config }}
+      run: |
+        set -euo pipefail
+        pnpm tauri android build --apk --target "$TARGET" --config "$CONFIG"
+
+    - name: Package APK
+      id: package
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        ASSET_VERSION: ${{ inputs.asset-version }}
+      run: |
+        set -euo pipefail
+        VERSION="${ASSET_VERSION#v}"
+        SRC="src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk"
+        if [[ ! -f "$SRC" ]]; then
+          echo "::error::APK not found at ${SRC}"
+          exit 1
+        fi
+        OUT_DIR="dist-android"
+        mkdir -p "$OUT_DIR"
+        ASSET="Agentero_${VERSION}_${TARGET}.apk"
+        mv "$SRC" "${OUT_DIR}/${ASSET}"
+        (cd "$OUT_DIR" && sha256sum "$ASSET" > "${ASSET}.sha256")
+        echo "APK_ASSET=${OUT_DIR}/${ASSET}" >> "$GITHUB_ENV"
+        echo "apk-path=${OUT_DIR}/${ASSET}" >> "$GITHUB_OUTPUT"
+        echo "sha256-path=${OUT_DIR}/${ASSET}.sha256" >> "$GITHUB_OUTPUT"
+        ls -la "$OUT_DIR"
+
+    - name: Verify APK signature
+      id: cert
+      if: inputs.print-cert == 'true'
+      shell: bash
+      env:
+        APK: ${{ steps.package.outputs.apk-path }}
+      run: |
+        set -euo pipefail
+        APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+        if [[ ! -x "$APKSIGNER" ]]; then
+          echo "::error::apksigner not found under \$ANDROID_HOME/build-tools"
+          exit 1
+        fi
+        CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
+        DIGEST="$(printf '%s\n' "$CERTS" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+        if [[ ! "$DIGEST" =~ ^[0-9a-fA-F]{64}$ ]]; then
+          echo "::error::Could not read the signing certificate digest"
+          exit 1
+        fi
+        FINGERPRINT="$(printf '%s' "$DIGEST" | tr 'A-F' 'a-f' | sed 's/../&:/g; s/:$//')"
+        echo "Signing certificate SHA-256: ${FINGERPRINT}"
+        echo "sha256=${FINGERPRINT}" >> "$GITHUB_OUTPUT"

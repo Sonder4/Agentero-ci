@@ -13,7 +13,18 @@ import type { useDocumentManagerCapability } from "@embedpdf/plugin-document-man
 import type { useLayoutAnalysisCapability } from "@embedpdf/plugin-layout-analysis/react";
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useVaultStore } from "@/hooks/use-app-stores";
+import {
+	useBridgeConnection,
+	useTabletNeedsComputer,
+} from "@/hooks/use-bridge-connection";
 import i18n from "@/i18n";
+import {
+	isTabletBridgeClient,
+	isTabletHostOnlyFailure,
+	notifyTabletNeedsComputer,
+} from "@/lib/bridge/host-only";
+import { isBridgeVaultPath } from "@/lib/bridge/vault-scope";
 import {
 	BackgroundTaskCancelledError,
 	isBackgroundTaskCancelledError,
@@ -35,7 +46,7 @@ import {
 	layoutSidecarNeedsViewerReload,
 	layoutSidecarPath,
 } from "@/lib/pdf/layout/io";
-import { openSettingsWindow } from "@/lib/shell/settings-window";
+import { settingsToastAction } from "@/lib/shell/settings-window";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
 import type { VaultFileChangedPayload } from "@/lib/vault/fs-watch";
 import { normalizePathKey } from "@/lib/vault/path";
@@ -129,16 +140,38 @@ export function usePdfLayoutRun({
 	const layoutTaskRef = useRef<LayoutAnalysisTask | null>(null);
 	const totalPagesRef = useRef(totalPages);
 	totalPagesRef.current = totalPages;
+	// Tablet: the bridge status only matters for the computer's Vault. Desktop
+	// makes no bridge call and `bridgeConnected` stays null (never consulted).
+	const tabletBridge = isTabletBridgeClient();
+	const bridgeConnected = useBridgeConnection(tabletBridge);
+	const bridgeConnectedRef = useRef(bridgeConnected);
+	bridgeConnectedRef.current = bridgeConnected;
+	const needsComputer = useTabletNeedsComputer();
+	const needsComputerRef = useRef(needsComputer);
+	needsComputerRef.current = needsComputer;
+	const vaultPath = useVaultStore((s) => s.vaultPath);
+	/**
+	 * Tablet: opening a paper starts no analysis unless the computer's Vault is
+	 * open over a live link. On a local Vault the Figures button runs it, so
+	 * reading alone never loads the model. Desktop: always false.
+	 */
+	const holdAutoRun =
+		tabletBridge && (bridgeConnected !== true || !isBridgeVaultPath(vaultPath));
+	const holdAutoRunRef = useRef(holdAutoRun);
+	holdAutoRunRef.current = holdAutoRun;
 
 	/** Failure toast that points at the provider settings (issue #656). */
 	const notifyLayoutFailure = useCallback(
 		(message: string) => {
+			if (isTabletHostOnlyFailure(message, bridgeConnectedRef.current)) {
+				notifyTabletNeedsComputer();
+				return;
+			}
+			// No settings button on the tablet: layout settings live on the
+			// computer, and the tablet's settings cannot show them.
 			notifyError(t("pdf.layout.failed"), {
 				description: message,
-				action: {
-					label: t("pdf.layout.openSettings"),
-					onClick: () => openSettingsWindow("layout"),
-				},
+				action: settingsToastAction("layout", t("pdf.layout.openSettings")),
 			});
 		},
 		[t],
@@ -154,6 +187,12 @@ export function usePdfLayoutRun({
 	const startLayoutAnalysis = useCallback(
 		(opts?: StartLayoutAnalysisOptions) => {
 			if (isRemotePaper || plainViewer) return;
+			// Tablet on the computer's Vault with the link down: say so before
+			// any request (desktop: false).
+			if (needsComputerRef.current) {
+				if (opts?.notifyOnError !== false) notifyTabletNeedsComputer();
+				return;
+			}
 			const docs = docCapRef.current ?? docCap;
 			if (!docs?.isDocumentOpen(docId)) {
 				if (opts?.notifyOnError !== false) {
@@ -339,10 +378,13 @@ export function usePdfLayoutRun({
 	// land in the background-tasks panel. Local ONNX stays serial (cap 1);
 	// the Paddle API backend is uncapped at JobCenter. Translation companions
 	// inherit layout from the source pane / store copy — do not re-queue.
+	// Tablet: held as described on `holdAutoRun` (re-runs on reconnect / Vault
+	// open; the enqueue dedupes).
 	useEffect(() => {
 		if (translationPane || isRemotePaper || !paperAbsPath) return;
+		if (holdAutoRun) return;
 		enqueuePaperLayoutAnalysis({ paperAbsPath });
-	}, [translationPane, isRemotePaper, paperAbsPath]);
+	}, [translationPane, isRemotePaper, paperAbsPath, holdAutoRun]);
 
 	// Active viewer: pull layout into the tab store once sidecar exists, and
 	// again whenever that file's parse is replaced. A force re-run writes the
@@ -419,6 +461,7 @@ export function usePdfLayoutRun({
 				if (getLayoutDocumentResult(docId)) return;
 
 				// No paper folder (loose PDF): only the active tab can run in-viewer.
+				if (holdAutoRunRef.current) return;
 				if (layoutAutoStartedForDocRef.current === docId) return;
 				layoutAutoStartedForDocRef.current = docId;
 				startLayoutAnalysis({

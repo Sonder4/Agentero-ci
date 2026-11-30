@@ -44,6 +44,12 @@
 - `paper_reading_activity_batch`：批量读取 `papers/<id>/marks/*.json` 侧车（highlight/ask/translate），一次 IPC 返回热力图所需最小活动点（kind/page/y/weight），替代前端逐论文 3 次 IPC 的读取风暴（`features/pdf/marks/activity.rs`）
 - 重复行检测与修复：`catalog::papers::find_duplicates` / `repair_duplicates`，并在 Vault Doctor 中暴露
 
+## 论文语义索引
+
+`paper_semantic_passage` 保存可重建的 `PAPER.md` 向量、向量空间标识、正文指纹及行号。常规 PDF 入库和准备仍负责 Catalog 及正文，索引按 Catalog 主论文 ID 去重，每篇事务提交。源正文和标题变更、PDF 主文件的大小或修改时间变更会使旧结果无法命中。向量是本地派生数据，查询按当前模型过滤。
+
+构建使用回环 HTTP，禁用代理与重定向，分批送入本地 llama.cpp。重建前检查 Vault 边界，并用独占锁拒绝同一 Vault 的并发重建。查询按余弦相似度扫描当前模型的片段。正文超过 2 MiB 跳过，每篇取至多 256 个片段，每段至多 850 个 Unicode 字符。 [CLI 语义索引](cli.md#论文语义索引paper-semantic)
+
 ## 命令（摘要）
 
 | Command | 说明 |

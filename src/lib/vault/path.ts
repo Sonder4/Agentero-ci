@@ -1,4 +1,5 @@
 import i18n from "@/i18n";
+import { bridgeVaultName, isBridgeVaultPath } from "@/lib/bridge/vault-scope";
 import {
 	basenameOf,
 	dirnameOf,
@@ -92,6 +93,8 @@ export function planVaultRename(args: {
 
 export function vaultDisplayName(rootPath: string | null): string {
 	if (!rootPath) return i18n.t("app:vault.noVaultName");
+	if (isBridgeVaultPath(rootPath))
+		return bridgeVaultName(rootPath) || i18n.t("app:vault.remoteBadge");
 	if (isRemoteVaultHandle(rootPath)) {
 		const meta = getRemoteSessionMeta();
 		if (meta?.displayName) return meta.displayName;

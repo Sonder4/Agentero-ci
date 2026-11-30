@@ -41,6 +41,8 @@ site/
 /target/
 src-tauri/target/
 /target-ios/
+/target-review/
+/tablet/
 
 # Local scratch / demo vaults
 /tmp/
@@ -59,6 +61,7 @@ src-tauri/pdfium/
 
 # Staged by scripts/prepare-adapters.mjs on every dev/release build
 src-tauri/adapters/
+src-tauri/embedding-runtime/
 
 # Local stargazer affiliation viz (not part of the app)
 /stargazers-viz/

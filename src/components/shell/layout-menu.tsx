@@ -58,6 +58,7 @@ export function LayoutMenu({
 					type="button"
 					variant="ghost"
 					size="icon-sm"
+					data-ui-action="workspace.layout.open"
 					aria-label={t("titlebar.layout")}
 					className="active:scale-95 data-[state=open]:bg-muted data-[state=open]:text-foreground"
 					onPointerDown={(event) => {
@@ -97,18 +98,21 @@ export function LayoutMenu({
 				<DropdownMenuRadioGroup value={selected}>
 					<DropdownMenuRadioItem
 						value="agent"
+						data-ui-action="workspace.layout.agent"
 						onSelect={() => onValueChange("agent")}
 					>
 						{t("titlebar.layoutAgent")}
 					</DropdownMenuRadioItem>
 					<DropdownMenuRadioItem
 						value="notes"
+						data-ui-action="workspace.layout.notes"
 						onSelect={() => onValueChange("notes")}
 					>
 						{t("titlebar.layoutNotes")}
 					</DropdownMenuRadioItem>
 					<DropdownMenuRadioItem
 						value="reading"
+						data-ui-action="workspace.layout.reading"
 						onSelect={() => onValueChange("reading")}
 					>
 						{t("titlebar.layoutReading")}
@@ -116,6 +120,7 @@ export function LayoutMenu({
 				</DropdownMenuRadioGroup>
 				<DropdownMenuSeparator />
 				<DropdownMenuItem
+					data-ui-action="workspace.fullscreen.immersive"
 					disabled={!resolveActivePdfHandle()}
 					onSelect={onToggleImmersive}
 				>

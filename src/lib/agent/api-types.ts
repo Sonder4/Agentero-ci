@@ -11,6 +11,8 @@ export type CatalogAcpStatus = "missing" | "not-probed" | "ready" | "failed";
 export type CatalogEntry = {
 	templateId: string;
 	dismissed?: boolean;
+	/** Switched on in Settings → Agent → Common agents (key = templateId). */
+	enabled?: boolean;
 	name: string;
 	description: string;
 	command: string;

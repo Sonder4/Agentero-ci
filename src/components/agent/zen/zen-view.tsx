@@ -44,6 +44,7 @@ import {
 	zenStore,
 } from "@/lib/agent/zen-store";
 import { cn } from "@/lib/core/utils";
+import { settingsSectionOnThisDevice } from "@/lib/shell/settings-sections";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { openCitation } from "@/lib/workspace/actions";
 import { useZenHarnessHistory } from "./use-zen-history";
@@ -111,7 +112,9 @@ function ZenSlotPanel({
 				onAgentChange={(agent) =>
 					zenStore.getState().setSlotAgent(slot.id, agent)
 				}
-				onOpenAgentSettings={onOpenAgentSettings}
+				onOpenAgentSettings={
+					settingsSectionOnThisDevice("agent") ? onOpenAgentSettings : undefined
+				}
 				onOpenSource={openCitation}
 				autoFocus={autoFocus}
 			/>

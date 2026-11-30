@@ -694,13 +694,14 @@ pub fn purge_item(vault_root: &Path, batch_id: &str, stored: &str) -> Result<(),
         .ok_or_else(|| AppError::domain("trash_item_not_found", "trash item not found"))?;
     let item = manifest.items.remove(idx);
     let stored_path = batch_dir.join(&item.stored);
-    if stored_path.is_dir() {
-        let _ = fs::remove_dir_all(&stored_path);
-    } else {
-        let _ = fs::remove_file(&stored_path);
+    match stored_path.symlink_metadata() {
+        Ok(meta) if meta.is_dir() => fs::remove_dir_all(&stored_path)?,
+        Ok(_) => fs::remove_file(&stored_path)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
     }
     if manifest.items.is_empty() {
-        let _ = fs::remove_dir_all(&batch_dir);
+        fs::remove_dir_all(&batch_dir)?;
     } else {
         write_manifest(&batch_dir, &manifest)?;
     }

@@ -7,7 +7,7 @@ import { isTauri } from "@/lib/core/tauri";
 
 /** Local custom-protocol URL for the XDG-cached ONNX (Host serves the file). */
 export function layoutModelLocalUrl(fileName = "pp-doclayoutv3.onnx"): string {
-	const origin = navigator.userAgent.includes("Windows")
+	const origin = /Windows|Android/.test(navigator.userAgent)
 		? "http://agentero-model.localhost"
 		: "agentero-model://localhost";
 	return `${origin}/${fileName}`;

@@ -17,6 +17,7 @@ static SITE: SiteProxy = SiteProxy {
     origin: "https://arxiv.org",
     user_agent: crate::core::http::USER_AGENT,
     rewrite,
+    rewrite_script: None,
 };
 
 pub fn handle(request: tauri::http::Request<Vec<u8>>, responder: tauri::UriSchemeResponder) {

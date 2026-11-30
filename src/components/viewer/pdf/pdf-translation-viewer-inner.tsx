@@ -55,6 +55,7 @@ import {
 } from "@/components/viewer/pdf/layers/page-layers";
 import { publishLayoutSentenceCatalog } from "@/components/viewer/pdf/layout-sentence-hover";
 import { usePdfSentenceInteraction } from "@/components/viewer/pdf/layout-sentence-pairing";
+import { reportLayoutSourcePeekPress } from "@/components/viewer/pdf/layout-source-peek";
 import type {
 	PdfViewerInnerProps,
 	ScreenPoint,
@@ -67,6 +68,7 @@ import { PdfHistoryKeyHandler } from "@/components/viewer/pdf/viewport/pdf-histo
 import { PdfScroller } from "@/components/viewer/pdf/viewport/pdf-scroller";
 import { PdfVimKeyHandler } from "@/components/viewer/pdf/viewport/pdf-vim-key-handler";
 import { WheelZoomHandler } from "@/components/viewer/pdf/viewport/wheel-zoom-handler";
+import { useSettings } from "@/hooks/use-app-stores";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { destinationInPageBox } from "@/lib/pdf/citation-dest-keys";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
@@ -83,7 +85,7 @@ import {
 	subscribeLinkPreviewDrag,
 } from "@/lib/pdf/link-preview-drag";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
-import { openSettingsWindow } from "@/lib/shell/settings-window";
+import { settingsOpener } from "@/lib/shell/settings-window";
 import { getTabs } from "@/lib/workspace/store";
 import { findTranslationSourceId } from "@/lib/workspace/tabs";
 
@@ -116,6 +118,7 @@ const EMPTY_HANDLERS: PdfPageHandlers = {
 	onOpenPin: NOOP,
 	onCardHoverEnter: NOOP,
 	onCardHoverLeave: NOOP,
+	onLeavePin: NOOP,
 	onCitationActivate: NOOP,
 	onTextLinkActivate: NOOP,
 	onCitationHover: NOOP,
@@ -159,6 +162,7 @@ export function PdfTranslationViewerInner({
 }: PdfViewerInnerProps) {
 	usePdfScrollSync(docId);
 	usePdfReadingMode(docId);
+	const pdfSentenceHover = useSettings((s) => s.pdfSentenceHover);
 	const { provides: scroll } = useScroll(docId);
 	const scrollRef = useRef(scroll);
 	scrollRef.current = scroll;
@@ -192,9 +196,11 @@ export function PdfTranslationViewerInner({
 		layoutTranslatePageCounts,
 		layoutTranslatePartial,
 		reflowOutput,
-		toggleLayoutTranslate,
+		cancelLayoutTranslate,
 		togglePageLayoutTranslate,
 		retryPageLayoutTranslate,
+		reflowReady,
+		exportTranslatedPdf,
 	} = usePdfLayoutTranslate({
 		reflowContext: () => {
 			const engine = engineRef.current,
@@ -212,15 +218,21 @@ export function PdfTranslationViewerInner({
 	});
 
 	useEffect(() => {
+		if (!pdfSentenceHover) {
+			publishLayoutSentenceCatalog(docId, []);
+			return;
+		}
 		publishLayoutSentenceCatalog(
 			docId,
 			[...layoutTranslateItemsByPage.values()].flat(),
 		);
-	}, [docId, layoutTranslateItemsByPage]);
+	}, [docId, layoutTranslateItemsByPage, pdfSentenceHover]);
 	useEffect(() => {
 		return () => publishLayoutSentenceCatalog(docId, []);
 	}, [docId]);
-	usePdfSentenceInteraction(docId, hostRef);
+	usePdfSentenceInteraction(docId, hostRef, undefined, {
+		enabled: pdfSentenceHover,
+	});
 	const { provides: annotationCap } = useAnnotationCapability();
 	const onHighlightsChangeRef = useRef(onHighlightsChange);
 	onHighlightsChangeRef.current = onHighlightsChange;
@@ -245,6 +257,7 @@ export function PdfTranslationViewerInner({
 		paperRelPath,
 		paperAbsPath,
 		highlights,
+		sentenceSelection: pdfSentenceHover,
 	});
 	const { selectionMenu, actions, ask, translation } = selection;
 	const highlightPaint = useMemo(
@@ -292,8 +305,7 @@ export function PdfTranslationViewerInner({
 	}, []);
 
 	// `openTranslationTab` seeds a snapshot at open time; if layout analysis was
-	// still running then, mirror the source result when it lands so the
-	// auto-start below can fire.
+	// still running then, mirror the source result for read-only cache hydration.
 	useEffect(() => {
 		const sourceKey =
 			findTranslationSourceId(getTabs(), docId) ?? translationSourceKey(docId);
@@ -301,55 +313,10 @@ export function PdfTranslationViewerInner({
 		return mirrorLayoutResultToTranslation(docId, sourceKey);
 	}, [docId]);
 
-	const translationAutoStartedRef = useRef(false);
-	const hadLayoutRegionsRef = useRef(false);
-	const layoutTranslateActiveRef = useRef(layoutTranslateActive);
-	layoutTranslateActiveRef.current = layoutTranslateActive;
-	const layoutTranslateRunningRef = useRef(layoutTranslateRunning);
-	layoutTranslateRunningRef.current = layoutTranslateRunning;
-
-	useEffect(() => {
-		const hasRegions = (layoutRawRegions?.length ?? 0) > 0;
-		if (hasRegions) {
-			hadLayoutRegionsRef.current = true;
-		} else if (hadLayoutRegionsRef.current) {
-			translationAutoStartedRef.current = false;
-			hadLayoutRegionsRef.current = false;
-		}
-		if (translationAutoStartedRef.current) return;
-		if (!hasRegions) {
-			// Layout is not ready yet. Park the job on the shared analysis queue
-			// so the user sees the "queued — waiting for layout analysis" toast
-			// (with a cancel action) instead of a silent empty pane. The hook
-			// starts the job once regions land; the mirror above delivers them
-			// even when the source pane finishes after this pane opened.
-			translationAutoStartedRef.current = true;
-			toggleLayoutTranslate();
-			return;
-		}
-		if (layoutTranslateActive || layoutTranslateRunning) {
-			translationAutoStartedRef.current = true;
-			return;
-		}
-		const timer = window.setTimeout(() => {
-			if (translationAutoStartedRef.current) return;
-			if (
-				layoutTranslateActiveRef.current ||
-				layoutTranslateRunningRef.current
-			) {
-				translationAutoStartedRef.current = true;
-				return;
-			}
-			translationAutoStartedRef.current = true;
-			toggleLayoutTranslate();
-		}, 250);
-		return () => window.clearTimeout(timer);
-	}, [
-		layoutRawRegions,
-		layoutTranslateActive,
-		layoutTranslateRunning,
-		toggleLayoutTranslate,
-	]);
+	// The chip's square is a stop, never a toggle that could start a run.
+	const stopPaneTranslate = useCallback(() => {
+		cancelLayoutTranslate({ stopTypeset: true });
+	}, [cancelLayoutTranslate]);
 
 	useEffect(() => {
 		onHandle?.(null);
@@ -619,6 +586,7 @@ export function PdfTranslationViewerInner({
 		<div
 			ref={hostRef}
 			data-pdf-root
+			data-sentence-hover={pdfSentenceHover ? undefined : "off"}
 			className="relative flex h-full min-h-0 w-full select-none flex-col"
 		>
 			<DockviewViewport
@@ -650,6 +618,9 @@ export function PdfTranslationViewerInner({
 					active={isActive}
 					hostRef={hostRef}
 					allowLeftDrag={false}
+					onMiddleClick={(target, point) =>
+						reportLayoutSourcePeekPress(docId, target, point)
+					}
 				/>
 				<ZoomGestureWrapper documentId={docId} enableWheel={false}>
 					<GlobalPointerProvider documentId={docId}>
@@ -676,7 +647,8 @@ export function PdfTranslationViewerInner({
 				layoutTranslateProgress={layoutTranslateProgress}
 				layoutTranslatePageCounts={layoutTranslatePageCounts}
 				layoutTranslatePartial={layoutTranslatePartial}
-				onStop={toggleLayoutTranslate}
+				onExport={reflowReady ? exportTranslatedPdf : undefined}
+				onStop={stopPaneTranslate}
 			/>
 			{typeof document !== "undefined"
 				? createPortal(
@@ -725,12 +697,9 @@ export function PdfTranslationViewerInner({
 									streaming={translation.translation.streaming}
 									error={translation.translation.error}
 									onHide={translation.close}
-									onOpenSettings={
-										onOpenSettings ??
-										(() => {
-											void openSettingsWindow("translate");
-										})
-									}
+									// No fallback where Translate settings are not on this
+									// device (phone, tablet): the card shows no button then.
+									onOpenSettings={onOpenSettings ?? settingsOpener("translate")}
 								/>
 							) : null}
 							{citationPreview ? (

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/core/tauri", () => ({
+	isTabletWorkspace: () => false,
 	isTauri: () => true,
 }));
 

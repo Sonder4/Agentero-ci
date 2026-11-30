@@ -1,17 +1,37 @@
+import { appDataDir } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
+import { exists } from "@tauri-apps/plugin-fs";
 import i18n from "@/i18n";
 import { commands } from "@/lib/core/bindings";
 import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { joinPath } from "@/lib/core/path";
+import { isTabletWorkspace, isTauri } from "@/lib/core/tauri";
 import {
 	remoteEnsureVault,
 	remoteSessionIdFromHandle,
 } from "@/lib/vault/remote/remote-vault";
+import { ensureLocalFsScope } from "@/lib/vault/scope";
 import type { CreateVaultResult } from "@/lib/vault/types";
+
+const TABLET_LOCAL_VAULT = "Vault";
+
+async function tabletLocalVaultPath(): Promise<string> {
+	return joinPath(await appDataDir(), TABLET_LOCAL_VAULT);
+}
 
 export async function pickVaultDirectory(): Promise<string | null> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("app:vault.openDesktopOnly"));
+	}
+	if (isTabletWorkspace()) {
+		const path = await tabletLocalVaultPath();
+		await ensureLocalFsScope(path);
+		if (!(await exists(path))) {
+			throw new Error(
+				i18n.t("app:vault.restoredVaultMissing", { path: TABLET_LOCAL_VAULT }),
+			);
+		}
+		return path;
 	}
 
 	const selected = await open({
@@ -32,6 +52,7 @@ export async function pickCreateVaultDirectory(
 	if (!isTauri()) {
 		throw new Error(i18n.t("app:vault.createDesktopOnly"));
 	}
+	if (isTabletWorkspace()) return tabletLocalVaultPath();
 
 	const selected = await open({
 		directory: true,
@@ -59,9 +80,14 @@ export async function createVault(
 
 	const { logOp } = await import("@/lib/core/logger");
 	return logOp("createVault", { path, locale }, async () => {
-		return callApi(() => commands.vaultCreate(path, locale ?? null), {
-			fallback: i18n.t("app:vault.createFailed"),
-		});
+		const result = await callApi(
+			() => commands.vaultCreate(path, locale ?? null),
+			{ fallback: i18n.t("app:vault.createFailed") },
+		);
+		// Tablet creation skips the native folder picker, so grant the same
+		// scope before opening the first file in the new Vault.
+		if (isTabletWorkspace()) await ensureLocalFsScope(result.path || path);
+		return result;
 	});
 }
 

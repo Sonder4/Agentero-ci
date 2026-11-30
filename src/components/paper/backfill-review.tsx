@@ -146,7 +146,7 @@ export function BackfillReview({
 												·
 											</span>
 											<span
-												className="truncate font-mono text-[11px]"
+												className="truncate font-mono text-caption"
 												title={paper.path}
 											>
 												{paper.path}

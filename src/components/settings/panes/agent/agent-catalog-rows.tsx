@@ -1,7 +1,6 @@
 import {
 	ArrowUpCircle,
 	CircleAlert,
-	EyeOff,
 	Loader2,
 	Pencil,
 	RotateCcw,
@@ -31,6 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import { Switch } from "@/components/ui/switch";
 import {
 	Tooltip,
 	TooltipContent,
@@ -40,9 +40,11 @@ import type { useAgentToolLifecycle } from "@/hooks/use-agent-tool-lifecycle";
 import {
 	type AgentDescriptor,
 	acpStatusLabel,
+	agentEnableKey,
 	type CatalogEntry,
 	type CatalogScanResponse,
 	isAgentAuthFailure,
+	isAgentEnabled,
 } from "@/lib/agent";
 import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
@@ -50,8 +52,29 @@ import { isDesktopBundledCliPath } from "@/lib/system/desktop-apps";
 
 type AgentToolLifecycle = ReturnType<typeof useAgentToolLifecycle>;
 
+/**
+ * Action area shared by every Common-agents row: fixed width, right-aligned,
+ * one column each for enable switch | install / upgrade | terminal | uninstall,
+ * so buttons line up across rows whatever a row offers.
+ */
+const AGENT_ACTION_GRID =
+	"grid h-7 w-[13.5rem] shrink-0 grid-cols-[2.5rem_minmax(0,1fr)_1.75rem_1.75rem] items-center gap-1";
+
+/** Single-line badge strip: never wraps; overflow is clipped, not stacked. */
+const AGENT_BADGE_STRIP =
+	"flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-hidden";
+
+/** Same height for every row, whatever badges or buttons it shows. */
+const AGENT_ROW = "flex min-h-11 items-center justify-between gap-3";
+
+/** The community `pi` template duplicates built-in Pi unless its own CLI is installed. */
+function isShadowedByBuiltinPi(entry: CatalogEntry, hasBuiltinPi: boolean) {
+	return hasBuiltinPi && entry.templateId === "pi" && !entry.binaryAvailable;
+}
+
 export function AgentCatalogRows({
 	catalog,
+	builtinPi,
 	loading,
 	probingKeys,
 	lifecycle,
@@ -61,8 +84,11 @@ export function AgentCatalogRows({
 	onEditCustom,
 	onRemove,
 	onRestore,
+	onToggleEnabled,
 }: {
 	catalog: CatalogScanResponse | null;
+	/** Built-in Pi descriptor from listAgents (not part of the catalog scan). */
+	builtinPi: AgentDescriptor | null;
 	/** Global scan busy — ProbingBadge inference needs it next to probingKeys. */
 	loading: boolean;
 	probingKeys: ReadonlySet<string>;
@@ -73,10 +99,13 @@ export function AgentCatalogRows({
 	onEditCustom: (draft: CustomAgentFormDraft) => Promise<boolean>;
 	onRemove: (id: string) => void;
 	onRestore: (templateId: string) => void;
+	/** Enable switch; key = template id (catalog / built-in) or agent id (custom). */
+	onToggleEnabled: (key: string, enabled: boolean) => void;
 }) {
 	const { t } = useTranslation(["settings", "agent", "common"]);
 	const entries = catalog?.entries ?? [];
 	const customAgents = catalog?.customAgents ?? [];
+	const enabledKeys = catalog?.enabledAgents;
 	// A scan or any in-flight probe marks not-probed rows as "probing".
 	const batchActive = loading || probingKeys.size > 0;
 
@@ -88,8 +117,21 @@ export function AgentCatalogRows({
 					{t("agent.scanning")}
 				</div>
 			) : null}
+			{builtinPi ? (
+				<BuiltinPiRow
+					agent={builtinPi}
+					enabled={isAgentEnabled(builtinPi, enabledKeys)}
+					isDefault={catalog?.defaultId === builtinPi.id}
+					busy={loading}
+					onToggleEnabled={onToggleEnabled}
+				/>
+			) : null}
 			{entries
-				.filter((entry) => !entry.dismissed)
+				.filter(
+					(entry) =>
+						!entry.dismissed &&
+						!isShadowedByBuiltinPi(entry, Boolean(builtinPi)),
+				)
 				.map((entry) => (
 					<AgentCatalogEntryRow
 						key={entry.templateId}
@@ -100,7 +142,7 @@ export function AgentCatalogRows({
 						openUninstallDialog={openUninstallDialog}
 						onLogin={onLogin}
 						onOpenCli={onOpenCli}
-						onRemove={onRemove}
+						onToggleEnabled={onToggleEnabled}
 						busy={loading}
 					/>
 				))}
@@ -108,11 +150,13 @@ export function AgentCatalogRows({
 				<AgentCustomAgentRow
 					key={agent.id}
 					agent={agent}
+					enabled={isAgentEnabled(agent, enabledKeys)}
 					isDefault={catalog?.defaultId === agent.id}
 					probing={probingKeys.has(customProbeKey(agent.id))}
 					batchActive={batchActive}
 					onSubmit={onEditCustom}
 					onRemove={onRemove}
+					onToggleEnabled={onToggleEnabled}
 					busy={loading}
 				/>
 			))}
@@ -152,6 +196,73 @@ export function AgentCatalogRows({
 	);
 }
 
+/**
+ * Built-in Pi runs inside Agentero (no PATH CLI, no ACP adapter), so it never
+ * shows "no Agent / no ACP" or an Install button: it is "built-in · ready", or
+ * "built-in · off" when switched off in the Pi block below.
+ */
+function BuiltinPiRow({
+	agent,
+	enabled,
+	isDefault,
+	busy,
+	onToggleEnabled,
+}: {
+	agent: AgentDescriptor;
+	enabled: boolean;
+	isDefault: boolean;
+	busy: boolean;
+	onToggleEnabled: (key: string, enabled: boolean) => void;
+}) {
+	const { t } = useTranslation(["settings", "agent", "common"]);
+	const key = agentEnableKey(agent);
+	return (
+		<div
+			className={cn(AGENT_ROW, "border-b py-2 pr-1.5 pl-3.5 last:border-b-0")}
+		>
+			<div className="flex min-w-0 flex-1 items-center gap-4">
+				<div className="flex w-32 shrink-0 items-center gap-2">
+					<AgentLogo template="builtin-pi" />
+					<span
+						className="min-w-0 truncate font-medium text-sm"
+						title={agent.name}
+					>
+						{agent.name}
+					</span>
+				</div>
+				<div className={AGENT_BADGE_STRIP}>
+					{isDefault ? (
+						<StatusBadge tone="primary">
+							{t("agent.badges.default")}
+						</StatusBadge>
+					) : null}
+					<StatusBadge
+						tone={agent.available ? "ok" : "muted"}
+						title={agent.lastError ?? undefined}
+					>
+						{agent.available
+							? t("agent.badges.builtinReady")
+							: t("agent.badges.builtinOff")}
+					</StatusBadge>
+				</div>
+			</div>
+			<div className={AGENT_ACTION_GRID}>
+				<div className="flex justify-center">
+					<Switch
+						size="sm"
+						checked={enabled}
+						data-ui-action={`settings.agent.enabled:${key}`}
+						aria-label={t("agent.enableAgent", { name: agent.name })}
+						title={t("agent.enableAgent", { name: agent.name })}
+						disabled={busy || !isTauri()}
+						onCheckedChange={(next) => onToggleEnabled(key, next)}
+					/>
+				</div>
+			</div>
+		</div>
+	);
+}
+
 function AgentCatalogEntryRow({
 	entry,
 	probing,
@@ -160,7 +271,7 @@ function AgentCatalogEntryRow({
 	openUninstallDialog,
 	onLogin,
 	onOpenCli,
-	onRemove,
+	onToggleEnabled,
 	busy,
 }: {
 	entry: CatalogEntry;
@@ -170,7 +281,7 @@ function AgentCatalogEntryRow({
 	openUninstallDialog: (target: UninstallTarget) => void;
 	onLogin: (templateId: string) => Promise<boolean>;
 	onOpenCli: (templateId: string) => void;
-	onRemove: (id: string) => void;
+	onToggleEnabled: (key: string, enabled: boolean) => void;
 	busy: boolean;
 }) {
 	const { t } = useTranslation(["settings", "agent", "common"]);
@@ -200,8 +311,8 @@ function AgentCatalogEntryRow({
 	const rowLifecycle = lifecycleProgress[entry.templateId];
 	const isProbing = isCatalogEntryProbing(entry, probing, batchActive);
 	return (
-		<div className="flex flex-col gap-2 border-b py-2.5 pr-1.5 pl-3.5 last:border-b-0">
-			<div className="flex items-center justify-between gap-3">
+		<div className="flex flex-col gap-2 border-b py-2 pr-1.5 pl-3.5 last:border-b-0">
+			<div className={AGENT_ROW}>
 				<div className="flex min-w-0 flex-1 items-center gap-4">
 					<div className="flex w-32 shrink-0 items-center gap-2">
 						<AgentLogo template={entry.templateId} />
@@ -238,7 +349,7 @@ function AgentCatalogEntryRow({
 							</Tooltip>
 						) : null}
 					</div>
-					<div className="flex min-w-0 flex-wrap items-center gap-1.5">
+					<div className={AGENT_BADGE_STRIP}>
 						{entry.installedVersion ? (
 							<span
 								role="status"
@@ -247,7 +358,12 @@ function AgentCatalogEntryRow({
 									installed: entry.installedVersion,
 									latest: entry.latestVersion ?? "—",
 								})}
-								className="text-muted-foreground text-xs tabular-nums"
+								// One line; truncated with the full text on hover.
+								title={t("agent.versionSummary", {
+									installed: entry.installedVersion,
+									latest: entry.latestVersion ?? "—",
+								})}
+								className="min-w-0 shrink truncate whitespace-nowrap text-muted-foreground text-xs tabular-nums"
 							>
 								{t("agent.versionSummary", {
 									installed: entry.installedVersion,
@@ -316,160 +432,161 @@ function AgentCatalogEntryRow({
 					</div>
 				</div>
 				{/* Fixed action slot so icon-only rows align with “Use default” */}
-				<div
-					className={cn(
-						"flex h-7 shrink-0 items-center justify-center gap-1",
-						hasLifecycleAction ? "min-w-0" : "w-8",
-					)}
-				>
-					{installAgent ? (
-						<Button
-							type="button"
-							data-ui-action={`settings.agent.install:${entry.templateId}`}
-							variant="outline"
+				{/* Fixed-width grid: switch | install/upgrade | terminal | uninstall,
+				    each in its own column so every row lines up. */}
+				<div className={AGENT_ACTION_GRID}>
+					<div className="flex justify-center">
+						<Switch
 							size="sm"
-							className="h-7 gap-1 px-2 text-xs"
-							aria-label={t("agent.installAgentAria", {
-								name: entry.name,
-							})}
-							title={t("agent.installAgentTitle")}
-							// Do not gate on global `busy` (catalog scan/ACP probe of
-							// other agents) — that left Install looking dead for minutes.
-							disabled={rowInstalling || !isTauri()}
-							onClick={() => void runToolLifecycle(entry, "install")}
-						>
-							{rowBusyAction === "install" ? (
-								<Loader2 className="size-3 animate-spin" />
-							) : (
-								<Terminal className="size-3" />
-							)}
-							{t("agent.installAgent")}
-						</Button>
-					) : null}
-					{installAcp ? (
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							className="h-7 gap-1 px-2 text-xs"
-							aria-label={t("agent.installAdapterAria", {
-								name: entry.name,
-							})}
-							title={t("agent.installAdapterTitle")}
-							disabled={rowInstalling || !isTauri()}
-							onClick={() => void runToolLifecycle(entry, "install")}
-						>
-							{rowBusyAction === "install" ? (
-								<Loader2 className="size-3 animate-spin" />
-							) : (
-								<Terminal className="size-3" />
-							)}
-							{t("agent.installAdapter")}
-						</Button>
-					) : null}
-					{loginAgent ? (
-						<Button
-							type="button"
-							data-ui-action={`settings.agent.login:${entry.templateId}`}
-							variant="outline"
-							size="sm"
-							className="h-7 gap-1 px-2 text-xs"
-							aria-label={t("agent.loginAgentAria", {
-								name: entry.name,
-							})}
-							title={t("agent.loginAgentTitle", {
-								command: entry.loginCommand,
-							})}
-							disabled={rowInstalling || !isTauri()}
-							onClick={() => void onLogin(entry.templateId)}
-						>
-							<Terminal className="size-3" />
-							{t("agent.loginAgent")}
-						</Button>
-					) : null}
-					{updateAgent ? (
-						<Button
-							type="button"
-							data-ui-action={`settings.agent.update:${entry.templateId}`}
-							variant="ghost"
-							size="sm"
-							className="h-7 gap-1 px-2 text-xs"
-							aria-label={t("agent.updateAgentAria", {
-								name: entry.name,
-							})}
-							title={t("agent.updateAgentTitle")}
-							disabled={rowInstalling || !isTauri()}
-							onClick={() => void runToolLifecycle(entry, "update")}
-						>
-							{rowBusyAction === "update" ? (
-								<Loader2 className="size-3 animate-spin" />
-							) : (
-								<ArrowUpCircle className="size-3" />
-							)}
-							{t("agent.updateAgent")}
-						</Button>
-					) : null}
-					{openCli ? (
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon-xs"
-							className="size-7"
-							aria-label={t("agent.openCliAria", { name: entry.name })}
-							title={t("agent.openCliTitle", {
-								command: entry.cliCommand ?? entry.command,
-							})}
-							disabled={rowInstalling || !isTauri()}
-							onClick={() => onOpenCli(entry.templateId)}
-						>
-							<Terminal className="size-3.5" aria-hidden />
-						</Button>
-					) : null}
-					{entry.registeredId ? (
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon-xs"
-							className="size-7"
-							data-ui-action={`settings.agent.remove.${entry.registeredId}`}
-							aria-label={t("agent.removeFromList", { name: entry.name })}
-							title={t("agent.removeFromList", { name: entry.name })}
-							disabled={busy || rowInstalling || !isTauri()}
-							onClick={() => entry.registeredId && onRemove(entry.registeredId)}
-						>
-							<EyeOff className="size-3.5" aria-hidden />
-						</Button>
-					) : null}
-					{uninstallAgent ? (
-						<Button
-							type="button"
-							data-ui-action={`settings.agent.uninstall:${entry.templateId}`}
-							variant="ghost"
-							size="icon-xs"
-							className="size-7"
-							aria-label={t("agent.uninstallAgentAria", {
-								name: entry.name,
-							})}
-							title={t("agent.uninstallAgentTitle")}
-							disabled={rowInstalling || !isTauri()}
-							onClick={() =>
-								openUninstallDialog({
-									kind: "catalog",
-									entry,
-									info: null,
-								})
+							checked={entry.enabled !== false}
+							data-ui-action={`settings.agent.enabled:${entry.templateId}`}
+							aria-label={t("agent.enableAgent", { name: entry.name })}
+							title={t("agent.enableAgent", { name: entry.name })}
+							disabled={busy || !isTauri()}
+							onCheckedChange={(next) =>
+								onToggleEnabled(entry.templateId, next)
 							}
-						>
-							{rowBusyAction === "uninstall" ? (
-								<Loader2
-									className="size-3.5 animate-spin text-destructive"
-									aria-hidden
-								/>
-							) : (
-								<Trash2 className="size-3.5 text-destructive" aria-hidden />
-							)}
-						</Button>
-					) : null}
+						/>
+					</div>
+					<div className="flex min-w-0 items-center justify-end gap-1">
+						{installAgent ? (
+							<Button
+								type="button"
+								data-ui-action={`settings.agent.install:${entry.templateId}`}
+								variant="outline"
+								size="sm"
+								className="h-7 gap-1 px-2 text-xs"
+								aria-label={t("agent.installAgentAria", {
+									name: entry.name,
+								})}
+								title={t("agent.installAgentTitle")}
+								// Do not gate on global `busy` (catalog scan/ACP probe of
+								// other agents) — that left Install looking dead for minutes.
+								disabled={rowInstalling || !isTauri()}
+								onClick={() => void runToolLifecycle(entry, "install")}
+							>
+								{rowBusyAction === "install" ? (
+									<Loader2 className="size-3 animate-spin" />
+								) : (
+									<Terminal className="size-3" />
+								)}
+								{t("agent.installAgent")}
+							</Button>
+						) : null}
+						{installAcp ? (
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								className="h-7 gap-1 px-2 text-xs"
+								aria-label={t("agent.installAdapterAria", {
+									name: entry.name,
+								})}
+								title={t("agent.installAdapterTitle")}
+								disabled={rowInstalling || !isTauri()}
+								onClick={() => void runToolLifecycle(entry, "install")}
+							>
+								{rowBusyAction === "install" ? (
+									<Loader2 className="size-3 animate-spin" />
+								) : (
+									<Terminal className="size-3" />
+								)}
+								{t("agent.installAdapter")}
+							</Button>
+						) : null}
+						{loginAgent ? (
+							<Button
+								type="button"
+								data-ui-action={`settings.agent.login:${entry.templateId}`}
+								variant="outline"
+								size="sm"
+								className="h-7 gap-1 px-2 text-xs"
+								aria-label={t("agent.loginAgentAria", {
+									name: entry.name,
+								})}
+								title={t("agent.loginAgentTitle", {
+									command: entry.loginCommand,
+								})}
+								disabled={rowInstalling || !isTauri()}
+								onClick={() => void onLogin(entry.templateId)}
+							>
+								<Terminal className="size-3" />
+								{t("agent.loginAgent")}
+							</Button>
+						) : null}
+						{updateAgent ? (
+							<Button
+								type="button"
+								data-ui-action={`settings.agent.update:${entry.templateId}`}
+								variant="ghost"
+								size="sm"
+								className="h-7 gap-1 px-2 text-xs"
+								aria-label={t("agent.updateAgentAria", {
+									name: entry.name,
+								})}
+								title={t("agent.updateAgentTitle")}
+								disabled={rowInstalling || !isTauri()}
+								onClick={() => void runToolLifecycle(entry, "update")}
+							>
+								{rowBusyAction === "update" ? (
+									<Loader2 className="size-3 animate-spin" />
+								) : (
+									<ArrowUpCircle className="size-3" />
+								)}
+								{t("agent.updateAgent")}
+							</Button>
+						) : null}
+					</div>
+					<div className="flex justify-center">
+						{openCli ? (
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-xs"
+								className="size-7"
+								aria-label={t("agent.openCliAria", { name: entry.name })}
+								title={t("agent.openCliTitle", {
+									command: entry.cliCommand ?? entry.command,
+								})}
+								disabled={rowInstalling || !isTauri()}
+								onClick={() => onOpenCli(entry.templateId)}
+							>
+								<Terminal className="size-3.5" aria-hidden />
+							</Button>
+						) : null}
+					</div>
+					<div className="flex justify-center">
+						{uninstallAgent ? (
+							<Button
+								type="button"
+								data-ui-action={`settings.agent.uninstall:${entry.templateId}`}
+								variant="ghost"
+								size="icon-xs"
+								className="size-7"
+								aria-label={t("agent.uninstallAgentAria", {
+									name: entry.name,
+								})}
+								title={t("agent.uninstallAgentTitle")}
+								disabled={rowInstalling || !isTauri()}
+								onClick={() =>
+									openUninstallDialog({
+										kind: "catalog",
+										entry,
+										info: null,
+									})
+								}
+							>
+								{rowBusyAction === "uninstall" ? (
+									<Loader2
+										className="size-3.5 animate-spin text-destructive"
+										aria-hidden
+									/>
+								) : (
+									<Trash2 className="size-3.5 text-destructive" aria-hidden />
+								)}
+							</Button>
+						) : null}
+					</div>
 				</div>
 			</div>
 			{rowLifecycle ? (
@@ -502,19 +619,23 @@ function AgentCatalogEntryRow({
 
 function AgentCustomAgentRow({
 	agent,
+	enabled,
 	isDefault,
 	probing,
 	batchActive,
 	onSubmit,
 	onRemove,
+	onToggleEnabled,
 	busy,
 }: {
 	agent: AgentDescriptor;
+	enabled: boolean;
 	isDefault: boolean;
 	probing: boolean;
 	batchActive: boolean;
 	onSubmit: (draft: CustomAgentFormDraft) => Promise<boolean>;
 	onRemove: (id: string) => void;
+	onToggleEnabled: (key: string, enabled: boolean) => void;
 	busy: boolean;
 }) {
 	const { t } = useTranslation(["settings", "agent", "common"]);
@@ -549,15 +670,18 @@ function AgentCustomAgentRow({
 
 	return (
 		<div className="border-b last:border-b-0">
-			<div className="flex items-center justify-between gap-3 py-2.5 pr-1.5 pl-3.5">
+			<div className={cn(AGENT_ROW, "py-2 pr-1.5 pl-3.5")}>
 				<div className="flex min-w-0 flex-1 items-center gap-4">
 					<div className="flex w-32 shrink-0 items-center gap-2">
 						<AgentLogo template={agent.template} />
-						<span className="min-w-0 truncate font-medium text-sm">
+						<span
+							className="min-w-0 truncate font-medium text-sm"
+							title={agent.name}
+						>
 							{agent.name}
 						</span>
 					</div>
-					<div className="flex min-w-0 flex-wrap items-center gap-1.5">
+					<div className={AGENT_BADGE_STRIP}>
 						{isDefault ? (
 							<StatusBadge tone="primary">
 								{t("agent.badges.default")}
@@ -585,7 +709,22 @@ function AgentCustomAgentRow({
 						)}
 					</div>
 				</div>
-				<div className="flex h-7 w-20 shrink-0 items-center justify-center gap-1">
+				<div className={AGENT_ACTION_GRID}>
+					<div className="flex justify-center">
+						<Switch
+							size="sm"
+							checked={enabled}
+							data-ui-action={`settings.agent.enabled:${agent.id}`}
+							aria-label={t("agent.enableAgent", { name: agent.name })}
+							title={t("agent.enableAgent", { name: agent.name })}
+							disabled={busy || !isTauri()}
+							onCheckedChange={(next) =>
+								onToggleEnabled(agentEnableKey(agent), next)
+							}
+						/>
+					</div>
+					{/* Install / upgrade column stays empty for custom agents. */}
+					<div />
 					<Button
 						type="button"
 						variant="ghost"

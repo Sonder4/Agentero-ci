@@ -126,6 +126,8 @@ fn register(
     grants: Vec<String>,
     settings: serde_json::Value,
 ) -> Result<DevelopmentPluginInfo, String> {
+    manifest::check_engine(&plugin.manifest, env!("CARGO_PKG_VERSION"))?;
+    agentero_plugin_service::check_command_schemas(&plugin.manifest)?;
     let manager = window.state::<PluginManager>();
     let mut loaded = manager.0.lock().unwrap_or_else(|e| e.into_inner());
     if !window
@@ -238,6 +240,15 @@ fn command_kind() -> String {
     "command".into()
 }
 
+fn finish_plugin_run(plugin_id: &str, result: Result<String, String>) -> Result<String, String> {
+    if result.is_ok() {
+        log::info!(target: "agentero::plugin", "plugin={plugin_id} phase=complete");
+    } else {
+        log::warn!(target: "agentero::plugin", "plugin={plugin_id} phase=failed");
+    }
+    result
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn plugin_run(
@@ -268,6 +279,12 @@ pub async fn plugin_run(
                 .event
                 .as_ref()
                 .is_some_and(|e| loaded.plugin.manifest.events.contains(e)) => {}
+        "cli"
+            if loaded.plugin.manifest.cli.as_ref().is_some_and(|cli| {
+                cli.commands
+                    .iter()
+                    .any(|command| command.headless && command.id == command_id)
+            }) => {}
         "activate" | "deactivate" => {}
         _ => return Err("plugin_unknown_entry".into()),
     }
@@ -288,19 +305,51 @@ pub async fn plugin_run(
         .clone()
         .try_acquire_owned()
         .map_err(|_| "plugin_busy")?;
+    let plugin_id = &loaded.plugin.manifest.id;
+    log::info!(target: "agentero::plugin", "plugin={plugin_id} phase=start");
+    if context.kind == "cli" {
+        let result = agentero_plugin_service::invoke(
+            &loaded.vault,
+            &loaded.plugin.manifest.id,
+            &command_id,
+            context.payload,
+            agentero_plugin_service::Exposure::Cli,
+            loaded.cancel.clone(),
+        )
+        .await
+        .and_then(|value| {
+            let output = serde_json::to_string(&value).map_err(|e| e.to_string())?;
+            if output.len() > 4096 {
+                return Err("plugin_invalid_result".into());
+            }
+            Ok(output)
+        });
+        return finish_plugin_run(plugin_id, result);
+    }
     let input = Invocation {
         source: loaded.plugin.source.clone(),
+        modules: loaded.plugin.modules.clone(),
+        entrypoint: loaded
+            .plugin
+            .manifest
+            .main
+            .clone()
+            .or_else(|| (loaded.plugin.manifest.api_version == 2).then(|| "main.js".into())),
         command: command_id,
         context: serde_json::json!({
             "windowId": window.label(), "vaultId": instance_id,
+            "apiVersion": loaded.plugin.manifest.api_version,
             "paperRef": context.paper_ref, "locale": context.locale,
             "kind": context.kind, "event": context.event, "payload": context.payload,
             "relPath": context.rel_path, "selectionText": context.selection_text,
             "settings": loaded.settings,
         }),
     };
-    let executable = agentero_plugin_host::resolve_plugin_worker()?;
-    let value = agentero_plugin_host::run(&executable, input, loaded.cancel.clone(), |request| {
+    let executable = match agentero_plugin_host::resolve_plugin_worker() {
+        Ok(executable) => executable,
+        Err(error) => return finish_plugin_run(plugin_id, Err(error)),
+    };
+    let result = agentero_plugin_host::run(&executable, input, loaded.cancel.clone(), |request| {
         broker::dispatch(
             loaded.clone(),
             request,
@@ -308,19 +357,22 @@ pub async fn plugin_run(
             window.app_handle().clone(),
         )
     })
-    .await?
-    .value;
-    if loaded.cancel.is_cancelled() {
-        return Err("plugin_cancelled".into());
-    }
-    if value.is_null() {
-        return Ok(String::new());
-    }
-    value
-        .as_str()
-        .filter(|s| s.len() <= 4096)
-        .map(str::to_owned)
-        .ok_or_else(|| "plugin_invalid_result".into())
+    .await
+    .and_then(|output| {
+        if loaded.cancel.is_cancelled() {
+            return Err("plugin_cancelled".into());
+        }
+        if output.value.is_null() {
+            return Ok(String::new());
+        }
+        output
+            .value
+            .as_str()
+            .filter(|s| s.len() <= 4096)
+            .map(str::to_owned)
+            .ok_or_else(|| "plugin_invalid_result".into())
+    });
+    finish_plugin_run(plugin_id, result)
 }
 
 #[cfg(test)]
@@ -346,6 +398,7 @@ mod tests {
             settings: serde_json::json!({}),
             plugin: manifest::DevelopmentPlugin {
                 source: String::new(),
+                modules: Default::default(),
                 manifest: manifest::Manifest {
                     api_version: 0,
                     id: "demo".into(),
@@ -356,6 +409,7 @@ mod tests {
                     menus: vec![],
                     events: vec![],
                     settings: vec![],
+                    ..Default::default()
                 },
             },
         });

@@ -99,7 +99,8 @@ async function loadWindow() {
 			if (h.renders.length === 0)
 				throw new Error("settings window never rendered");
 		},
-		{ timeout: 10_000 },
+		// This imports the real Settings pane and its dependencies in a cold worker.
+		{ timeout: 45_000 },
 	);
 	return reactStore;
 }
@@ -116,7 +117,7 @@ beforeEach(async () => {
 	h.listeners.length = 0;
 	h.renders.length = 0;
 	reactStore = await loadWindow();
-}, 30_000);
+}, 60_000);
 
 describe("settings window boot", () => {
 	it("hydrates the settings store from Host before a patch can persist", async () => {

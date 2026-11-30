@@ -14,9 +14,11 @@ export function webViewProxyUrl(url: string): string {
 		throw new Error(`webViewProxyUrl: unsupported protocol ${parsed.protocol}`);
 	}
 	// Read the platform per call (arxivReaderUrl style) so tests can stub it.
-	const isWindows =
-		typeof navigator !== "undefined" && navigator.userAgent.includes("Windows");
-	const origin = isWindows
+	// WebView2 and Android WebView only intercept the http(s) alias.
+	const usesHttpAlias =
+		typeof navigator !== "undefined" &&
+		/Windows|Android/.test(navigator.userAgent);
+	const origin = usesHttpAlias
 		? "http://agentero-web.localhost"
 		: "agentero-web://localhost";
 	return `${origin}/${parsed.hostname}${parsed.pathname}${parsed.search}`;

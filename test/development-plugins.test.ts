@@ -38,6 +38,7 @@ vi.mock("@/lib/core/ipc", () => ({
 	callResult: (fn: () => Promise<unknown>) => fn(),
 }));
 vi.mock("@/lib/core/tauri", () => ({
+	isTabletWorkspace: () => false,
 	isTauri: () => true,
 	isMobileApp: () => false,
 }));
@@ -62,6 +63,10 @@ vi.mock("@/lib/workspace/store", () => ({
 	workspaceStore: { subscribe: () => () => {} },
 }));
 
+import {
+	pluginArgumentStore,
+	settlePluginArguments,
+} from "@/lib/plugins/command-arguments";
 import {
 	loadDevelopmentPlugin,
 	startDevelopmentPlugins,
@@ -116,6 +121,79 @@ beforeEach(async () => {
 });
 
 describe("development plugin scope", () => {
+	it("asks for required CLI arguments and forwards the submitted values", async () => {
+		state.load.mockResolvedValue({
+			...plugin,
+			manifest: {
+				...manifest,
+				cli: {
+					namespace: "demo",
+					commands: [
+						{
+							id: "find",
+							summary: { en: "Find" },
+							headless: true,
+							args: {
+								required: ["query"],
+								properties: { query: { type: "string" } },
+							},
+						},
+					],
+				},
+			},
+		});
+		await loadDevelopmentPlugin();
+		const command = listCommands().find(
+			(entry) => entry.id === "plugin:demo:cli:find",
+		);
+		expect(command).toBeDefined();
+		const running = command?.run();
+		expect(pluginArgumentStore.getState().request?.schema.required).toEqual([
+			"query",
+		]);
+		settlePluginArguments({ query: "attention" });
+		await running;
+		expect(state.run).toHaveBeenCalledWith(
+			"instance-1",
+			"find",
+			expect.objectContaining({ kind: "cli", payload: { query: "attention" } }),
+		);
+	});
+
+	it("cancels a pending argument form when its plugin is unloaded", async () => {
+		state.load.mockResolvedValue({
+			...plugin,
+			manifest: {
+				...manifest,
+				cli: {
+					namespace: "demo",
+					commands: [
+						{
+							id: "find",
+							summary: { en: "Find" },
+							headless: true,
+							args: {
+								required: ["query"],
+								properties: { query: { type: "string" } },
+							},
+						},
+					],
+				},
+			},
+		});
+		await loadDevelopmentPlugin();
+		const running = listCommands()
+			.find((entry) => entry.id === "plugin:demo:cli:find")
+			?.run();
+		await unloadDevelopmentPlugins();
+		await running;
+		expect(pluginArgumentStore.getState().request).toBeNull();
+		expect(state.run).not.toHaveBeenCalledWith(
+			"instance-1",
+			"find",
+			expect.anything(),
+		);
+	});
 	it("registers live commands, snapshots context and removes them on unload", async () => {
 		const changed = vi.fn();
 		const stop = subscribeCommands(changed);

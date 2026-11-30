@@ -86,7 +86,7 @@ fn looks_like_path(text: &str) -> bool {
 }
 
 /// Index of the first non-option argument in `args` (slice without program name).
-fn first_positional_index(args: &[OsString]) -> Option<usize> {
+pub(crate) fn first_positional_index(args: &[OsString]) -> Option<usize> {
     let mut i = 0;
     while i < args.len() {
         let s = args[i].to_string_lossy();

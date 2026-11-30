@@ -2,7 +2,7 @@
 name = "agentero-core"
 # Keep in lockstep with the `agentero` / `agentero-cli` versions: `core::http`
 # bakes `CARGO_PKG_VERSION` into the product User-Agent string.
-version = "0.16.2"
+version = "0.16.11"
 edition = "2021"
 description = "Tauri-independent foundations of Agentero (errors, fs, http, paths, sqlite, usage log)"
 authors = ["you"]
@@ -19,9 +19,11 @@ toml_edit = { version = "0.25", features = ["serde"] }
 # `sync`/`process`/`io-util`/`time` for the migrated domain services
 # (import mutexes, PDF worker subprocess, download/parse timeouts);
 # `macros` for join!/select! in import assets, parse and title_search.
-tokio = { workspace = true, features = ["fs", "rt", "sync", "process", "io-util", "time", "macros"] }
+tokio = { workspace = true, features = ["fs", "rt", "sync", "process", "io-util", "time", "macros", "net"] }
 dirs = { workspace = true }
 dunce = "1.0.5"
+# Sync path collision keys (NFC) across case-insensitive file systems.
+unicode-normalization = "0.1"
 log = { workspace = true }
 tempfile = { workspace = true }
 thiserror = "2"
@@ -42,8 +44,12 @@ flate2 = "1.1.9"
 tar = "0.4.46"
 # MinerU result archives (moved hosted layout engine) are zip files.
 zip = { version = "9.1", default-features = false, features = ["deflate"] }
+# Split large MinerU cloud inputs without changing the original PDF.
+lopdf = { version = "0.42", default-features = false }
 htmd = "0.5.4"
 dom_smoothie = "0.18"
+# WebDAV degraded-sync lock file parsing (upstream parity).
+roxmltree = "0.20"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 bitflags = "2"
 sha2 = "0.11.0"
@@ -60,8 +66,18 @@ futures-util = "0.3.33"
 # Cross-process sync-pass lock in `features::sync::lock` (desktop Host + CLI
 # on the same vault). flock / LockFileEx; no stale-lock recovery needed.
 fs2 = "0.4"
+# Host-owned OAuth: refresh tokens live in the OS keychain (Windows Credential
+# Manager / macOS Keychain / Linux Secret Service), never beside the account
+# record. See `features::oauth` and docs/development/plugin-platform.md §6.
+keyring = { version = "4.2", default-features = false, features = ["v1"] }
+
+[features]
+# Lets the `tests/` integration suite point OAuth at a plain-http loopback mock.
+# Test-only: enabled by the self dev-dependency below, never by a release build.
+test-loopback-oauth = []
 
 [dev-dependencies]
+agentero-core = { path = ".", features = ["test-loopback-oauth"] }
 # `test-util` drives the paused clock in the MinerU shared-extract flight test
 # (moved here with the hosted layout engine).
 tokio = { workspace = true, features = ["macros", "rt", "fs", "test-util"] }

@@ -9,12 +9,22 @@
 - 独立原生单例：`settings_window_open` + `?window=settings` → `SettingsNativeRoot`。
 - macOS Overlay 标题栏 + 交通灯；Windows/Linux 系统原生边框。标题栏与侧栏共用 `--sidebar` 材质（macOS 标题栏 `backdrop-blur`；`prefers-reduced-transparency` 下实色）。
 - 开/关：`⌘,`、菜单、齿轮；已打开时再次触发不会重复建窗，而是还原最小化并置前；`Esc` / 标题栏 X 关闭。
-- 不查询或展示本机 hostname / OS 身份。
+- 除「移动端访问」的电脑名称默认值外，不查询或展示本机 hostname / OS 身份。电脑名称的取值顺序见下方「移动端访问」。
 - 保存：`settings_set` → 广播 `settings:changed` 跨窗口同步。
 - 落盘：XDG `$XDG_CONFIG_HOME/agentero/settings.json`。旧配置中的 `zoteroSyncDir` 会作为 Zotero 离线同步的首选数据目录读取，并在保存其他设置时保留。未设置时沿用记住的同步目录和自动发现。
 - CLI：`agentero settings` 与 UI 共用同一文件和写锁。运行中 Host 发现外部 revision 后会重新归一化、刷新领域订阅并广播 `settings:changed`，设置窗无需重启即可更新。
 - 加载策略：设置 webview 不加载完整 `App`，也不加载 PDF 引擎与 KaTeX（二者随 `App` 动态 import）。各分区 pane 按 `lazy()` 分 chunk；**当前分区**的 pane 与外壳并行预热（`preloadSettingsPane`），避免窗口刚可交互时才去拉 pane 而卡一下；其余分区首次访问才加载，已访问的保持挂载。
 - 通用页的「网络代理」是 Host 级配置，启用后用于 Host 创建的 HTTP(S)/SOCKS 请求，并同步注入本地与远端 Agent 进程的 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`，同时合并注入 `NO_PROXY=127.0.0.1,localhost,::1` 回环豁免（用户已有的 `NO_PROXY` 条目保留在前）——OpenCode 的 ACP CLI 经 127.0.0.1 访问自身 serve 子进程，回环流量不能走代理（[#638](../bug_fix/opencode-proxy-loopback-models.md)）。旧版 Settings → Agent 的代理配置会在首次启动时迁移。
+
+### Google Drive 账户
+
+「通用 → Google Drive」按行显示已连接的账户和授权状态。选择账户行可编辑昵称和设置平板访问权限。账户菜单提供重新授权和断开连接。重新授权时，在浏览器中选择对应的 Google 账户。平板只显示电脑端已允许配对设备访问的账户。
+
+在「同步」选择 Google Drive 后，空账户列表会显示「连接 Google 账号」。授权成功后，当前同步表单会自动选中该账户。内置客户端可用时，连接会打开系统浏览器。没有内置客户端时，可以在通用页配置自己的 OAuth 客户端。
+
+连接后，在桌面研究模式打开知识库，从侧栏展开 Google Drive 浏览和操作文件。设置页继续提供授权、重连、昵称和移动端访问管理。
+
+同步连接控件为 `settings.sync.googleDrive.connect`。通用页使用 `googleDrive.accounts.select.<id>` 选择账户，使用 `googleDrive.account.menu.<id>` 打开菜单。重新授权和断开连接现在分别使用 `googleDrive.account.reconnect.<id>`、`googleDrive.account.disconnect.<id>`。
 
 ### Agent 列表的移除与恢复
 
@@ -63,6 +73,14 @@ MCP 页管理全局的 stdio 与 Streamable HTTP 服务器，显示内置 Agente
 - 材质：`bg-sidebar` / `border-sidebar-border`；选中项滑动高亮（`sidebar-primary`）+ `font-medium`；按压 `scale(0.98)`；方向键在导航项间移动。
 - 内容区：`overscroll-y-contain`；切换分区平滑滚回顶部（尊重 `prefers-reduced-motion`）；pane 进入短时 opacity 交叉淡入。
 - 主题预览卡：选中 inset ring + 按压缩放；slider 带 `aria-valuetext`。
+
+### Agent → 本地嵌入模型
+
+Windows x64 版通过随安装器分发的 llama.cpp b11474 运行 CPU 版，也可优先试 Vulkan。把可信来源的嵌入 GGUF 绝对路径填入「模型文件」，需要投影器的模型同时填写匹配的 GGUF。应用校验并向安装根下 `local-embedding/models` 导入，已位于此目录的同一模型可直接复用；其它路径的原件保留。安装目录必须允许当前用户管理该模型目录。模型及投影器由用户自行提供，安装器只含运行时与许可。
+
+用合成中英文成功探测后才保存选择并切换，取消或失败保留此前可用的选择。下次启动自动恢复，退出释放子进程。可用「切换到外部服务」恢复原 OpenAI 兼容服务配置。macOS、Linux、Windows ARM64 和移动端继续使用已有外部服务能力。论文语义
+
+验证边界（2026-11-30）：0.16.10 工作区在隔离 QA Vault 上通过 CPU 与 Vulkan 加载、合成样本与真实论文库索引、模型与投影器错误回滚；真实库界面搜索在补丁快照前端复验通过（中英文查询、面板重开、与同模型 CLI 排名一致，未复现此前白屏，根因未确认）。补丁只在 `tmp/acceptance/` 快照、未合入共享分支、未发布。索引目前使用 Windows x64 的本地模型。[Library 语义搜索](library.md#论文语义搜索)
 
 ### Agent → Pi（Agentero 托管）
 
@@ -128,10 +146,10 @@ Agent 选择器中的 `Pi (Agentero)` 使用独立供应商和会话目录。本
 - 可访问性：`prefers-reduced-transparency` 下标题栏 / Library 表头退回实色；`prefers-contrast: more` 加深边框。
 - `uiScale`：80%–150% 五档，改 `html` font-size（基数仍为 **16×scale**，与编辑器字号/行距正交；不把根字号改成 13，以免 rem 间距在 Windows 125% 等缩放下整体被压扁）。
 - 字号阶梯（Apple UI 光学字阶，见 `src/index.css` `@theme`；`body` 默认 `text-sm`，PaneHeader / 侧栏 / 底栏 / 顶栏 / Dock / 库表 / Agent chrome 共用）。每档是 **字号 + 行高 + 字距** 一组，不是只改 size：
-  - `text-caption` → **11px**（Caption；行高 1.35，字距 +0.012em；chip / 密集元数据；禁止再写 9/10px）
-  - `text-xs` → **12px**（Callout；行高 1.35，字距 +0.006em；次要控件、快捷键）
-  - `text-sm` → **13px**（Body；行高 ≈1.385，字距 0；主 chrome）
-  - `text-base` → **15px**（Title 3；行高 1.25，字距 −0.012em；设置/对话框标题）
+  - `text-caption` → **12px**（Caption；行高 1.35，字距 +0.012em；chip / 密集元数据；禁止再写 9/10px）
+  - `text-xs` → **13px**（Callout；行高 1.35，字距 +0.006em；次要控件、快捷键）
+  - `text-sm` → **14px**（Body；行高 ≈1.385，字距 0；主 chrome）
+  - `text-base` → **14px**（与 Body 同档；行高 1.25，字距 −0.012em；设置/对话框标题）
   - `text-lg` → **17px**（Title 2；行高 1.2，字距 −0.018em；欢迎页等大标题）
 - 字重：正文 `font-normal`（400）；强调用 `font-medium`（510）/ `font-semibold`（590）；chrome 少用 `font-bold`。可变字体（SF Pro / Geist）吃得到中间档，Segoe 等会落到最近可用字重。
 - 圆角基值 `--radius`：**0.5rem（8px）**；PaneHeader / Dock 页签栏高度：**2.25rem（h-9）**。

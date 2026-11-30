@@ -14,7 +14,10 @@ const host = vi.hoisted(() => ({
 	translateTextStream: vi.fn(),
 }));
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/core/tauri", () => ({
+	isTauri: () => true,
+	isTabletWorkspace: () => false,
+}));
 vi.mock("@/lib/core/bindings", () => ({ commands: host }));
 vi.mock("@tauri-apps/api/core", () => ({ Channel: FakeChannel }));
 

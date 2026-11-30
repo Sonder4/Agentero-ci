@@ -28,6 +28,7 @@ import {
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
 import { logger } from "@/lib/core/logger";
+import { isTabletWorkspace } from "@/lib/core/tauri";
 import { isLibraryVirtualPath } from "@/lib/paper/api";
 import {
 	openLibraryPaper,
@@ -43,6 +44,7 @@ import type { LibraryColumnPref } from "@/lib/settings";
 import { resolveFontFamilyCss } from "@/lib/settings";
 import { patchSettings } from "@/lib/settings/react-store";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
+import { tabletEditorFontSize } from "@/lib/ui/tablet-sizing";
 import { joinVaultPath } from "@/lib/vault";
 import { handleTrashChanged } from "@/lib/vault/actions";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
@@ -51,16 +53,19 @@ import { renameWikiHeadingAction } from "@/lib/wiki/actions";
 import {
 	closePlazaTabs,
 	closeTab,
+	closeTranslationTab,
 	compileTexOnManualSave,
 	ensureLibraryTabPresent,
 	handleActivePanelChange,
 	hydratePlaceholderTabs,
+	openFolderLibrary,
 	openTab,
 	openTabNotes,
 	openTranslationTab,
 	persistFile,
 	persistTextFile,
 	rehydrateMisclassifiedPaperTabs,
+	selectLibrary,
 } from "@/lib/workspace/actions";
 import { registerDockHandle } from "@/lib/workspace/dock-registry";
 import { workspaceModeStore } from "@/lib/workspace/mode";
@@ -314,6 +319,14 @@ export function WorkspaceHost({
 	// Domain callbacks pinned with useCallback so the per-domain prop objects
 	// below keep their identity across host re-renders.
 	const handleRescan = useCallback(() => void rescanLibraryPapers(), []);
+	/** Card-view drill-down: `papers/nlp` focuses the same tab, scoped. */
+	const handleNavigateLibraryFolder = useCallback(
+		(path: string | null) => {
+			if (!path) selectLibrary();
+			else if (vaultPath) openFolderLibrary(joinVaultPath(vaultPath, path));
+		},
+		[vaultPath],
+	);
 	const handleAssetsChanged = useCallback(() => {
 		if (vaultPath) void refreshTree(vaultPath);
 	}, [vaultPath]);
@@ -337,6 +350,7 @@ export function WorkspaceHost({
 			query: libraryQuery,
 			onQueryChange: setLibraryQuery,
 			scopePath: libraryScopePath,
+			onNavigateFolder: handleNavigateLibraryFolder,
 			columns: libraryColumns,
 			onColumnsChange: handleLibraryColumnsChange,
 			rescanning,
@@ -348,6 +362,7 @@ export function WorkspaceHost({
 			libraryLoading,
 			libraryQuery,
 			libraryScopePath,
+			handleNavigateLibraryFolder,
 			libraryColumns,
 			rescanning,
 			handleRescan,
@@ -355,7 +370,8 @@ export function WorkspaceHost({
 	);
 	const editorProps = useMemo(
 		() => ({
-			fontSize: editorFontSize,
+			// Tablet lifts the untouched desktop default to the 16 px body rung.
+			fontSize: tabletEditorFontSize(editorFontSize, isTabletWorkspace()),
 			fontFamily: resolveFontFamilyCss(textFontFamily, "text"),
 			lineHeight: editorLineHeight,
 			showToolbar: showEditorToolbar,
@@ -396,6 +412,7 @@ export function WorkspaceHost({
 			onAsksChange: setTabAsks,
 			onVisualTracesChange: setTabVisualTraces,
 			onOpenTranslationTab: openTranslationTab,
+			onCloseTranslationTab: closeTranslationTab,
 		}),
 		[handleOpenSettings],
 	);
@@ -452,6 +469,7 @@ export function WorkspaceHost({
 				activePanelId={activeTabId}
 				layout={dockLayout}
 				keepMountedIds={keepMountedIds}
+				visiblePanelIds={visiblePanelIds}
 				centerProps={centerProps}
 				onActivePanelChange={handleActivePanelChange}
 				onVisiblePanelIdsChange={handleVisiblePanelIdsChange}

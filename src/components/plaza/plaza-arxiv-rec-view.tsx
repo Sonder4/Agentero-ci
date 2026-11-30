@@ -65,6 +65,7 @@ import {
 } from "@/lib/recommend";
 import type { EmbeddingSettings } from "@/lib/settings";
 import { loadSettings, subscribeSettings } from "@/lib/settings/store";
+import { settingsSectionOnThisDevice } from "@/lib/shell/settings-sections";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { runTranslate } from "@/lib/translate";
 import { getVaultPath } from "@/lib/vault/store";
@@ -442,20 +443,27 @@ function EmptyState({
 			</div>
 		);
 	}
+	// The tablet has no Agent settings: say so instead of offering a dead button.
+	const canOpenSettings = settingsSectionOnThisDevice("agent");
 	if (reason === "noEmbedding") {
 		return (
 			<div className="flex flex-col items-center gap-2 py-10 text-center">
 				<p className="max-w-sm text-muted-foreground text-xs leading-relaxed">
-					{t("plaza.arxivRec.needsEmbedding")}
+					{canOpenSettings
+						? t("plaza.arxivRec.needsEmbedding")
+						: t("plaza.arxivRec.unavailableHere")}
 				</p>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					onClick={() => openSettingsWindow("agent")}
-				>
-					{t("plaza.arxivRec.openSettings")}
-				</Button>
+				{canOpenSettings ? (
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						data-ui-action="plaza.arxivRec.openSettings"
+						onClick={() => openSettingsWindow("agent")}
+					>
+						{t("plaza.arxivRec.openSettings")}
+					</Button>
+				) : null}
 			</div>
 		);
 	}
@@ -463,7 +471,9 @@ function EmptyState({
 		return (
 			<div className="flex flex-col items-center gap-2 py-10 text-center">
 				<p className="max-w-sm text-muted-foreground text-xs leading-relaxed">
-					{t("plaza.arxivRec.probeFailed")}
+					{canOpenSettings
+						? t("plaza.arxivRec.probeFailed")
+						: t("plaza.arxivRec.unavailableHere")}
 				</p>
 				{probeError ? (
 					<p className="max-w-sm text-muted-foreground/70 text-caption leading-relaxed">
@@ -471,18 +481,27 @@ function EmptyState({
 					</p>
 				) : null}
 				<div className="flex items-center gap-2">
-					<Button type="button" variant="outline" size="sm" onClick={onRetry}>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						data-ui-action="plaza.arxivRec.retry"
+						onClick={onRetry}
+					>
 						<RotateCw className="size-3.5" aria-hidden />
 						{t("plaza.arxivRec.retry")}
 					</Button>
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						onClick={() => openSettingsWindow("agent")}
-					>
-						{t("plaza.arxivRec.openSettings")}
-					</Button>
+					{canOpenSettings ? (
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							data-ui-action="plaza.arxivRec.openSettings"
+							onClick={() => openSettingsWindow("agent")}
+						>
+							{t("plaza.arxivRec.openSettings")}
+						</Button>
+					) : null}
 				</div>
 			</div>
 		);

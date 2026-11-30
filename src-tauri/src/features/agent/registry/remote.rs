@@ -68,6 +68,8 @@ pub async fn scan_remote_agents(
 
         entries.push(CatalogEntry {
             dismissed: false,
+            // Remote rows only offer install; the enable switch is local.
+            enabled: false,
             template_id: tmpl.id.clone(),
             name: tmpl.name,
             description: tmpl.description,

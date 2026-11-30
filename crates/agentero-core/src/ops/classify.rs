@@ -40,8 +40,17 @@ pub(super) fn apply(ops: &mut [OpSpec]) {
             continue;
         };
         op.stability = class.stability;
-        op.permission = class.permission;
+        op.permission = if super::is_plugin_operation_forbidden(&op.id) {
+            OpPermission::Reserved
+        } else {
+            class.permission
+        };
         op.since = class.since.to_string();
+        op.plugin_handler = if op.permission == OpPermission::Reserved {
+            None
+        } else {
+            crate::plugins::broker::handler_for(&op.id)
+        };
     }
 }
 
@@ -51,12 +60,27 @@ const TABLE: &[OpClassification] = &[
     spec(
         "vault.create",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::SystemWrite,
     ),
     spec("vault.list", OpStability::Stable, OpPermission::VaultRead),
     spec("paper.list", OpStability::Stable, OpPermission::VaultRead),
     spec("paper.get", OpStability::Stable, OpPermission::VaultRead),
     spec("paper.paths", OpStability::Stable, OpPermission::VaultRead),
+    spec(
+        "paper.semantic.status",
+        OpStability::Internal,
+        OpPermission::VaultRead,
+    ),
+    spec(
+        "paper.semantic.rebuild",
+        OpStability::Internal,
+        OpPermission::CatalogWrite,
+    ),
+    spec(
+        "paper.semantic.query",
+        OpStability::Internal,
+        OpPermission::VaultRead,
+    ),
     spec(
         "paper.set_read",
         OpStability::Stable,
@@ -90,99 +114,88 @@ const TABLE: &[OpClassification] = &[
     spec(
         "paper.delete",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::VaultDelete,
     ),
     spec("paper.move", OpStability::Stable, OpPermission::VaultWrite),
+    spec("paper.add", OpStability::Internal, OpPermission::VaultWrite),
     spec(
-        "paper.add",
-        OpStability::Internal,
-        OpPermission::Unspecified,
+        "net.download",
+        OpStability::Experimental,
+        OpPermission::VaultWrite,
     ),
     spec(
         "paper.download",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::VaultWrite,
     ),
     spec(
         "paper.parse",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::VaultWrite,
     ),
-    spec(
-        "import.id",
-        OpStability::Internal,
-        OpPermission::Unspecified,
-    ),
+    spec("import.id", OpStability::Internal, OpPermission::VaultWrite),
     spec(
         "import.pdf",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::VaultWrite,
     ),
     spec(
         "discover.arxiv",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::NetworkProvider,
     ),
-    spec(
-        "feed.list",
-        OpStability::Internal,
-        OpPermission::Unspecified,
-    ),
-    spec("feed.add", OpStability::Internal, OpPermission::Unspecified),
+    spec("feed.list", OpStability::Internal, OpPermission::SystemRead),
+    spec("feed.add", OpStability::Internal, OpPermission::SystemWrite),
     spec(
         "feed.remove",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::SystemWrite,
     ),
     spec(
         "feed.refresh",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::SystemWrite,
     ),
     spec(
         "feed.items",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::SystemRead,
     ),
     spec(
         "feed.read",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::SystemWrite,
     ),
     spec(
         "export.bib",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::SystemWrite,
     ),
     spec("layout.list", OpStability::Stable, OpPermission::VaultRead),
     spec("layout.get", OpStability::Stable, OpPermission::VaultRead),
-    spec(
-        "mark.list",
-        OpStability::Internal,
-        OpPermission::Unspecified,
-    ),
-    spec("mark.add", OpStability::Internal, OpPermission::Unspecified),
-    spec("mark.get", OpStability::Internal, OpPermission::Unspecified),
+    spec("mark.list", OpStability::Internal, OpPermission::VaultRead),
+    spec("mark.add", OpStability::Internal, OpPermission::VaultWrite),
+    spec("mark.get", OpStability::Internal, OpPermission::VaultRead),
     spec(
         "mark.update",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::VaultWrite,
     ),
     spec(
         "mark.delete",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::VaultDelete,
     ),
     spec(
         "translate",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::NetworkProvider,
     ),
-    spec("doctor", OpStability::Internal, OpPermission::Unspecified),
+    spec("doctor", OpStability::Internal, OpPermission::VaultWrite),
     spec(
         "doctor.wiki",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::VaultWrite,
     ),
     spec(
         "paper.notes.get",
@@ -202,31 +215,29 @@ const TABLE: &[OpClassification] = &[
     spec("file.list", OpStability::Stable, OpPermission::VaultRead),
     spec("file.read", OpStability::Stable, OpPermission::VaultRead),
     spec("file.write", OpStability::Stable, OpPermission::VaultWrite),
-    spec(
-        "file.move",
-        OpStability::Internal,
-        OpPermission::Unspecified,
-    ),
+    spec("file.move", OpStability::Internal, OpPermission::VaultWrite),
     spec(
         "file.delete",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::VaultDelete,
     ),
-    spec("open", OpStability::Internal, OpPermission::Unspecified),
+    spec("open", OpStability::Internal, OpPermission::UiControl),
+    spec("paper.open", OpStability::Internal, OpPermission::UiControl),
+    spec("ui.open", OpStability::Internal, OpPermission::UiControl),
+    spec("ui.close", OpStability::Internal, OpPermission::UiControl),
+    spec("ui.window", OpStability::Internal, OpPermission::UiControl),
+    spec("ui.split", OpStability::Internal, OpPermission::UiControl),
     spec(
-        "paper.open",
+        "ui.screenshot",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::UiControl,
     ),
-    spec("ui.open", OpStability::Internal, OpPermission::Unspecified),
-    spec("ui.close", OpStability::Internal, OpPermission::Unspecified),
     spec(
-        "ui.window",
+        "ui.pdf-export",
         OpStability::Internal,
-        OpPermission::Unspecified,
+        OpPermission::UiControl,
     ),
-    spec("ui.split", OpStability::Internal, OpPermission::Unspecified),
-    spec("describe", OpStability::Internal, OpPermission::Unspecified),
+    spec("describe", OpStability::Internal, OpPermission::VaultRead),
     spec(
         "table.query",
         OpStability::Internal,
@@ -241,5 +252,30 @@ const TABLE: &[OpClassification] = &[
         "table.update_cells",
         OpStability::Internal,
         OpPermission::VaultWrite,
+    ),
+    spec(
+        "oauth.accounts",
+        OpStability::Experimental,
+        OpPermission::OauthAccounts,
+    ),
+    spec(
+        "oauth.setDefault",
+        OpStability::Experimental,
+        OpPermission::OauthAccounts,
+    ),
+    spec(
+        "oauth.reportInsufficientScopes",
+        OpStability::Experimental,
+        OpPermission::OauthAccounts,
+    ),
+    spec(
+        "oauth.connect",
+        OpStability::Experimental,
+        OpPermission::OauthConnect,
+    ),
+    spec(
+        "oauth.disconnect",
+        OpStability::Experimental,
+        OpPermission::OauthConnect,
     ),
 ];

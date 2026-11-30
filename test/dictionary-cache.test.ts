@@ -4,7 +4,10 @@ const files = vi.hoisted(
 	() => new Map<string, { text: string; time: number }>(),
 );
 const fs = vi.hoisted(() => ({ fail: false }));
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/core/tauri", () => ({
+	isTauri: () => true,
+	isTabletWorkspace: () => false,
+}));
 vi.mock("@/lib/vault/path", () => ({
 	joinVaultPath: (...parts: string[]) => parts.join("/"),
 }));

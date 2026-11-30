@@ -4,6 +4,7 @@ import { loadVaultTree } from "@/lib/vault";
 import { refreshTree, vaultStore } from "@/lib/vault/store";
 
 vi.mock("@/lib/core/tauri", () => ({
+	isTabletWorkspace: () => false,
 	isTauri: () => false,
 	isMacOS: () => false,
 	isMobileApp: () => false,

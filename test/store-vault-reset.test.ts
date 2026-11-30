@@ -19,6 +19,7 @@ import { clearUiVaultState, uiStore } from "@/lib/shell/ui-store";
 import { clearWikiVaultState, wikiStore } from "@/lib/wiki/store";
 
 vi.mock("@/lib/core/tauri", () => ({
+	isTabletWorkspace: () => false,
 	isTauri: () => false,
 	isMacOS: () => false,
 	isMobileApp: () => false,

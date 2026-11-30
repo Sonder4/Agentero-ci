@@ -21,6 +21,9 @@
 | [A2A.md](A2A.md) | 第一版是本机 Agent 经已连接的远程 Vault SSH 委派远端 CLI Agent。完整 Agent Card + Task 仍是草稿 |
 | [chatgpt-web-capability-analysis.md](chatgpt-web-capability-analysis.md) | ChatGPT Web 登录态、会话 Markdown、图片资产、Projects、主题和主页的 REA 可行性分析与同页桥接边界。**设计稿，待实现** |
 | [agent-image-search-plugins.md](agent-image-search-plugins.md) | ChatGPT 生图与 DeepSeek 搜索插件。手动操作已接入，保留 Agent MCP 与参考图编辑设计。**部分实现** |
+| [plugin-platform.md](plugin-platform.md) | 开放插件平台：能力全覆盖、联网、声明式与 iframe UI、CLI 指令注册、GUI / CLI / MCP 共用 core broker。**需求与设计稿，待评审** |
+| [code-review-2026-11.md](code-review-2026-11.md) | 2026-11 全量只读代码审查记录：按批次汇总问题、处理状态与对应 issue。**进行中** |
+| [change-record-2026-11-30.md](change-record-2026-11-30.md) | 0.16.10 工作区改动与验收记录：平板密度、SAF 导入/导出、翻译取消、Google Drive 状态、同步、本地嵌入与语义索引的文档落点与验收边界 |
 
 macOS 签名与公证（已实现流程说明）在 [`../test/macos-signing.md`](../test/macos-signing.md)。
 

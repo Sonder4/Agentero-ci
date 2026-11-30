@@ -33,7 +33,6 @@ import {
 import { commands } from "@/lib/core/bindings";
 import { notifyError } from "@/lib/core/notify";
 import { normalizePath } from "@/lib/core/path";
-import { cancelTask } from "@/lib/core/tasks";
 import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { ensureTexBuildEvents, texBuildStore } from "@/lib/tex/build-state";
@@ -41,6 +40,7 @@ import { rememberTexEngine } from "@/lib/tex/engine";
 import { getVaultPath } from "@/lib/vault/store";
 import { compileTexProject } from "@/lib/workspace/actions";
 import {
+	cancelTexBuild,
 	cleanTexAuxFiles,
 	engineChoiceForRoot,
 	initTexEngines,
@@ -342,7 +342,7 @@ export function WritingPdfBar({
 						<DropdownMenuSeparator />
 						<DropdownMenuLabel>{t("fileTree.latexEngine")}</DropdownMenuLabel>
 						{engineChoice?.locked ? (
-							<DropdownMenuLabel className="text-[11px] font-normal">
+							<DropdownMenuLabel className="text-caption font-normal">
 								{t("latexPanel.engineFromFile")}
 							</DropdownMenuLabel>
 						) : null}
@@ -397,7 +397,8 @@ export function WritingPdfBar({
 						{snapshot?.status === "running" && snapshot.jobId ? (
 							<DropdownMenuItem
 								onSelect={() => {
-									if (snapshot.jobId) cancelTask(snapshot.jobId);
+									if (snapshot.jobId)
+										void cancelTexBuild(rootFile, snapshot.jobId);
 								}}
 							>
 								<Square aria-hidden />

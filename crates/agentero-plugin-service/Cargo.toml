@@ -1,0 +1,14 @@
+[package]
+name = "agentero-plugin-service"
+version = "0.16.11"
+edition = "2021"
+publish = false
+
+[dependencies]
+agentero-core = { path = "../agentero-core" }
+agentero-plugin-host = { path = "../agentero-plugin-host" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+tokio = { workspace = true, features = ["rt", "time", "macros"] }
+tokio-util = { version = "0.7", features = ["rt"] }

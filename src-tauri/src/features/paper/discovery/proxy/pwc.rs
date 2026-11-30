@@ -376,6 +376,7 @@ static SITE: SiteProxy = SiteProxy {
     origin: ORIGIN,
     user_agent: USER_AGENT,
     rewrite,
+    rewrite_script: None,
 };
 
 /// Sign-in starts at this same-origin path, which then 302s to Hugging Face.

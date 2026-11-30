@@ -66,3 +66,21 @@ export function isMobileApp(): boolean {
 		(platform === "MacIntel" && navigator.maxTouchPoints > 1)
 	);
 }
+
+export const TABLET_MIN_SHORT_EDGE_DP = 600;
+
+/** Form factor stays the same when the window shrinks or the tablet rotates. */
+export function isTabletWorkspace(): boolean {
+	if (
+		typeof window === "undefined" ||
+		typeof navigator === "undefined" ||
+		!/Android/.test(navigator.userAgent)
+	)
+		return false;
+	if (new URLSearchParams(window.location.search).get("mobilePreview") === "1")
+		return false;
+	return (
+		Math.min(window.screen.width, window.screen.height) >=
+		TABLET_MIN_SHORT_EDGE_DP
+	);
+}

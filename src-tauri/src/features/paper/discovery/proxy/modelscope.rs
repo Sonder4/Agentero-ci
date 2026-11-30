@@ -12,10 +12,86 @@
 //!
 //! Request plumbing lives in [`crate::features::paper::discovery::proxy`].
 
+use base64::Engine as _;
+use tauri::http::{header, Method, Request, StatusCode};
+
 use crate::features::paper::discovery::proxy::SiteProxy;
 
 const ORIGIN: &str = "https://modelscope.cn";
 const USER_AGENT: &str = "agentero/0.6 (+https://github.com/poco-ai/agentero)";
+
+/// Android WebView hands custom protocols no request body (tauri-apps/wry#1448),
+/// so [`BODY_BRIDGE`] repeats it, base64-encoded, in this header.
+const BODY_HEADER: &str = "x-agentero-body";
+/// Paper list queries are a few hundred bytes of JSON. Keep in step with the
+/// limit in [`BODY_BRIDGE`].
+const MAX_BODY_BYTES: usize = 64 * 1024;
+/// Where Android serves this proxy; the only pages allowed to send a body.
+const ANDROID_ORIGINS: [&str; 2] = [
+    "http://agentero-modelscope.localhost",
+    "https://agentero-modelscope.localhost",
+];
+
+/// Installed ahead of the site's scripts, on Android only. It copies the text
+/// body of same-origin `/api/` writes into [`BODY_HEADER`].
+const BODY_BRIDGE: &str = r##"<script>
+(function () {
+  var HEADER = "x-agentero-body";
+  var LIMIT = 65536;
+  var carries = function (method, url) {
+    if (!/^(POST|PUT|PATCH)$/i.test(method || "")) return false;
+    try {
+      var target = new URL(url, location.href);
+      return target.origin === location.origin && target.pathname.indexOf("/api/") === 0;
+    } catch (e) {
+      return false;
+    }
+  };
+  var encode = function (text) {
+    var bytes = new TextEncoder().encode(text);
+    if (!bytes.length || bytes.length > LIMIT) return null;
+    var binary = "";
+    for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary);
+  };
+  var open = XMLHttpRequest.prototype.open;
+  var send = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    this.agenteroCarriesBody = carries(method, url);
+    return open.apply(this, arguments);
+  };
+  XMLHttpRequest.prototype.send = function (body) {
+    if (this.agenteroCarriesBody) {
+      var text = typeof body === "string" || body instanceof URLSearchParams ? String(body) : "";
+      var encoded = encode(text);
+      if (encoded) this.setRequestHeader(HEADER, encoded);
+    }
+    return send.apply(this, arguments);
+  };
+  var nativeFetch = window.fetch;
+  window.fetch = function (input, init) {
+    var isRequest = typeof Request === "function" && input instanceof Request;
+    var method = (init && init.method) || (isRequest ? input.method : "GET");
+    if (!carries(method, isRequest ? input.url : String(input))) {
+      return nativeFetch.apply(this, arguments);
+    }
+    var request;
+    try {
+      request = new Request(input, init);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+    return request
+      .clone()
+      .text()
+      .then(function (text) {
+        var encoded = encode(text);
+        if (encoded) request.headers.set(HEADER, encoded);
+        return nativeFetch.call(window, request);
+      });
+  };
+})();
+</script>"##;
 
 /// Hides the site chrome, reports navigations, hands off everything that leaves
 /// the paper feed, and adds an `[入库]` action to every paper.
@@ -667,10 +743,65 @@ fn rewrite_html(html: &str) -> String {
         .replace("='//", "='https://")
         // `window.publicPath = "//g.alicdn.com/sail-web/maas/<version>/"`.
         .replace("= \"//", "= \"https://");
-    match absolute.find("</head>") {
+    let page = match absolute.find("</head>") {
         Some(_) => absolute.replacen("</head>", &format!("{NAV_BRIDGE}</head>"), 1),
         None => format!("{NAV_BRIDGE}{absolute}"),
+    };
+    if cfg!(target_os = "android") {
+        insert_body_bridge(&page)
+    } else {
+        page
     }
+}
+
+/// Put [`BODY_BRIDGE`] first in `<head>` so it wraps `fetch` and
+/// `XMLHttpRequest` before any site script can keep a reference to them.
+fn insert_body_bridge(page: &str) -> String {
+    let after_head = ["<head>", "<head "].iter().find_map(|tag| {
+        let start = page.find(tag)?;
+        Some(start + page[start..].find('>')? + 1)
+    });
+    match after_head {
+        Some(at) => format!("{}{BODY_BRIDGE}{}", &page[..at], &page[at..]),
+        None => format!("{BODY_BRIDGE}{page}"),
+    }
+}
+
+/// Rebuild the body an Android request carries in [`BODY_HEADER`].
+///
+/// The upstream host is fixed by [`SITE`]. This further limits the header to
+/// writes under `/api/` that come from this proxy's own pages, and caps it at
+/// [`MAX_BODY_BYTES`].
+fn restore_body(mut request: Request<Vec<u8>>) -> Result<Request<Vec<u8>>, StatusCode> {
+    let Some(encoded) = request.headers_mut().remove(BODY_HEADER) else {
+        return Ok(request);
+    };
+    let headers = request.headers();
+    let text = |name: header::HeaderName| headers.get(name).and_then(|v| v.to_str().ok());
+    let own_page = match (text(header::ORIGIN), text(header::REFERER)) {
+        (Some(origin), _) => ANDROID_ORIGINS.contains(&origin),
+        (None, Some(referer)) => ANDROID_ORIGINS.iter().any(|origin| {
+            referer
+                .strip_prefix(origin)
+                .is_some_and(|rest| rest.starts_with('/'))
+        }),
+        (None, None) => false,
+    };
+    let writes = [Method::POST, Method::PUT, Method::PATCH].contains(request.method());
+    if !own_page || !writes || !request.uri().path().starts_with("/api/") {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    if encoded.len() > MAX_BODY_BYTES.div_ceil(3) * 4 {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    let body = base64::engine::general_purpose::STANDARD
+        .decode(encoded.as_bytes())
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    if body.len() > MAX_BODY_BYTES {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    *request.body_mut() = body;
+    Ok(request)
 }
 
 static SITE: SiteProxy = SiteProxy {
@@ -678,9 +809,25 @@ static SITE: SiteProxy = SiteProxy {
     origin: ORIGIN,
     user_agent: USER_AGENT,
     rewrite: rewrite_html,
+    rewrite_script: None,
 };
 
-pub fn handle(request: tauri::http::Request<Vec<u8>>, responder: tauri::UriSchemeResponder) {
+pub fn handle(request: Request<Vec<u8>>, responder: tauri::UriSchemeResponder) {
+    let request = if cfg!(target_os = "android") {
+        match restore_body(request) {
+            Ok(request) => request,
+            Err(status) => {
+                log::warn!(
+                    target: "agentero::site_proxy",
+                    "ModelScope request body rejected: {status}"
+                );
+                crate::features::paper::discovery::proxy::reject(status, responder);
+                return;
+            }
+        }
+    } else {
+        request
+    };
     crate::features::paper::discovery::proxy::handle(&SITE, request, responder);
 }
 

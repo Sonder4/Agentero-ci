@@ -650,7 +650,7 @@ export function SelectionCard({
 		? { duration: 0 }
 		: { type: "spring" as const, bounce: 0, duration: 0.35 };
 	const titleNode = (
-		<span className="min-w-0 flex-1 truncate font-semibold text-[13px] text-foreground tracking-[-0.01em]">
+		<span className="min-w-0 flex-1 truncate font-semibold text-sm text-foreground tracking-[-0.01em]">
 			{title}
 		</span>
 	);

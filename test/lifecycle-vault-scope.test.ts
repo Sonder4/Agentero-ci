@@ -56,7 +56,10 @@ vi.mock("@/lib/core/bindings", () => ({
 		get: () => ({ listen: vi.fn(async () => vi.fn()) }),
 	}),
 }));
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/core/tauri", () => ({
+	isTauri: () => true,
+	isTabletWorkspace: () => false,
+}));
 vi.mock("@/lib/core/logger", () => ({
 	logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));

@@ -1,3 +1,8 @@
+import {
+	bridgeRelativePath,
+	currentBridgeVault,
+	isBridgeVaultPath,
+} from "@/lib/bridge/vault-scope";
 import { commands, type VaultTreeNode_Serialize } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
@@ -200,12 +205,22 @@ type TreeAdapter = {
  */
 export function isPathMissingError(error: unknown): boolean {
 	const msg = errorText(error).toLowerCase();
-	return (
+	if (
 		msg.includes("no such file") ||
 		msg.includes("nosuchfile") ||
 		msg.includes("not found") ||
 		msg.includes("enoent") ||
 		msg.includes("does not exist")
+	) {
+		return true;
+	}
+	// Windows: the FS plugin forwards Rust's io error text, which is localized
+	// (`系统找不到指定的文件。 (os error 2)`) except for the numeric code.
+	// 2 = ERROR_FILE_NOT_FOUND, 3 = ERROR_PATH_NOT_FOUND.
+	return (
+		/\bos error:? ?(2|3)\b/.test(msg) ||
+		msg.includes("cannot find the file specified") ||
+		msg.includes("cannot find the path specified")
 	);
 }
 
@@ -374,16 +389,20 @@ async function buildDirNode(
 
 /** Map Host `vault_tree_build` / `vault_tree_children` nodes to `FileNode`s,
  *  sorting each level like {@link sortNodes}. */
-function mapHostTreeNodes(nodes: VaultTreeNode_Serialize[]): FileNode[] {
+function mapHostTreeNodes(
+	nodes: VaultTreeNode_Serialize[],
+	mapPath = (path: string) => path,
+): FileNode[] {
 	return sortNodes(
 		nodes.map((n) => {
+			const path = mapPath(n.path);
 			const node: FileNode = {
-				id: n.path,
+				id: path,
 				name: n.name,
-				path: n.path,
+				path,
 				kind: n.kind === "directory" ? "directory" : "file",
 			};
-			if (n.children) node.children = mapHostTreeNodes(n.children);
+			if (n.children) node.children = mapHostTreeNodes(n.children, mapPath);
 			if (n.childrenPending != null) node.childrenPending = n.childrenPending;
 			if (n.hasTex != null) node.hasTex = n.hasTex;
 			if (n.needsSource != null) node.needsSource = n.needsSource;
@@ -400,6 +419,15 @@ export async function listVaultDirChildren(
 	rootPath: string,
 	dirAbsPath: string,
 ): Promise<FileNode[]> {
+	if (isBridgeVaultPath(rootPath)) {
+		const vault = currentBridgeVault(rootPath);
+		const nodes = await callApiResult(() =>
+			commands.vaultTreeChildren(rootPath, dirAbsPath),
+		);
+		return mapHostTreeNodes(nodes, (path) =>
+			joinRemotePath(rootPath, bridgeRelativePath(path, vault)),
+		);
+	}
 	if (isRemoteVaultHandle(rootPath)) {
 		const rel = remoteRelFromJoined(rootPath, dirAbsPath);
 		// Expanding a non-eager folder: only one more level; subdirs stay pending.
@@ -630,6 +658,15 @@ export function collectWikiTargetRelPaths(
  */
 export async function loadVaultTree(rootPath: string): Promise<FileNode[]> {
 	return perfOp("vault_tree_build", async () => {
+		if (isBridgeVaultPath(rootPath)) {
+			const vault = currentBridgeVault(rootPath);
+			const nodes = await callApiResult(() =>
+				commands.vaultTreeBuild(rootPath),
+			);
+			return mapHostTreeNodes(nodes, (path) =>
+				joinRemotePath(rootPath, bridgeRelativePath(path, vault)),
+			);
+		}
 		if (isRemoteVaultHandle(rootPath)) {
 			return buildTree(remoteTreeAdapter(rootPath), rootPath, "");
 		}

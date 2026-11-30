@@ -1,50 +1,75 @@
-import { useState } from "react";
+import { Ellipsis, Plus } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	SettingsGroup,
 	SettingsRow,
 } from "@/components/settings/settings-layout";
 import { Button } from "@/components/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
 import {
 	type DriveAccount,
 	gdriveConnect,
+	gdriveConnectFailureKey,
 	gdriveDisconnect,
+	gdriveHasBuiltinClient,
 	gdriveRename,
 	gdriveSetMobileAccess,
 } from "@/lib/google-drive/api";
-import { DriveAccountSelect, useDriveAccounts } from "./drive-accounts";
-import { GoogleDriveBrowser } from "./google-drive-browser";
+import { useDriveAccounts } from "./drive-accounts";
 
-export function GoogleDriveSettingsBlock({
-	vaultPath,
-}: {
-	vaultPath: string | null;
-}) {
+export function GoogleDriveSettingsBlock() {
 	const { t } = useTranslation("settings");
 	const { accounts, setAccounts, loading, reload } = useDriveAccounts();
+	// `null` until the host reports whether this build ships a Google client.
+	const [builtinClient, setBuiltinClient] = useState<boolean | null>(null);
 	const [configuring, setConfiguring] = useState(false);
 	const [clientId, setClientId] = useState("");
 	const [clientSecret, setClientSecret] = useState("");
 	const [selectedId, setSelectedId] = useState("");
 	const [nickname, setNickname] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
+	useEffect(() => {
+		let alive = true;
+		void gdriveHasBuiltinClient()
+			.then((has) => {
+				if (alive) setBuiltinClient(has);
+			})
+			.catch(() => {
+				// An unreadable flag behaves like "no built-in client": the pane
+				// keeps the own-credentials path available.
+				if (alive) setBuiltinClient(false);
+			});
+		return () => {
+			alive = false;
+		};
+	}, []);
 	const selected =
 		accounts.find((item) => item.id === selectedId) ?? accounts[0];
 	const draft = nickname ?? selected?.nickname ?? "";
 
-	const run = async (operation: () => Promise<void>, failure: string) => {
+	const run = async (
+		operation: () => Promise<void>,
+		failure: string | ((error: unknown) => string),
+	) => {
 		setBusy(true);
 		try {
 			await operation();
-		} catch {
-			notifyError(failure);
+		} catch (error) {
+			notifyError(typeof failure === "string" ? failure : failure(error));
 		} finally {
 			setBusy(false);
 		}
 	};
+	const connectFailure = (error: unknown) => t(gdriveConnectFailureKey(error));
 	const upsert = (account: DriveAccount) => {
 		setAccounts((current) =>
 			current.some((item) => item.id === account.id)
@@ -54,7 +79,16 @@ export function GoogleDriveSettingsBlock({
 		setSelectedId(account.id);
 		setNickname(null);
 	};
-	const connect = () => {
+	/** One-click connect through the host's built-in Google client. */
+	const connectOneClick = () => {
+		void run(async () => {
+			upsert(await gdriveConnect());
+			setConfiguring(false);
+			notifySuccess(t("googleDrive.connected"));
+		}, connectFailure);
+	};
+	/** Connect with the user's own OAuth client (advanced / legacy path). */
+	const connectWithOwnClient = () => {
 		const secret = clientSecret.trim();
 		setClientSecret("");
 		void run(async () => {
@@ -62,16 +96,149 @@ export function GoogleDriveSettingsBlock({
 			setClientId("");
 			setConfiguring(false);
 			notifySuccess(t("googleDrive.connected"));
-		}, t("googleDrive.connectFailed"));
+		}, connectFailure);
 	};
 
 	return (
 		<SettingsGroup>
 			<SettingsRow
 				label={t("googleDrive.title")}
-				description={t("googleDrive.setup")}
+				description={
+					builtinClient
+						? t("googleDrive.setupOneClick")
+						: t("googleDrive.setupNoBuiltin")
+				}
 			>
-				<div className="flex items-center gap-2">
+				<Button
+					type="button"
+					size="sm"
+					variant="ghost"
+					disabled={busy || loading}
+					data-ui-action="googleDrive.accounts.refresh"
+					onClick={reload}
+				>
+					{t("googleDrive.refresh")}
+				</Button>
+			</SettingsRow>
+			<h3 className="px-4 pt-3 font-medium text-sm">
+				{t("googleDrive.connectedAccounts")}
+			</h3>
+			{accounts.length ? (
+				<ul className="divide-y px-4">
+					{accounts.map((account) => (
+						<li key={account.id} className="flex items-center gap-2 py-1">
+							<Button
+								type="button"
+								variant="ghost"
+								className="h-auto min-w-0 flex-1 justify-start px-2 py-2 text-start"
+								aria-pressed={selected?.id === account.id}
+								data-ui-action={`googleDrive.accounts.select.${account.id}`}
+								disabled={busy || loading}
+								onClick={() => {
+									setSelectedId(account.id);
+									setNickname(null);
+								}}
+							>
+								<span
+									aria-hidden="true"
+									className="grid size-8 shrink-0 place-items-center rounded-full bg-muted"
+								>
+									{Array.from(
+										account.nickname || account.label,
+									)[0]?.toUpperCase()}
+								</span>
+								<span className="min-w-0">
+									{account.nickname ? (
+										<span className="block truncate">{account.nickname}</span>
+									) : null}
+									<span className="block truncate">{account.label}</span>
+									{account.status === "expired" ? (
+										<span className="block text-muted-foreground text-xs">
+											{t("googleDrive.accountExpired")}
+										</span>
+									) : null}
+								</span>
+							</Button>
+							<DropdownMenu>
+								<DropdownMenuTrigger asChild>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon"
+										aria-label={t("googleDrive.accountMenu", {
+											account: account.label,
+										})}
+										data-ui-action={`googleDrive.account.menu.${account.id}`}
+										disabled={busy || loading}
+									>
+										<Ellipsis aria-hidden="true" />
+									</Button>
+								</DropdownMenuTrigger>
+								<DropdownMenuContent align="end">
+									<DropdownMenuItem
+										data-ui-action={`googleDrive.account.reconnect.${account.id}`}
+										onSelect={() => {
+											if (builtinClient === false) {
+												setConfiguring(true);
+											} else {
+												connectOneClick();
+											}
+										}}
+									>
+										{t("googleDrive.reauthorize")}
+									</DropdownMenuItem>
+									<DropdownMenuItem
+										data-ui-action={`googleDrive.account.disconnect.${account.id}`}
+										onSelect={() =>
+											void run(async () => {
+												await gdriveDisconnect(account.id);
+												setAccounts((items) =>
+													items.filter((item) => item.id !== account.id),
+												);
+												if (selected?.id === account.id) {
+													setSelectedId("");
+													setNickname(null);
+												}
+											}, t("googleDrive.operationFailed"))
+										}
+									>
+										{t("googleDrive.disconnect")}
+									</DropdownMenuItem>
+								</DropdownMenuContent>
+							</DropdownMenu>
+						</li>
+					))}
+				</ul>
+			) : (
+				<p role="status" className="px-4 py-2 text-muted-foreground text-sm">
+					{t(loading ? "googleDrive.loading" : "googleDrive.noAccountsYet")}
+				</p>
+			)}
+			<div className="px-4 pb-3">
+				<Button
+					type="button"
+					variant="ghost"
+					className="w-full justify-start"
+					disabled={busy || loading || builtinClient === null}
+					data-ui-action="settings.plugins.googleDrive.connect"
+					onClick={connectOneClick}
+				>
+					<Plus aria-hidden="true" />
+					{t(
+						accounts.length
+							? "googleDrive.connectAnother"
+							: "googleDrive.connectGoogleAccount",
+					)}
+				</Button>
+				<p className="mt-1 text-muted-foreground text-xs">
+					{t("googleDrive.connectedAccountsHint")}
+				</p>
+			</div>
+			{builtinClient === false || configuring ? (
+				<SettingsRow
+					label={t("googleDrive.useOwnClient")}
+					description={t("googleDrive.useOwnClientHint")}
+				>
 					<Button
 						type="button"
 						size="sm"
@@ -86,18 +253,8 @@ export function GoogleDriveSettingsBlock({
 					>
 						{t("googleDrive.configure")}
 					</Button>
-					<Button
-						type="button"
-						size="sm"
-						variant="ghost"
-						disabled={busy || loading}
-						data-ui-action="googleDrive.accounts.refresh"
-						onClick={reload}
-					>
-						{t("googleDrive.refresh")}
-					</Button>
-				</div>
-			</SettingsRow>
+				</SettingsRow>
+			) : null}
 			{configuring ? (
 				<>
 					<SettingsRow
@@ -136,37 +293,32 @@ export function GoogleDriveSettingsBlock({
 								busy || loading || !clientId.trim() || !clientSecret.trim()
 							}
 							data-ui-action="googleDrive.connect.signIn"
-							onClick={connect}
+							onClick={connectWithOwnClient}
 						>
 							{t("googleDrive.connect")}
 						</Button>
 					</SettingsRow>
 				</>
 			) : null}
-			<SettingsRow
-				label={t("googleDrive.account")}
-				description={loading ? t("googleDrive.loading") : undefined}
-			>
-				<DriveAccountSelect
-					accounts={accounts}
-					value={selected?.id ?? ""}
-					onChange={(id) => {
-						setSelectedId(id);
-						setNickname(null);
-					}}
-					disabled={busy || loading}
-					action="googleDrive.accounts.select"
-				/>
-			</SettingsRow>
 			{selected ? (
 				<>
 					<SettingsRow
 						label={t("googleDrive.nickname")}
 						htmlFor="google-drive-nickname"
 						description={
-							selected.needsReconnect
-								? t("googleDrive.needsReconnect")
-								: undefined
+							selected.status === "expired"
+								? t(
+										selected.expiredReason === "clientChanged"
+											? "googleDrive.expiredClientChanged"
+											: selected.expiredReason === "missingToken"
+												? "googleDrive.expiredMissingToken"
+												: selected.expiredReason === "clientRejected"
+													? "googleDrive.expiredClientRejected"
+													: "googleDrive.needsReconnect",
+									)
+								: selected.scopeStale
+									? t("googleDrive.scopeStale")
+									: undefined
 						}
 					>
 						<div className="flex flex-wrap items-center gap-2">
@@ -192,25 +344,6 @@ export function GoogleDriveSettingsBlock({
 							>
 								{t("googleDrive.rename")}
 							</Button>
-							<Button
-								type="button"
-								size="sm"
-								variant="ghost"
-								disabled={busy || loading}
-								data-ui-action="googleDrive.account.disconnect"
-								onClick={() =>
-									void run(async () => {
-										await gdriveDisconnect(selected.id);
-										setAccounts((items) =>
-											items.filter((item) => item.id !== selected.id),
-										);
-										setSelectedId("");
-										setNickname(null);
-									}, t("googleDrive.operationFailed"))
-								}
-							>
-								{t("googleDrive.disconnect")}
-							</Button>
 						</div>
 					</SettingsRow>
 					<SettingsRow
@@ -229,13 +362,10 @@ export function GoogleDriveSettingsBlock({
 							}
 						/>
 					</SettingsRow>
-					{!selected.needsReconnect ? (
-						<GoogleDriveBrowser
-							key={JSON.stringify([selected.id, vaultPath])}
-							accountId={selected.id}
-							vaultPath={vaultPath}
-							disabled={busy || loading}
-						/>
+					{accounts.some((account) => account.status === "connected") ? (
+						<p className="text-sm text-muted-foreground">
+							{t("googleDrive.sidebarHint")}
+						</p>
 					) : null}
 				</>
 			) : null}

@@ -13,6 +13,10 @@ pub fn run(op: Option<&str>, globals: &GlobalOpts) -> Result<Value, CliError> {
             let style = globals.style;
             let mut v = json!({ "ops": to_value(&summaries)? });
             if let Some(obj) = v.as_object_mut() {
+                let plugins = super::plugin::descriptions().unwrap_or_default();
+                if let Some(ops) = obj.get_mut("ops").and_then(Value::as_array_mut) {
+                    ops.extend(plugins.iter().cloned());
+                }
                 let mut lines = vec![format!(
                     "{} {} curated ops — pass an id for full input/output schema",
                     style.key("describe"),
@@ -29,6 +33,13 @@ pub fn run(op: Option<&str>, globals: &GlobalOpts) -> Result<Value, CliError> {
                         style.bright_blue(&s.id),
                         s.summary,
                         style.dim(&mcp)
+                    ));
+                }
+                for plugin in plugins {
+                    lines.push(format!(
+                        "  {}  {}",
+                        plugin["id"].as_str().unwrap_or(""),
+                        plugin["summary"].as_str().unwrap_or("")
                     ));
                 }
                 obj.insert("lines".into(), json!(lines));
@@ -63,6 +74,13 @@ pub fn run(op: Option<&str>, globals: &GlobalOpts) -> Result<Value, CliError> {
                 Ok(v)
             }
             None => {
+                if let Some(plugin) = super::plugin::descriptions()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|plugin| plugin["id"].as_str() == Some(id))
+                {
+                    return Ok(plugin);
+                }
                 let suggestions = ops::suggest(id);
                 let hint = if suggestions.is_empty() {
                     format!("unknown op '{id}' — run `agentero describe --json` for the catalog")

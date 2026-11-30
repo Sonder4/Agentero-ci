@@ -39,6 +39,10 @@ const BUILD_ENV_KEYS: &[&str] = &[
     "AGENTERO_BUILTIN_TRANSLATE_MODEL",
     "AGENTERO_BUILTIN_EMBEDDING_MODEL",
     "AGENTERO_BUILTIN_OCR_MODEL",
+    // Google Drive one-click sign-in. Absent, the build has no built-in client
+    // and the pane falls back to the user's own OAuth client.
+    "AGENTERO_GDRIVE_CLIENT_ID",
+    "AGENTERO_GDRIVE_CLIENT_SECRET",
 ];
 
 /// Forward the build-time variables to `rustc`. An explicit env var wins;

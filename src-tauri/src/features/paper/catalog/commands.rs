@@ -81,7 +81,7 @@ pub async fn paper_open_bundle(
     .await)
 }
 
-fn paper_open_bundle_inner(
+pub(crate) fn paper_open_bundle_inner(
     vault: &Path,
     path_raw: &str,
     cache: Option<&CapsCache>,

@@ -1,12 +1,19 @@
 import { useEffect } from "react";
+import i18n from "@/i18n";
 import { commands, events, type UiRequestPayload } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
+import { notifyError } from "@/lib/core/notify";
 import { isMobileApp, isTauri } from "@/lib/core/tauri";
 import { activateHintTarget } from "@/lib/keyboard/hint-activate";
 import { topKeyboardModal } from "@/lib/keyboard/ownership";
+import type { PdfTranslationExport } from "@/lib/pdf/reflow/scripted-export";
 import {
+	type ControlSnapshot,
 	fail,
+	hasPredicates,
+	type JudgeSpec,
+	judgeControls,
 	matchControls,
 	selectControl,
 	UiActionError,
@@ -33,9 +40,23 @@ const LOCAL_ACTIONS = new Set([
 	"key",
 	"fill",
 	"wait",
+	"assert",
 	"slide",
 	"scroll",
+	"pdf-export",
 ]);
+
+const pdfExports = new WeakMap<HTMLElement, PdfTranslationExport>();
+
+export function registerDesktopPdfExport(
+	element: HTMLElement,
+	run: PdfTranslationExport,
+) {
+	pdfExports.set(element, run);
+	return () => {
+		if (pdfExports.get(element) === run) pdfExports.delete(element);
+	};
+}
 
 export function isDesktopUiAction(action: string): boolean {
 	return LOCAL_ACTIONS.has(action);
@@ -170,6 +191,9 @@ function controlState(element: HTMLElement): ControlState | undefined {
 		element.getAttribute("role") === "combobox"
 	) {
 		state.value = element.innerText.trim().slice(0, 200);
+	} else if (element.dataset.uiValue != null) {
+		// Read-only probes such as `shell.theme.current` publish their value here.
+		state.value = element.dataset.uiValue.slice(0, 200);
 	}
 	if (document.activeElement === element) state.focused = true;
 	return Object.keys(state).length ? state : undefined;
@@ -385,19 +409,124 @@ async function scrollControl(target: string, occurrence?: number) {
 	};
 }
 
-type WaitSpec = { target: string; gone?: boolean; timeoutMs: number };
+type WaitSpec = {
+	target: string;
+	gone?: boolean;
+	timeoutMs: number;
+	state?: Record<string, string>;
+	text?: string;
+	count?: number;
+	occurrence?: number;
+	inViewport?: boolean;
+	/** `ui assert`: judge once instead of polling. */
+	once?: boolean;
+};
 
-async function waitForControl({ target, gone = false, timeoutMs }: WaitSpec) {
+/** Script-facing snapshot of one control; reused by wait, assert, fill, select. */
+export function controlSnapshot(control: {
+	id?: string;
+	label: string;
+	element: HTMLElement;
+}): ControlSnapshot {
+	const { id, label, element } = control;
+	return {
+		id,
+		label,
+		role: controlRole(element),
+		state: controlState(element),
+		disabled: isDisabled(element),
+		visible: Boolean(controlPoint(element)),
+	};
+}
+
+const JUDGE_SAMPLE = 5;
+
+function judgeSpec(spec: WaitSpec): JudgeSpec {
+	return {
+		state: spec.state,
+		text: spec.text,
+		visible: spec.gone || spec.inViewport,
+		count: spec.count,
+		gone: spec.gone,
+		occurrence: spec.occurrence,
+	};
+}
+
+/** Disabled controls only count when a predicate asks about `disabled`. */
+function judgeNow(spec: WaitSpec) {
+	const pool =
+		spec.state && "disabled" in spec.state
+			? renderedControls()
+			: availableControls();
+	// A mounted control that cannot be hit is already absent from `ui actions`.
+	// Filter before ID/label and occurrence resolution, as in that listing.
+	const candidates = spec.gone ? visibleControls(pool) : pool;
+	return judgeControls(
+		matchControls(candidates, spec.target).map(controlSnapshot),
+		judgeSpec(spec),
+	);
+}
+
+async function waitForPredicates(spec: WaitSpec) {
+	const { target, timeoutMs, once = false } = spec;
+	const started = Date.now();
+	const deadline = started + timeoutMs;
+	for (;;) {
+		const verdict = judgeNow(spec);
+		const elapsedMs = Date.now() - started;
+		if (verdict.pass) {
+			const matched = verdict.matched.length;
+			return {
+				action: once ? "assert" : "wait",
+				target,
+				...(once
+					? { assert: { pass: true, matched } }
+					: { gone: Boolean(spec.gone), elapsedMs }),
+				controls: verdict.matched,
+				lines: [
+					once
+						? `"${target}" assertion passed (${matched} matched)`
+						: `"${target}" satisfied the condition after ${elapsedMs} ms`,
+				],
+			};
+		}
+		const left = deadline - Date.now();
+		if (once || left <= 0) {
+			const details = {
+				expected: { target, ...judgeSpec(spec) },
+				matched: verdict.matched.length,
+				actual: verdict.candidates.slice(0, JUDGE_SAMPLE),
+			};
+			if (once)
+				fail(
+					"assert_failed",
+					`"${target}" did not satisfy the assertion (${verdict.candidates.length} candidate(s)).`,
+					details,
+				);
+			fail(
+				"wait_timeout",
+				`Timed out after ${timeoutMs} ms waiting for "${target}" to satisfy the condition.`,
+				details,
+			);
+		}
+		await sleep(Math.min(100, left));
+	}
+}
+
+async function waitForControl(spec: WaitSpec) {
+	if (spec.once || hasPredicates(judgeSpec(spec)))
+		return waitForPredicates(spec);
+	const { target, timeoutMs } = spec;
 	const started = Date.now();
 	const deadline = started + timeoutMs;
 	for (;;) {
 		const matches = matchingControls(target);
-		if (gone ? !matches.length : matches.length) {
+		if (matches.length) {
 			const elapsedMs = Date.now() - started;
 			return {
 				action: "wait",
 				target,
-				gone,
+				gone: false,
 				elapsedMs,
 				controls: matches.map(({ id, label, element }) => ({
 					id,
@@ -406,18 +535,14 @@ async function waitForControl({ target, gone = false, timeoutMs }: WaitSpec) {
 					state: controlState(element),
 					visible: Boolean(controlPoint(element)),
 				})),
-				lines: [
-					gone
-						? `"${target}" is gone after ${elapsedMs} ms`
-						: `"${target}" is present after ${elapsedMs} ms`,
-				],
+				lines: [`"${target}" is present after ${elapsedMs} ms`],
 			};
 		}
 		const left = deadline - Date.now();
 		if (left <= 0)
 			fail(
 				"wait_timeout",
-				`Timed out after ${timeoutMs} ms waiting for "${target}" to ${gone ? "disappear" : "appear"}.`,
+				`Timed out after ${timeoutMs} ms waiting for "${target}" to appear.`,
 			);
 		await sleep(Math.min(100, left));
 	}
@@ -561,7 +686,7 @@ function dispatchKey(chord: string) {
 			"invalid_key_chord",
 			"Expected a key chord such as Ctrl+f or Shift+ArrowRight.",
 		);
-	const key = rawKey === "Plus" ? "+" : rawKey;
+	const key = rawKey === "Plus" ? "+" : rawKey === "Space" ? " " : rawKey;
 	const code = /^[a-z]$/i.test(key)
 		? `Key${key.toUpperCase()}`
 		: /^\d$/.test(key)
@@ -641,7 +766,7 @@ function fillFocusedInput(value: string): void {
 	field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-async function runDesktopAction(request: UiRequestPayload) {
+export async function runDesktopAction(request: UiRequestPayload) {
 	const target = request.path ?? "";
 	switch (request.action) {
 		case "actions": {
@@ -699,11 +824,44 @@ async function runDesktopAction(request: UiRequestPayload) {
 				target,
 				request.section == null ? undefined : Number(request.section),
 			);
+		case "pdf-export": {
+			const { out, bilingual, occurrence } = JSON.parse(target) as {
+				out: string;
+				bilingual: boolean;
+				occurrence: number | null;
+			};
+			if (typeof out !== "string" || typeof bilingual !== "boolean")
+				fail("invalid_argument", "PDF export requires a path and format.");
+			const { element } = selectControl(
+				visibleControls().filter(({ element }) => pdfExports.has(element)),
+				"pdf.translate.export.menu",
+				occurrence ?? undefined,
+			);
+			const bytes = await pdfExports.get(element)?.(bilingual, out);
+			if (!bytes)
+				fail(
+					"pdf_export_unavailable",
+					"No translated PDF was available to export.",
+				);
+			return {
+				action: request.action,
+				window: request.window,
+				path: out,
+				bilingual,
+				bytes,
+				lines: [`Saved ${out} (${bytes} bytes)`],
+			};
+		}
 		case "key":
 			dispatchKey(target);
 			break;
 		case "wait":
 			return waitForControl(JSON.parse(target) as WaitSpec);
+		case "assert":
+			return waitForControl({
+				...(JSON.parse(target) as WaitSpec),
+				once: true,
+			});
 		case "slide":
 			return slideControl(JSON.parse(target) as SlideSpec);
 		case "fill":
@@ -743,8 +901,8 @@ export function DesktopUiActionListener() {
 							id: request.reference,
 							action: request.action,
 							window: request.window,
-							// Fill values may be secrets; never log them.
-							target: request.action === "fill" ? undefined : request.path,
+							// Labels and action IDs can contain Drive account or file IDs.
+							// Correlate with the delivery ID without persisting user content.
 						};
 						const started = performance.now();
 						logger.info("op start ui_action", fields);
@@ -752,15 +910,20 @@ export function DesktopUiActionListener() {
 							error: errorText(error),
 							code:
 								error instanceof UiActionError ? error.code : "action_failed",
+							details:
+								error instanceof UiActionError ? error.details : undefined,
 						}));
 						const end = `op end ui_action ok=${!("error" in result)} duration_ms=${Math.round(performance.now() - started)}`;
-						if ("error" in result)
+						if ("error" in result) {
 							logger.warn(end, {
 								...fields,
 								code: result.code,
-								error: result.error,
 							});
-						else logger.info(end, fields);
+							if (request.action === "pdf-export")
+								notifyError(i18n.t("viewer:pdf.layoutTranslate.reflowFailed"), {
+									description: result.error,
+								});
+						} else logger.info(end, fields);
 						const reply = await commands.uiActionComplete(
 							request.reference,
 							JSON.stringify(result),

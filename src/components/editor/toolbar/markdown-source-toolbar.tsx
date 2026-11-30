@@ -36,6 +36,7 @@ import { copyFileToMarkdownAssets, pickImageFiles } from "@/lib/markdown/image";
 import type { MarkdownSourceFormat } from "@/lib/markdown/source-format";
 import { sourceFormatTransaction } from "@/lib/markdown/source-format";
 import { formatModShortcut } from "@/lib/shell/shortcuts";
+import { MarkdownDocTrailingActions } from "./markdown-toolbar";
 import { ToolbarButton } from "./primitives";
 import {
 	ResponsiveFixedToolbar,
@@ -235,6 +236,7 @@ export function MarkdownSourceToolbar({
 					>
 						<Search />
 					</ToolbarButton>
+					<MarkdownDocTrailingActions />
 				</>
 			}
 		/>

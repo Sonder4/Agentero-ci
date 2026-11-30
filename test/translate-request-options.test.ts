@@ -6,7 +6,10 @@ import { probeCommercialMtProvider } from "@/lib/translate/probe";
 import { extraRequestBodyIssue } from "@/lib/translate/request-options";
 import { makeCommercialMtService } from "@/lib/translate/services/commercial";
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/core/tauri", () => ({
+	isTauri: () => true,
+	isTabletWorkspace: () => false,
+}));
 vi.mock("@/lib/core/bindings", () => ({
 	commands: {
 		translateText: vi.fn(async () => ({

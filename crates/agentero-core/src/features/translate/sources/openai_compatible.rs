@@ -486,7 +486,7 @@ pub async fn translate_openai_compatible(
     }
     let mut body = openai_chat_body(model, &system, &user);
     apply_request_options(&mut body, extra_request_body)?;
-    let client = http::client(timeout)?;
+    let client = super::mt_client(timeout, http::USER_AGENT)?;
     let resp = client
         .post(&url)
         .header("Authorization", format!("Bearer {key}"))
@@ -494,7 +494,7 @@ pub async fn translate_openai_compatible(
         .json(&body)
         .send()
         .await
-        .map_err(|e| AppError::message(format!("OpenAI-compatible request failed: {e}")))?;
+        .map_err(|e| super::send_error("OpenAI-compatible", e))?;
     let (status, body) = super::read_body(resp).await?;
     if !status.is_success() {
         return Err(super::http_err(status, &body, "OpenAI-compatible"));

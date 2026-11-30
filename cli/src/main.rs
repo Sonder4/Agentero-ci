@@ -198,6 +198,11 @@ enum Commands {
         #[command(subcommand)]
         cmd: commands::paper::PaperCmd,
     },
+    /// Install, authorize and invoke isolated plugins.
+    Plugin {
+        #[command(subcommand)]
+        cmd: commands::plugin::PluginCmd,
+    },
     /// Import papers into the vault.
     Import {
         #[command(subcommand)]
@@ -298,24 +303,80 @@ fn init_logging() {
 }
 
 fn main() -> StdExitCode {
+    // A standalone CLI release must be able to run plugins even when the
+    // desktop sidecar is not installed alongside it. The worker is still a
+    // separate, environment-cleared child process.
+    if agentero_plugin_host::is_plugin_worker_arg(std::env::args().nth(1).as_deref()) {
+        return StdExitCode::from(agentero_plugin_host::worker_main() as u8);
+    }
+    if std::env::var_os("AGENTERO_PLUGIN_WORKER").is_none() {
+        if let Ok(executable) = std::env::current_exe() {
+            std::env::set_var("AGENTERO_PLUGIN_WORKER", executable);
+        }
+    }
     if let Some(status) = agentero_core::features::import::pdf_parse::try_run_pdf_parse_worker() {
         return StdExitCode::from(status as u8);
     }
     init_logging();
 
-    // Headless downloads honor the EZProxy/WebVPN gateway + session cookie the
-    // user configured in the desktop app's shared `settings.json` (the CLI has
-    // no settings store of its own).
-    agentero_core::features::paper::import::institution_proxy::load_institution_proxy_from_settings(
-    );
-
     // `agentero <dir>` → `agentero open <dir>` before clap (subcommand names win).
-    let argv = args_rewrite::rewrite_path_shorthand(std::env::args_os().collect());
+    let raw_args: Vec<_> = std::env::args_os().collect();
+    let argv = match commands::plugin::rewrite_namespace(raw_args.clone()) {
+        Ok(commands::plugin::NamespaceArgs::Arguments(args)) => {
+            args_rewrite::rewrite_path_shorthand(args)
+        }
+        Ok(commands::plugin::NamespaceArgs::Help(help)) => {
+            print!("{help}");
+            return StdExitCode::SUCCESS;
+        }
+        Err(error) => {
+            // Namespace arguments are parsed before clap, so preserve the
+            // standard JSON envelope even when that initial parsing fails.
+            let json = raw_args
+                .iter()
+                .any(|arg| arg == "--json" || arg == "--output=json")
+                || raw_args
+                    .windows(2)
+                    .any(|pair| pair[0] == "--output" && pair[1] == "json")
+                || std::env::var("AGENTERO_OUTPUT").is_ok_and(|s| s.eq_ignore_ascii_case("json"));
+            let code = match error.split(':').next().unwrap_or("") {
+                "plugin_unknown_entry" => "plugin_unknown_entry",
+                "plugin_namespace_conflict" => "plugin_namespace_conflict",
+                _ => "plugin_invalid_arguments",
+            };
+            let globals = GlobalOpts {
+                vault_flag: None,
+                yes: false,
+                quiet: false,
+                translator_url: None,
+                format: if json {
+                    OutputFormat::Json
+                } else {
+                    OutputFormat::Text
+                },
+                pretty: raw_args.iter().any(|arg| arg == "--pretty"),
+                style: if json {
+                    Style::new(false)
+                } else {
+                    Style::from_when(peek_color_when().into())
+                },
+            };
+            let err = CliError::new(code, error, ExitCode::Usage);
+            let _ = emit_err(&globals, &err);
+            return StdExitCode::from(ExitCode::Usage as u8);
+        }
+    };
 
     // Apply color choice before parse so `--help` / usage errors use the same styles.
     let mut cmd = Cli::command()
         .styles(clap_styles())
         .color(color_choice(peek_color_when()));
+    if raw_args
+        .iter()
+        .any(|arg| arg == "--help" || arg == "-h" || arg == "help")
+    {
+        cmd = commands::plugin_clap::register(cmd);
+    }
     let matches = match cmd.try_get_matches_from_mut(argv) {
         Ok(m) => m,
         Err(err) => {
@@ -327,6 +388,13 @@ fn main() -> StdExitCode {
         Ok(c) => c,
         Err(err) => err.exit(),
     };
+
+    // Downloads honor the EZProxy/WebVPN gateway + session cookie configured
+    // in the shared settings file. Help/version exit during Clap parsing, and
+    // UI actions do not need this file before they can report a missing app.
+    if !matches!(&cli.command, Commands::Ui { .. }) {
+        agentero_core::features::paper::import::institution_proxy::load_institution_proxy_from_settings();
+    }
 
     // Honor AGENTERO_OUTPUT when -o / --json not set explicitly via env default later.
     let format = resolve_format(&cli);
@@ -421,6 +489,7 @@ fn command_label(cmd: &Commands) -> &'static str {
         Commands::Sync { .. } => "cli.sync",
         Commands::Describe { .. } => "cli.describe",
         Commands::Paper { .. } => "cli.paper",
+        Commands::Plugin { .. } => "cli.plugin",
         Commands::Import { .. } => "cli.import",
         Commands::Discover { .. } => "cli.discover",
         Commands::Feed { .. } => "cli.feed",
@@ -461,6 +530,7 @@ async fn run(command: Commands, globals: &GlobalOpts) -> Result<serde_json::Valu
         Commands::Sync { cmd } => commands::sync::run(cmd, globals).await,
         Commands::Describe { op } => commands::describe::run(op.as_deref(), globals),
         Commands::Paper { cmd } => commands::paper::run(cmd, globals).await,
+        Commands::Plugin { cmd } => commands::plugin::run(cmd, globals).await,
         Commands::Import { cmd } => commands::import::run(cmd, globals).await,
         Commands::Discover { cmd } => commands::discover::run(cmd, globals).await,
         Commands::Feed { cmd } => commands::feed::run(cmd, globals).await,

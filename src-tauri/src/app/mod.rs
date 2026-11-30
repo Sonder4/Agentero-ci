@@ -1,6 +1,14 @@
 //! Application assembly: plugins, managed state, setup, and event wiring.
 
-#[cfg(any(test, feature = "bindings-export"))]
+#[cfg(target_os = "android")]
+pub(crate) mod android_storage;
+#[cfg(target_os = "android")]
+mod android_theme;
+// Bindings are exported on desktop only; mobile builds leave out the commands it collects.
+#[cfg(all(
+    any(test, feature = "bindings-export"),
+    not(any(target_os = "android", target_os = "ios"))
+))]
 pub(crate) mod bindings_test;
 // `pub(crate)`: the mirror-shape anti-drift tests live in the owning modules
 // of the private payload structs and reference the mirrors from here. Test
@@ -15,6 +23,8 @@ pub mod vault_session;
 
 #[cfg(not(target_os = "ios"))]
 pub mod finder_service;
+#[cfg(not(target_os = "ios"))]
+pub mod open_with;
 pub use crate::features::open_request;
 #[cfg(not(target_os = "ios"))]
 pub mod terminal;
@@ -38,7 +48,7 @@ use crate::integration::remote::RemoteRegistry;
 // Used on every platform: the exit handler shuts down the agent warm pool.
 use std::sync::Arc;
 use std::time::Instant;
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::Emitter;
 use tauri::Manager;
 
@@ -122,6 +132,20 @@ fn migrate_legacy_agent_proxy(settings_store: &AppSettingsStore, agents: &AgentR
             "legacy agent proxy migration failed error={error}"
         );
     }
+}
+
+fn load_settings_state() -> (
+    AppSettingsStore,
+    AgentRegistry,
+    crate::features::jobs::JobCenter,
+) {
+    let settings = AppSettingsStore::load();
+    let agents = AgentRegistry::load();
+    migrate_legacy_agent_proxy(&settings, &agents);
+    let center = crate::features::jobs::JobCenter::with_layout_backend(&settings.layout_backend())
+        .with_import_concurrency(settings.batch_import_concurrency())
+        .with_layout_translate_concurrency(settings.auto_translate_import_concurrency());
+    (settings, agents, center)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -220,20 +244,27 @@ pub fn run() {
             );
     }
 
-    let settings_store = AppSettingsStore::load();
-    let agent_registry = AgentRegistry::load();
-    migrate_legacy_agent_proxy(&settings_store, &agent_registry);
+    #[cfg(not(target_os = "android"))]
+    let (settings_store, agent_registry, job_center) = load_settings_state();
     #[cfg(windows)]
     let webview_proxy = webview_proxy_url(&settings_store);
     #[cfg(not(windows))]
     let webview_proxy = None;
     let webview_proxy_config = crate::core::webview::WebviewProxyConfig::new(webview_proxy.clone());
-    let layout_backend = settings_store.layout_backend();
-    let import_concurrency = settings_store.batch_import_concurrency();
-    let translate_concurrency = settings_store.auto_translate_import_concurrency();
+    #[cfg(not(target_os = "android"))]
+    {
+        builder = builder
+            .manage(settings_store)
+            .manage(agent_registry)
+            .manage(job_center);
+    }
+    #[cfg(target_os = "android")]
+    {
+        builder = builder
+            .plugin(android_theme::init())
+            .plugin(android_storage::init());
+    }
     builder = builder
-        .manage(settings_store)
-        .manage(agent_registry)
         .manage(AgentRunController::new())
         .manage(crate::features::agent::team::TeamService::new())
         .manage(std::sync::Arc::new(
@@ -249,14 +280,7 @@ pub fn run() {
         .manage(crate::features::agent::PermissionGate::new())
         .manage(crate::features::agent::ElicitationGate::new())
         .manage(crate::features::agent::AskUserGate::new())
-        .manage(crate::features::agent::delegate::DelegateBridge::new())
         .manage(crate::integration::bridge::BridgeController::new())
-        .manage(crate::integration::bridge::BridgeClientController::new())
-        .manage(
-            crate::features::jobs::JobCenter::with_layout_backend(&layout_backend)
-                .with_import_concurrency(import_concurrency)
-                .with_layout_translate_concurrency(translate_concurrency),
-        )
         .manage(crate::features::paper::catalog::CapsCache::new())
         .manage(crate::app::vault_session::VaultHolders::new())
         .manage(WikiIndexState::new())
@@ -337,11 +361,34 @@ pub fn run() {
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
         builder = builder
+            .manage(crate::features::agent::delegate::DelegateBridge::new())
             .manage(crate::integration::plugins::PluginManager::default())
             .manage(crate::integration::plugins::online::OnlinePlugins::default());
     }
 
     builder = builder.setup(move |app| {
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        {
+            use crate::features::paper::discovery::recommend::managed_embedding::ManagedEmbedding;
+            app.manage(ManagedEmbedding::default());
+            ManagedEmbedding::restore(app.handle());
+        }
+        #[cfg(target_os = "android")]
+        {
+            // Android's process CWD is read-only. Initialize the sandbox roots
+            // before loading stores or serving requests that use the cache.
+            agentero_core::paths::init_android_paths(
+                app.path().app_config_dir()?,
+                app.path().app_data_dir()?,
+                app.path().app_cache_dir()?,
+            )?;
+            let (settings, agents, center) = load_settings_state();
+            app.manage(settings);
+            app.manage(agents);
+            app.manage(center);
+        }
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        crate::integration::bridge::install_client(app)?;
         logging::init_error_timeline(app.handle());
         let setup = crate::core::log_util::OpTimer::start_with(
             "app_setup",
@@ -350,7 +397,8 @@ pub fn run() {
         // Bundled ACP adapter tier (offline fallback): record the packaged
         // adapters root before any catalog scan / spawn path can consult it.
         crate::features::agent::registry::bundled::init(app.handle());
-        app.state::<std::sync::Arc<crate::features::agent::delegate::DelegateBridge>>()
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        app.state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
             .start(app.handle().clone());
         // JobCenter runner registry: business domains own their executors and
         // register them here at assembly time (P2 runner-registry refactor).
@@ -386,8 +434,7 @@ pub fn run() {
         // the settings feature stays schema-agnostic with no edges into
         // agent/connector/import/jobs (P2-18 settings-layer refactor; mirrors
         // the JobCenter runner-registry pattern). The legacy Agent proxy is
-        // migrated before Builder::build, so WebView creation and these
-        // reactions observe the same persisted value.
+        // migrated when the stores load, before WebView creation on Windows.
         {
             let handle = app.handle().clone();
             settings_store.subscribe(move |s| {
@@ -404,7 +451,7 @@ pub fn run() {
                     );
                 });
             }
-            #[cfg(not(target_os = "ios"))]
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             {
                 let handle = app.handle().clone();
                 let (changes, mut receiver) = tokio::sync::watch::channel(());
@@ -497,6 +544,7 @@ pub fn run() {
         // Prefetch PP-DocLayoutV3 into XDG as a JobCenter `modelDownload` job;
         // the tasks-panel projection shows progress, concurrent triggers dedupe.
         // Perf runs skip it so a startup measurement is not mixed with a download.
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         if !agentero_core::perf::enabled() {
             crate::features::paper::analyze::layout::model_assets::spawn_background_download(
                 app.handle().clone(),
@@ -535,6 +583,7 @@ pub fn run() {
         {
             let tunnel = app.state::<Arc<McpTunnelController>>();
             tunnel.set_app_handle(app.handle().clone());
+            #[cfg(not(target_os = "android"))]
             tunnel.schedule_startup_sweep();
         }
         log::info!(
@@ -612,6 +661,7 @@ pub fn run() {
         }
 
         // Auto sync: resume background schedulers for configured vaults.
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         app.state::<crate::integration::sync::SyncService>()
             .start_all(app.handle());
 
@@ -754,6 +804,10 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app, event| {
             let _ = &app;
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<crate::features::paper::discovery::recommend::managed_embedding::ManagedEmbedding>().shutdown();
+            }
             if matches!(
                 event,
                 tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. }
@@ -762,6 +816,7 @@ pub fn run() {
                     .shutdown();
                 app.state::<Arc<crate::features::agent::session::query::AgentQueryPool>>()
                     .shutdown();
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
                 app.state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
                     .shutdown();
                 app.state::<Arc<crate::features::agent::team::TeamService>>()
@@ -789,7 +844,8 @@ pub fn run() {
                 app.state::<crate::features::rtex::RtexSessions>()
                     .stop_all();
             }
-            // Best-effort final push (bounded); only on Exit so it runs once.
+            // Best-effort final push for the desktop's scheduled sync.
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if matches!(event, tauri::RunEvent::Exit) {
                 app.state::<crate::integration::sync::SyncService>()
                     .flush_on_exit(app);

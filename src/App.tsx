@@ -6,11 +6,19 @@
  * changes (vault switch, rail collapse, PDF immersive mode).
  */
 
-import { FolderOpen, MessageCircle } from "lucide-react";
-import { Fragment, useCallback, useEffect, useRef } from "react";
+import { FolderOpen, MessageCircle, Minimize2 } from "lucide-react";
+import {
+	Fragment,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { OnboardingRoot } from "@/components/onboarding/onboarding-root";
+import { TabletSettings } from "@/components/settings/tablet-settings";
 import { AppDialogs } from "@/components/shell/app-dialogs";
 import { BackgroundTasksPanel } from "@/components/shell/background-tasks-panel";
 import { ErrorBoundary } from "@/components/shell/error-boundary";
@@ -18,6 +26,7 @@ import { fileTreeHandle } from "@/components/shell/file-tree-registry";
 import { HintModeProvider } from "@/components/shell/hint-mode-provider";
 import { RightSidebar } from "@/components/shell/right-sidebar";
 import { SidebarNavigation } from "@/components/shell/sidebar-navigation";
+import { TabletVaultConnection } from "@/components/shell/tablet-vault-connection";
 import { TitleBar } from "@/components/shell/title-bar";
 import { VaultSidebar } from "@/components/shell/vault-sidebar";
 import { VaultWelcome } from "@/components/shell/vault-welcome";
@@ -28,6 +37,7 @@ import {
 	WindowCaptionInRailContext,
 } from "@/components/shell/window-caption-buttons";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
 	ResizableGroup,
 	ResizableHandle,
@@ -36,6 +46,7 @@ import {
 import { resolveActivePdfHandle } from "@/components/viewer";
 import { WorkspaceHost } from "@/components/workspace/workspace-host";
 import { WritingDialogs } from "@/components/writing/writing-dialogs";
+import { useAndroidTabletWindow } from "@/hooks/use-android-tablet-window";
 import { useAppBootstrap } from "@/hooks/use-app-bootstrap";
 import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
 import {
@@ -44,6 +55,7 @@ import {
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
 import { useAutoHideChrome } from "@/hooks/use-auto-hide-chrome";
+import { useBridgeVaultFollow } from "@/hooks/use-bridge-vault-follow";
 import { useConfigReminders } from "@/hooks/use-config-reminders";
 import { useConnectorSync } from "@/hooks/use-connector-sync";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
@@ -58,8 +70,8 @@ import {
 	RAIL_COLLAPSED_MAX_PX,
 	RIGHT_SIDEBAR_MAX_RATIO,
 	RIGHT_SIDEBAR_MIN_PX,
-	SIDEBAR_MAX_RATIO,
 	SIDEBAR_MIN_PX,
+	useLeftRailMaxSize,
 	useShellLayout,
 } from "@/hooks/use-shell-layout";
 import { useVaultFileEvents } from "@/hooks/use-vault-file-events";
@@ -85,7 +97,7 @@ import {
 	openChatGptSidebar,
 } from "@/lib/chatgpt/window";
 import { closeTopOverlay } from "@/lib/core/overlay-stack";
-import { isMacOS, isTauri } from "@/lib/core/tauri";
+import { isMacOS, isTabletWorkspace, isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { doctorSetDirtyPaths } from "@/lib/doctor/api";
 import {
@@ -97,14 +109,30 @@ import { openMagicWand } from "@/lib/paper/import-actions";
 import { UI_SCALE_PRESETS } from "@/lib/settings";
 import { cycleAgentPermissionMode } from "@/lib/settings/agent-permission";
 import { getSettings, patchSettings } from "@/lib/settings/react-store";
+import { fullscreenButtonDisabled } from "@/lib/shell/fullscreen-entry";
 import {
 	commitShellRailWidths,
 	RAIL_RECORD_MIN_PX,
 } from "@/lib/shell/layout-persist";
 import {
+	createPanelGroupIdSource,
+	isPanelLayoutMismatchError,
+	workspacePanelIds,
+} from "@/lib/shell/panel-group-id";
+import {
 	openSettingsWindow,
 	toggleSettingsWindow,
 } from "@/lib/shell/settings-window";
+import {
+	dismissTabletFloatingSurface,
+	handleTabletBack,
+	isTabletSurfaceEscape,
+	TABLET_BACK_EVENT,
+} from "@/lib/shell/tablet-back";
+import {
+	tabletFullscreenActive,
+	useTabletFullscreenMode,
+} from "@/lib/shell/tablet-fullscreen";
 import {
 	type LayoutMode,
 	layout,
@@ -149,6 +177,7 @@ import {
 	cycleActiveTab,
 	dirtyVaultPaths,
 	reopenClosedTab,
+	selectLibrary,
 	splitActivePane,
 } from "@/lib/workspace/actions";
 import { toggleActiveMarkdownSource } from "@/lib/workspace/markdown-source-toggle";
@@ -156,13 +185,33 @@ import { workspaceModeStore } from "@/lib/workspace/mode";
 import { setWorkspaceMode } from "@/lib/workspace/mode-switch";
 import { getActiveTab, workspaceStore } from "@/lib/workspace/store";
 import { isPdfPath } from "@/lib/workspace/viewer";
+import { subscribePdfHandles } from "@/lib/workspace/viewer/pdf-viewer-registry";
 import { toggleWritingSource } from "@/lib/writing/source-panel";
 
 // macOS keeps native traffic lights (Overlay title bar) and a native menu bar.
 // Other desktop platforms also use native decorations, but have no native menu
 // bar, so the title bar shows a Settings gear as the entry point.
 const isMacDesktop = isTauri() && isMacOS();
-const showSettingsGear = isTauri() && !isMacOS();
+const tabletWorkspace = isTabletWorkspace();
+const showSettingsGear = isTauri() && !isMacOS() && !tabletWorkspace;
+
+function tabletDrawerMedia() {
+	return window.matchMedia("(orientation: portrait), (max-width: 959px)");
+}
+
+function subscribeTabletDrawer(onChange: () => void) {
+	if (!tabletWorkspace) return () => {};
+	const media = tabletDrawerMedia();
+	media.addEventListener("change", onChange);
+	return () => media.removeEventListener("change", onChange);
+}
+
+function useTabletDrawers() {
+	return useSyncExternalStore(
+		subscribeTabletDrawer,
+		() => tabletWorkspace && tabletDrawerMedia().matches,
+	);
+}
 
 function zoomIn(): void {
 	const current = getSettings().uiScale;
@@ -224,7 +273,15 @@ function useCaptionInRail(): boolean {
 }
 
 /** Title bar wrapper: subscribes to tabs/ui itself so the shell stays still. */
-function AppTitleBar({ embedded = false }: { embedded?: boolean }) {
+function AppTitleBar({
+	embedded = false,
+	drawer,
+	onDrawer,
+}: {
+	embedded?: boolean;
+	drawer?: "vault" | "agent" | null;
+	onDrawer?: (side: "vault" | "agent") => void;
+}) {
 	const captionInRail = useCaptionInRail();
 	const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
 	const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen);
@@ -232,12 +289,30 @@ function AppTitleBar({ embedded = false }: { embedded?: boolean }) {
 	const workspaceMode = useStore(workspaceModeStore, (s) => s.mode);
 	const hasVault = useVaultStore((s) => s.vaultPath !== null);
 	// Papers and writing projects share the same fullscreen entry.
-	const showFullscreen = useWorkspaceStore(({ tabs, activeTabId }) =>
-		tabs.some(
-			(tab) =>
-				tab.id === activeTabId &&
-				(Boolean(tab.writingRoot) || isPdfPath(tab.path)),
-		),
+	// Paper tabs point at the paper folder and show its PDF (`mode: "pdf"`), so
+	// the path alone misses them; the tablet then had no visible entry.
+	const fullscreenTarget = useWorkspaceStore(({ tabs, activeTabId }) => {
+		const tab = tabs.find((t) => t.id === activeTabId);
+		if (!tab) return null;
+		if (tab.writingRoot) return "writing";
+		return tab.mode === "pdf" || isPdfPath(tab.path) ? "pdf" : null;
+	});
+	const showFullscreen = fullscreenTarget !== null;
+	// On the tablet a paper reads fullscreen through its PDF viewer: until that
+	// viewer has registered, the button would do nothing, so keep it visible
+	// but disabled there (see fullscreenButtonDisabled).
+	// The snapshot is re-read on every render; subscribing to the active tab id
+	// makes a switch between two papers re-render too.
+	useWorkspaceStore(({ activeTabId }) => activeTabId);
+	const pdfReady = useSyncExternalStore(
+		subscribePdfHandles,
+		() => resolveActivePdfHandle() !== null,
+		() => false,
+	);
+	const fullscreenDisabled = fullscreenButtonDisabled(
+		fullscreenTarget,
+		pdfReady,
+		tabletWorkspace,
 	);
 	// PERF: stable identity — an inline arrow would break TitleBar's memo.
 	const applyLayoutMode = useCallback(
@@ -249,16 +324,18 @@ function AppTitleBar({ embedded = false }: { embedded?: boolean }) {
 		<TitleBar
 			isMacDesktop={isMacDesktop}
 			showSettingsGear={showSettingsGear}
-			sidebarCollapsed={sidebarCollapsed}
-			rightSidebarOpen={rightSidebarOpen}
+			showSidebarToggle={!tabletWorkspace || hasVault}
+			sidebarCollapsed={onDrawer ? drawer !== "vault" : sidebarCollapsed}
+			rightSidebarOpen={onDrawer ? drawer === "agent" : rightSidebarOpen}
 			layoutMode={layoutMode}
 			embedded={embedded}
 			workspaceMode={hasVault ? workspaceMode : undefined}
 			onChangeWorkspaceMode={setWorkspaceMode}
 			showFullscreen={showFullscreen}
+			fullscreenDisabled={fullscreenDisabled}
 			showWindowCaption={hasWindowCaption && !captionInRail}
-			onToggleSidebar={toggleSidebar}
-			onToggleAgent={toggleChat}
+			onToggleSidebar={onDrawer ? () => onDrawer("vault") : toggleSidebar}
+			onToggleAgent={onDrawer ? () => onDrawer("agent") : toggleChat}
 			onApplyLayoutMode={applyLayoutMode}
 			onToggleImmersive={toggleImmersiveReading}
 			onOpenSettings={openSettingsWindow}
@@ -307,6 +384,8 @@ export default function App() {
 	useAppBootstrap();
 	useConnectorSync();
 	useMcpSync();
+	// Mobile access follows the Vault this main window opens.
+	useBridgeVaultFollow();
 	useLayoutModelPrefetch();
 	// Cancel WebView navigation and route unclaimed external PDF drops globally.
 	useExternalFileDrop();
@@ -318,6 +397,21 @@ export default function App() {
 	usePaperBackfillPrompt();
 	const vaultPath = useVaultStore((s) => s.vaultPath);
 	const unifiedChrome = useUnifiedChrome();
+	const useDrawers = useTabletDrawers();
+	// The workspace group gains / loses rail panels (Vault open, tablet drawer
+	// breakpoint). A fresh group id per panel set keeps the panel library from
+	// pairing one set's cached layout with another set's panels.
+	const [workspaceGroupIdFor] = useState(() =>
+		createPanelGroupIdSource("workspace"),
+	);
+	const workspaceGroupId = workspaceGroupIdFor(
+		workspacePanelIds({ hasVault: Boolean(vaultPath), drawers: useDrawers }),
+	);
+	const [drawer, setDrawer] = useState<"vault" | "agent" | null>(null);
+	const toggleDrawer = (side: "vault" | "agent") => {
+		if (side === "vault" && !vaultPath) return;
+		setDrawer((current) => (current === side ? null : side));
+	};
 	const captionInRail = useCaptionInRail();
 	useTopEdgeWindowDrag(hasWindowCaption);
 	const {
@@ -331,10 +425,64 @@ export default function App() {
 		initialLeftPx,
 		initialRightPx,
 	} = useShellLayout(vaultPath);
+	const leftRailMaxSize = useLeftRailMaxSize();
 
 	const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
 	const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen);
 	const immersiveReading = useUiStore((s) => s.immersiveReading);
+	const activePdf = useWorkspaceStore(({ tabs, activeTabId }) =>
+		tabs.some((tab) => tab.id === activeTabId && tab.mode === "pdf"),
+	);
+	const fullscreenMode = useTabletFullscreenMode();
+	// Immersive reading always hides the system bars; otherwise the user's
+	// tablet fullscreen setting decides (always / while reading / off).
+	useAndroidTabletWindow(
+		immersiveReading || tabletFullscreenActive(fullscreenMode, activePdf),
+	);
+
+	useEffect(() => {
+		if (!tabletWorkspace) return;
+		const onBack = (event: Event) => {
+			const handled = handleTabletBack({
+				dismissOverlay: () =>
+					dismissTabletFloatingSurface() || closeTopOverlay(),
+				closeRail: () => {
+					if (useDrawers) {
+						if (drawer === null) return false;
+						setDrawer(null);
+						return true;
+					}
+					const controller = layout();
+					if (!controller) return false;
+					const state = uiStore.getState();
+					if (state.rightSidebarOpen) {
+						controller.setRightCollapsed(true);
+						return true;
+					}
+					if (vaultPath && !state.immersiveReading && !state.sidebarCollapsed) {
+						controller.setLeftCollapsed(true);
+						return true;
+					}
+					return false;
+				},
+				exitImmersive: () => {
+					if (!uiStore.getState().immersiveReading) return false;
+					toggleImmersiveReading();
+					return true;
+				},
+				goToParent: () => {
+					const tab = getActiveTab();
+					if (!vaultPath || !tab || tab.kind === "library") return false;
+					// Focus the library without closing document tabs or their drafts.
+					selectLibrary();
+					return true;
+				},
+			});
+			if (handled) event.preventDefault();
+		};
+		window.addEventListener(TABLET_BACK_EVENT, onBack);
+		return () => window.removeEventListener(TABLET_BACK_EVENT, onBack);
+	}, [drawer, useDrawers, vaultPath]);
 	const fullscreenControlsVisible = useAutoHideChrome(
 		immersiveReading,
 		editorPaneRef,
@@ -345,7 +493,7 @@ export default function App() {
 	// Discover installed agents before reading the default for the chrome icon.
 	// The Agent panel owns the icon once it has published its selection.
 	useEffect(() => {
-		if (!isTauri()) return;
+		if (!isTauri() || tabletWorkspace) return;
 		let cancelled = false;
 		void (async () => {
 			await prefetchAgentCatalog();
@@ -369,7 +517,7 @@ export default function App() {
 	// The Settings window is a separate WebView. Mirror unsaved Markdown paths
 	// into Host state so Doctor can reject a batch before touching any file.
 	useEffect(() => {
-		if (!isTauri()) return;
+		if (!isTauri() || tabletWorkspace) return;
 		let lastPayload = "";
 		const sync = () => {
 			const root = vaultStore.getState().vaultPath;
@@ -479,13 +627,15 @@ export default function App() {
 		createVault: () => void createNewVault(),
 		refreshTree: refreshAll,
 		revealInFinder: () => {
-			revealSelectedInFinder();
+			if (!tabletWorkspace && !fileTreeHandle()?.isDriveSelectionActive())
+				revealSelectedInFinder();
 		},
 		openInTerminal: () => {
-			openSelectedInTerminal();
+			if (!tabletWorkspace && !fileTreeHandle()?.isDriveSelectionActive())
+				openSelectedInTerminal();
 		},
 		deleteTreeItem: () => {
-			deleteSelectedPath();
+			if (!fileTreeHandle()?.isDriveSelectionActive()) deleteSelectedPath();
 		},
 		collapseTreeCurrent: () => {
 			fileTreeHandle()?.collapseSelected();
@@ -494,10 +644,12 @@ export default function App() {
 			fileTreeHandle()?.collapseToDefault();
 		},
 		cutTreeItem: () => {
-			fileTreeHandle()?.cutSelected();
+			const tree = fileTreeHandle();
+			if (!tree?.isDriveSelectionActive()) tree?.cutSelected();
 		},
 		pasteTreeItem: () => {
-			fileTreeHandle()?.pasteIntoSelected();
+			const tree = fileTreeHandle();
+			if (!tree?.isDriveSelectionActive()) tree?.pasteIntoSelected();
 		},
 		magicWand: openMagicWand,
 		quickOpen: () => openPalette("go"),
@@ -559,6 +711,7 @@ export default function App() {
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key !== "Escape" || event.repeat || event.isComposing) return;
+			if (isTabletSurfaceEscape(event)) return;
 			if (!uiStore.getState().immersiveReading) return;
 			if (event.defaultPrevented) return;
 			const target = event.target;
@@ -619,15 +772,27 @@ export default function App() {
 	return (
 		<HintModeProvider>
 			<WikiNavProvider>
-				<div className="flex h-dvh max-h-dvh flex-col overflow-hidden bg-background text-foreground">
+				<div
+					data-tablet-workspace={tabletWorkspace ? "" : undefined}
+					className="flex h-dvh max-h-dvh flex-col overflow-hidden bg-background text-foreground"
+				>
 					{/*
 				  macOS title bar (traffic lights row): Tauri Overlay + hiddenTitle.
 				  Height must match trafficLightPosition math in tao (≈32px → h-8).
 				*/}
-					{!immersiveReading && !unifiedChrome && <AppTitleBar />}
+					{!immersiveReading && !unifiedChrome && (
+						<AppTitleBar
+							drawer={drawer}
+							onDrawer={useDrawers ? toggleDrawer : undefined}
+						/>
+					)}
 
-					<ErrorBoundary label="workspace">
+					<ErrorBoundary
+						label="workspace"
+						autoRecover={isPanelLayoutMismatchError}
+					>
 						<ResizableGroup
+							id={workspaceGroupId}
 							orientation="horizontal"
 							className="h-full min-h-0 flex-1 overflow-hidden"
 							onLayoutChanged={(_nextLayout, meta) => {
@@ -654,14 +819,14 @@ export default function App() {
 								);
 							}}
 						>
-							{vaultPath ? (
+							{vaultPath && !useDrawers ? (
 								<Fragment>
 									<ResizablePanel
 										id="sidebar"
 										panelRef={sidebarPanelRef}
 										defaultSize={sidebarCollapsed ? 0 : initialLeftPx}
 										minSize={SIDEBAR_MIN_PX}
-										maxSize={`${Math.round(SIDEBAR_MAX_RATIO * 100)}%`}
+										maxSize={leftRailMaxSize}
 										collapsible
 										collapsedSize={0}
 										// Keep pixel width when the right rail or Notes column toggles.
@@ -687,6 +852,7 @@ export default function App() {
 										<aside
 											ref={sidebarAsideRef}
 											data-vault-sidebar
+											data-tablet-bottom-safe
 											className="flex h-full min-h-0 flex-col overflow-clip bg-sidebar isolate"
 										>
 											{unifiedChrome ? (
@@ -705,6 +871,9 @@ export default function App() {
 									  instead.
 									*/}
 									<ResizableHandle
+										data-tablet-gesture-handle={
+											tabletWorkspace && !sidebarCollapsed ? "" : undefined
+										}
 										className={cn(
 											sidebarCollapsed && "pointer-events-none w-0 opacity-0",
 										)}
@@ -740,18 +909,43 @@ export default function App() {
 											<WorkspaceHost
 												windowControls={
 													!immersiveReading && unifiedChrome ? (
-														<AppTitleBar embedded />
+														<AppTitleBar
+															embedded
+															drawer={drawer}
+															onDrawer={useDrawers ? toggleDrawer : undefined}
+														/>
 													) : undefined
 												}
 												sidebarControls={
 													!immersiveReading &&
 													unifiedChrome &&
-													sidebarCollapsed ? (
-														<SidebarNavigation variant="dock" />
+													(sidebarCollapsed || useDrawers) ? (
+														<SidebarNavigation
+															variant="dock"
+															drawerOpen={drawer === "vault"}
+															onToggleDrawer={
+																useDrawers
+																	? () => toggleDrawer("vault")
+																	: undefined
+															}
+														/>
 													) : undefined
 												}
 											/>
 											<WritingDialogs />
+											{tabletWorkspace && immersiveReading && (
+												<Button
+													type="button"
+													variant="outline"
+													size="icon-sm"
+													className="absolute top-3 right-3 z-40"
+													aria-label={t("titlebar.exitImmersive")}
+													data-ui-action="workspace.fullscreen.exit"
+													onClick={toggleImmersiveReading}
+												>
+													<Minimize2 className="size-3.5" aria-hidden />
+												</Button>
+											)}
 											{immersiveReading && (
 												<Button
 													type="button"
@@ -763,7 +957,7 @@ export default function App() {
 													title={t("labels.aiSidebar")}
 													aria-pressed={rightSidebarOpen}
 													className={cn(
-														"absolute right-3 bottom-12 z-40 transition-opacity motion-reduce:transition-none",
+														"absolute right-3 bottom-[calc(3rem+var(--tablet-gesture-bottom,0px))] z-40 transition-opacity motion-reduce:transition-none",
 														!fullscreenControlsVisible &&
 															"pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100",
 													)}
@@ -779,44 +973,51 @@ export default function App() {
 
 							{/* Right sidebar: always mounted + collapsible (same as left).
 							    Its Separator stays mounted too (see the left rail above). */}
-							<ResizableHandle
-								aria-label={t("agent:composer.resizeSidebar")}
-								data-ui-action="agent.sidebar.resize"
-								className={cn(
-									!rightSidebarOpen && "pointer-events-none w-0 opacity-0",
-								)}
-								disabled={!rightSidebarOpen}
-								onDoubleClick={() => commitRailReset("right")}
-								onPointerDown={() => {
-									isResizingRightRef.current = true;
-								}}
-								onKeyDown={() => {
-									isResizingRightRef.current = true;
-								}}
-							/>
-							<ResizablePanel
-								id="right-sidebar"
-								panelRef={rightSidebarPanelRef}
-								defaultSize={rightSidebarOpen ? initialRightPx : 0}
-								minSize={RIGHT_SIDEBAR_MIN_PX}
-								maxSize={`${Math.round(RIGHT_SIDEBAR_MAX_RATIO * 100)}%`}
-								collapsible
-								collapsedSize={0}
-								groupResizeBehavior="preserve-pixel-size"
-								className="min-h-0 overflow-hidden"
-								onResize={(size) => {
-									if (size.inPixels <= RAIL_COLLAPSED_MAX_PX) {
-										setRightSidebarOpenState(false);
-									} else if (size.inPixels >= RAIL_RECORD_MIN_PX) {
-										setRightSidebarOpenState(true);
-										rightWidthPxRef.current = size.inPixels;
-									}
-								}}
-							>
-								<WindowCaptionInRailContext.Provider value={captionInRail}>
-									<RightSidebar />
-								</WindowCaptionInRailContext.Provider>
-							</ResizablePanel>
+							{!useDrawers && (
+								<Fragment>
+									<ResizableHandle
+										aria-label={t("agent:composer.resizeSidebar")}
+										data-tablet-gesture-handle={
+											tabletWorkspace && rightSidebarOpen ? "" : undefined
+										}
+										data-ui-action="agent.sidebar.resize"
+										className={cn(
+											!rightSidebarOpen && "pointer-events-none w-0 opacity-0",
+										)}
+										disabled={!rightSidebarOpen}
+										onDoubleClick={() => commitRailReset("right")}
+										onPointerDown={() => {
+											isResizingRightRef.current = true;
+										}}
+										onKeyDown={() => {
+											isResizingRightRef.current = true;
+										}}
+									/>
+									<ResizablePanel
+										id="right-sidebar"
+										panelRef={rightSidebarPanelRef}
+										defaultSize={rightSidebarOpen ? initialRightPx : 0}
+										minSize={RIGHT_SIDEBAR_MIN_PX}
+										maxSize={`${Math.round(RIGHT_SIDEBAR_MAX_RATIO * 100)}%`}
+										collapsible
+										collapsedSize={0}
+										groupResizeBehavior="preserve-pixel-size"
+										className="min-h-0 overflow-hidden"
+										onResize={(size) => {
+											if (size.inPixels <= RAIL_COLLAPSED_MAX_PX) {
+												setRightSidebarOpenState(false);
+											} else if (size.inPixels >= RAIL_RECORD_MIN_PX) {
+												setRightSidebarOpenState(true);
+												rightWidthPxRef.current = size.inPixels;
+											}
+										}}
+									>
+										<WindowCaptionInRailContext.Provider value={captionInRail}>
+											<RightSidebar />
+										</WindowCaptionInRailContext.Provider>
+									</ResizablePanel>
+								</Fragment>
+							)}
 						</ResizableGroup>
 					</ErrorBoundary>
 
@@ -825,7 +1026,43 @@ export default function App() {
 					{!immersiveReading && <BackgroundTasksPanel />}
 
 					{/* First-run setup wizard (Raycast-style full-window overlay). */}
-					<OnboardingRoot />
+					{tabletWorkspace ? (
+						<>
+							<TabletVaultConnection />
+							<TabletSettings />
+						</>
+					) : (
+						<OnboardingRoot />
+					)}
+					{useDrawers && (
+						<Dialog
+							open={drawer !== null}
+							onOpenChange={(open) => {
+								if (!open) setDrawer(null);
+							}}
+						>
+							<DialogContent
+								data-tablet-drawer={drawer ?? undefined}
+								data-tablet-bottom-safe={drawer === "vault" ? "" : undefined}
+								showCloseButton={false}
+								className={cn(
+									"top-0 h-dvh w-[min(90vw,24rem)] translate-x-0 translate-y-0 gap-0 rounded-none bg-sidebar p-0",
+									drawer === "agent" ? "right-0 left-auto" : "left-0",
+								)}
+							>
+								<DialogTitle className="sr-only">
+									{drawer === "agent"
+										? t("labels.aiSidebar")
+										: t("vault.switchVault")}
+								</DialogTitle>
+								{drawer === "agent" ? (
+									<RightSidebar forceOpen />
+								) : (
+									<VaultSidebar />
+								)}
+							</DialogContent>
+						</Dialog>
+					)}
 				</div>
 			</WikiNavProvider>
 		</HintModeProvider>

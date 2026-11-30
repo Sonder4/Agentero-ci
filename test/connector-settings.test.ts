@@ -22,7 +22,10 @@ const api = vi.hoisted(() => ({
 	patch: vi.fn(),
 }));
 vi.mock("@/lib/paper/import/connector", () => api);
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/core/tauri", () => ({
+	isTauri: () => true,
+	isTabletWorkspace: () => false,
+}));
 vi.mock("@/lib/core/notify", () => ({ notifyError: api.notifyError }));
 vi.mock("@/components/settings/word-settings", () => ({
 	WordSettings: () => null,

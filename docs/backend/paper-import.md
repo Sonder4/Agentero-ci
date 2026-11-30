@@ -1,5 +1,7 @@
 # 论文入库
 
+Android 平板从系统文件选择器选中的 PDF 可能是 content URI。本地导入命令用 Android 的临时读取授权把文档分块复制到应用缓存，使用提供器返回的文件名，再交给普通 PDF 导入流水线。Host 校验当前窗口的知识库和导入任务。暂存阶段如取消任务或切换知识库，等提供器当前的读取返回后关闭流并清理本次目录。桌面文件路径和配对知识库仍走原有导入方式。
+
 多入口共享落盘内核 **`paper_commit`**（`crates/agentero-core/src/features/paper/import/paper_import`）：分配路径、写 catalog、NOTES 壳、资源。主 PDF 到位后，若 `code_repo` 为空且用户没有改过该字段，从摘要、首页脚注和文末写入论文自己的 GitHub 仓库。已经在库里的论文在下一次打开时补扫一次（见 [catalog.md](catalog.md)）。
 
 ## 入口
@@ -138,6 +140,8 @@ PDF 版面任务保持独立，供坐标、图表与引用等功能使用；`for
 | `openaiCompatible` | 渲染 worker 逐页出 150 DPI PNG（上限 100 页）→ OpenAI 兼容 `/chat/completions` 多模态 OCR（预设硅基流动；`PaddlePaddle/PaddleOCR-VL-1.5` 提示词 `OCR:`，`deepseek-ai/DeepSeek-OCR` 用 grounding 提示词，按 model id 自动选择） | `vlm` | `medium` |
 | `agentero`（Host 兼容已有配置） | **复用同一个 `OpenAiVlmBodyEngine`，没有新引擎**：流程与 `openaiCompatible` 完全一致，只是 endpoint / key / model 来自构建期的内置网关（model 兜底 `PaddlePaddle/PaddleOCR-VL-1.5`，提示词按 model id 自动选）。引擎携带自己注册时的 id，所以回退提示读作 `agentero failed: …` | `vlm` | `medium` |
 
+MinerU 云端限制单文件 200 页、200 MB。超过页数或接近体积上限的 PDF 会在本地拆成有序分段，逐段上传、解析并校验页数，最后合并正文和图片；同名异内容的图片会改名并更新相应链接。分段失败沿用正文引擎现有的本地回退流程，自建 MinerU 使用原有整文件流程。单页拆分后仍超过上传上限或无法拆分的加密 PDF 会报告失败。
+
 - **`agentero` 只是 parser backend，不是版面分析 backend**：`LAYOUT_BACKENDS` 仍是 `local` / `paddle` / `mineru`，`default_layout_backend()` 无条件 `local`——版面分析跑随包的离线 PP-DocLayoutV3 ONNX，切云端只会让每个 PDF 都产生费用而无收益。`layout_prompt` / `layout_language` / `layout_is_ocr` 对它不特判，因此提示词由 model id 推导，而**语言与强制 OCR 是 MinerU 专用**；前端内置描述符的 `requiresApiKey` / `supports*` 全 false，整张凭证卡被 `isProviderCardConfigurable` 过滤掉，什么都不渲染。
 - **两处白名单**：`PARSER_BACKENDS` 必须含 `agentero`，否则 `normalize()` 在每次保存时把它重置为默认值并写盘；引擎注册表也必须显式注册，因为未注册的 backend 会**静默回退**到 `LocalBodyEngine` 而不报错。两者都有测试守着。
 - **回退**：云端引擎失败或产出空 markdown 时自动回退本地 liteparse，原因追加进 `messages`；用户取消不回退。`body_source` 始终记录实际来源。
@@ -221,11 +225,47 @@ stock PDFium（例如 bblanchon/pdfium-binaries）能 `LoadLibrary`，但缺 for
 识别结果由 `src-tauri/src/features/paper/import/recognize/apply.rs` 落地：
 
 - **命中标识符（`ok`）** → 目录经 wiki rename 事务改名为规范 id（`papers/<文件名slug>` → `papers/1706.03762`，含 `{id}.pdf` 改名、catalog path/id 重写、`[[...]]` 链接重写、失败回滚），`meta_source=recognize`，emit `paper:renamed`。
-- **规范 id 已在库中** → 占位条目并入已有条目（PDF 成为对方主 PDF 或进 `attachments/`），删除占位目录/行，emit `paper:renamed`（`outcome=merged`）。
+- **规范 id 已在库中** → 占位条目并入已有条目，emit `paper:renamed`（`outcome=merged`）。合并不会直接删掉占位目录，规则见下方「识别合并」。
 - **仅命中标题（`title`）** → 只 upsert catalog 元数据，不改目录名。标题开头的 UTF-8 BOM（包括被错误显示为 `ï»¿` 的形式）会在此边界移除。
 - **未命中（`no-match`/`error`）** → `meta_source=local-unresolved`，用户可在 Edit Metadata 手填 DOI/arXiv 并刷新（`paper_resolve_identifier`）。
 - **arXiv 链整体限流（HTTP 429）**：Zotero Recognizer 常只返回 arXiv id、不带 title；随后 arXiv 兜底链（Atom→S2→alphaXiv）**整条**被限流时（链内已自动 2s 冷却重试一趟）才保留文件名占位标题，并在 `recognizeMetadata` job 的 `params.warning=arxiv_rate_limited` 上让前端 Toast——链内单源 429 会被下一优先级源静默承接，不再触发警告。
 - **用户抢先编辑**：识别完成时若 `meta_source=manual`（Edit-Metadata 手改），识别结果整体放弃；其余来源（含 Connector 兜底的 `zotero-connector` 与未解决的 `local-unresolved`）允许识别结果按字段级合并覆盖非空值。
+
+#### 识别合并
+
+识别出的规范 id 已有条目时，占位条目并入该条目。先移 PDF：已有条目缺主 PDF `{id}.pdf` 时，占位 PDF 成为它的主 PDF，否则放进 `attachments/`（重名自动换名）。PDF 移动失败时不合并，只更新占位条目的元数据。随后把占位目录里的内容逐项搬过去：
+
+| 内容 | 处理 |
+|---|---|
+| `NOTES.md` | 去掉 frontmatter 后只剩标题行（`#`）和引用行（`>`）的视为模板（包括覆盖导入模板和自定义模板），直接丢弃。只要有一行用户自己写的内容，就去掉占位自己的 `# title`，追加到目标 `NOTES.md` 末尾，上面加分隔标题 ``## Merged from `<占位路径>` `` |
+| `marks/` | 只在占位 PDF 成为目标主 PDF 时合并，因为标注画在这份 PDF 上。`annotations.json` 按标注 id 并入，同 id 且内容相同的跳过；其他 mark 文件按文件名搬，目标已有同名但内容不同的文件时不搬 |
+| `source/`、`assets/`、`PAPER.md` | 解析结果。目标已有就丢弃占位那份，没有就迁过去 |
+| `metadata.json`、点文件、空目录 | 直接丢弃 |
+| 其他文件、`attachments/` 里的内容 | 放进目标的 `attachments/`，重名自动换名 |
+
+目标已有主 PDF、占位又有标注时，占位 PDF 不放进 `attachments/`，留在占位目录。这样整个目录进回收站后，恢复出来的条目里 PDF 和标注仍然对得上。
+
+兜底：只要有一项没搬成（读写失败、同 id 但内容不同的标注、没有 id 的标注、同名但内容不同的文件、上面留下的 PDF），占位目录整个移进回收站。全部搬完时直接删除占位目录，这时里面只剩导入外壳。
+
+先决定目录去留，再处理 catalog 行：只有目录确实移走了（移进回收站成功且至少移走一项、删除成功，或目录本来就不存在），才删占位的 catalog 行。移进回收站失败、回收站一项也没移走，或者删除目录失败时，只记警告，占位目录和它的 catalog 行都留在原路径，条目在库里仍然可见。不能只删 catalog 行：目录里还有 `metadata.json` sidecar，自动收录会把它当成已托管而不再收录，条目就从库里消失了。
+
+已经搬到目标条目的内容（PDF、`NOTES.md`、`attachments/`、标识符回填）不会因为占位目录没移走而回滚。
+
+`paper:renamed` 事件在合并时多带两个字段：
+
+| 字段 | 含义 |
+|---|---|
+| `mergedContent` | 除 PDF 外带过去的内容种类：`notes`、`marks`、`source`、`attachments`，可能为空 |
+| `leftover` | 占位目录的去向。`none`：内容全部搬完，目录和 catalog 行都删了；`trashed`：有内容没搬成，目录进了回收站，catalog 行已删；`kept`：有内容没搬成且移进回收站失败，或内容都搬完了但删除目录失败，目录和 catalog 行都留在 `oldPath`。`outcome=renamed` 时恒为 `none` |
+
+用户看到的提示（按 `leftover`）：
+
+- `kept`：警告「识别后的 PDF 已合入已有条目 {id}。原条目有部分内容无法合并，已保留在原位置：{path}」，path 是原路径。
+- `trashed`：警告「识别后的 PDF 已合入已有条目 {id}。原条目有部分内容无法合并，整个文件夹已移入回收站」。
+- `none` 且带过去了内容：提示原条目的笔记、标注、解析结果或其他文件也一并移了过去（按 `mergedContent` 列出）。
+- `none` 且什么都没带：沿用「识别后的 PDF 已合入已有条目」。
+
+已知限制：合并不改写指向占位条目的 `[[...]]` 链接（改名会改写），后续单独处理。
 
 时序约定：`paper_commit` 以 `defer_parse_jobs: true` 让返回的 `PreparationPlan` 不含 ParseBody/ParseRefs（commit 不再调用 `HostHooks` spawn）。桌面命令按计划入队；Host 调度器对处于 `RecognizeMetadata` 阶段的论文直接延后/跳过 `ParseBody`、`ParseRefs`、`LayoutAnalyze` 与 `reconcile` 命令，由 RecognizeMetadata runner 在目录名尘埃落定后统一按最终路径编排 PAPER.md / refs / layout，避免改名前抢跑产生重复解析与目录移动冲突。
 

@@ -5,6 +5,7 @@ import { AgentLogo } from "@/components/agent/agent-logo";
 import { StatusDot } from "@/components/settings/status-dot";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import {
 	Tooltip,
 	TooltipContent,
@@ -12,6 +13,7 @@ import {
 } from "@/components/ui/tooltip";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { hasSecret, isSecretMask, maskSecret } from "@/lib/core/secret-mask";
+import { isTauri } from "@/lib/core/tauri";
 import { probeZhihuSecret, ZHIHU_DEVELOPER_PROFILE_URL } from "@/lib/zhihu";
 
 type ProbeStatus = "idle" | "probing" | "ok" | "fail";
@@ -25,10 +27,17 @@ type ProbeStatus = "idle" | "probing" | "ok" | "fail";
 export function ZhihuAgentRow({
 	savedSecret,
 	onCommit,
+	enabled,
+	busy,
+	onToggleEnabled,
 }: {
 	/** Host-redacted current value (`*`-mask) or "". */
 	savedSecret: string;
 	onCommit: (value: string) => void;
+	/** Common-agents enable switch (key `zhihu`); off by default. */
+	enabled: boolean;
+	busy: boolean;
+	onToggleEnabled: (key: string, enabled: boolean) => void;
 }) {
 	const { t } = useTranslation("settings");
 	const [draft, setDraft] = useState<string | null>(null);
@@ -157,6 +166,20 @@ export function ZhihuAgentRow({
 				>
 					{t("agent.zhihu.confirm")}
 				</Button>
+				{/* Same switch column as the other Common-agents rows. */}
+				<div className="flex w-10 justify-center">
+					<Switch
+						size="sm"
+						checked={enabled}
+						data-ui-action="settings.agent.enabled:zhihu"
+						aria-label={t("agent.enableAgent", {
+							name: t("agent.zhihu.section"),
+						})}
+						title={t("agent.enableAgent", { name: t("agent.zhihu.section") })}
+						disabled={busy || !isTauri()}
+						onCheckedChange={(next) => onToggleEnabled("zhihu", next)}
+					/>
+				</div>
 			</div>
 		</div>
 	);

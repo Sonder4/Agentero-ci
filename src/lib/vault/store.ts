@@ -6,6 +6,7 @@
  */
 
 import { createStore } from "zustand/vanilla";
+import { setBridgeVaultPath } from "@/lib/bridge/vault-scope";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { toVaultRelative } from "@/lib/core/path";
@@ -145,6 +146,7 @@ export function initVaultStore(): void {
 	const vaultPath = isTauri()
 		? getSavedVaultPath({ allowRestore: !perfActive() })
 		: null;
+	setBridgeVaultPath(vaultPath);
 	vaultStore.setState({
 		vaultPath,
 		treeLoading: Boolean(vaultPath),
@@ -158,6 +160,7 @@ export function getVaultPath(): string | null {
 }
 
 export function setVaultPath(path: string | null): void {
+	setBridgeVaultPath(path);
 	const prev = vaultStore.getState();
 	const derived = deriveGuarded(prev.tree, path, prev);
 	// Same vault, nothing staged, identical lists: skip the notification.

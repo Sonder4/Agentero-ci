@@ -29,6 +29,7 @@ import {
 import { useStableDerived } from "@/components/viewer/pdf/hooks/use-stable-derived";
 import type { PdfViewerProps } from "@/components/viewer/pdf/types";
 import i18n from "@/i18n";
+import { notifyBridgeLoadFailure } from "@/lib/bridge/load-notice";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import {
@@ -232,7 +233,17 @@ export function usePdfMarksIo({
 				const rejection = [asks, traces, translates].find(
 					(entry) => entry.status === "rejected",
 				);
-				if (rejection && !failed)
+				if (
+					rejection &&
+					!failed &&
+					// Paired Vault link down: once per disconnect, not per refresh.
+					!notifyBridgeLoadFailure(
+						"marks",
+						i18n.t("viewer:pdf.marksLoadFailed"),
+						rejection.reason,
+						paperAbsPath,
+					)
+				)
 					notifyError(i18n.t("viewer:pdf.marksLoadFailed"), {
 						description: errorText(rejection.reason),
 					});

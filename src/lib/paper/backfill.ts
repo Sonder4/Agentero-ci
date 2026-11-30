@@ -3,7 +3,7 @@ import i18n from "@/i18n";
 import { type BackfillPreview, commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { notifyError, notifyInfo, notifySuccess } from "@/lib/core/notify";
 
 const deferred = new Set<string>();
 const generations = new Map<string, number>();
@@ -64,7 +64,15 @@ export async function enqueuePaperBackfill(
 	const count = await callApiResult(() =>
 		commands.jobBackfillEnqueue({ vaultPath, paths }),
 	);
-	notifySuccess(i18n.t("settings:doctor.backfill.queued", { count }));
+	// Nothing queued: the papers were still being recognized (deferred) or no
+	// longer need work. "0 papers queued" reads as a success that did nothing,
+	// and silence reads as a broken button, so say what happens instead.
+	if (count > 0)
+		notifySuccess(i18n.t("settings:doctor.backfill.queued", { count }));
+	else
+		notifyInfo(i18n.t("settings:doctor.backfill.nothingQueued"), {
+			id: `${toastId(vaultPath)}:empty`,
+		});
 	return count;
 }
 

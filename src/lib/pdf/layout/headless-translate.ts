@@ -12,6 +12,7 @@
  */
 
 import type { PdfDocumentObject } from "@embedpdf/models";
+import i18n from "@/i18n";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
@@ -39,7 +40,6 @@ import {
 	flushLayoutTranslateSidecar,
 	hydrateLayoutTranslateItems,
 	type LayoutTranslateCacheKey,
-	layoutTranslateSidecarPath,
 	listTranslatableLayoutRegions,
 	persistLayoutTranslateSidecarBestEffort,
 	readLayoutTranslateSidecar,
@@ -73,6 +73,21 @@ export type HeadlessTranslateResult = {
 	reason?: string;
 };
 
+/**
+ * Whether a sidecar predates completeness tracking but still carries layout data.
+ *
+ * Sidecars written before completeness existed have no `source.completeness`, yet
+ * their regions are perfectly usable. Treating them as "unknown" made every paper
+ * in an existing vault untranslatable, so the translate path accepts them and
+ * backfills the record instead.
+ */
+export function isLegacyLayoutWithoutCompleteness(sidecar: {
+	source: { completeness?: unknown };
+	regions: readonly unknown[];
+}): boolean {
+	return !sidecar.source.completeness && sidecar.regions.length > 0;
+}
+
 /** Register the renderer-side `layoutTranslate` executor (before task runtime). */
 export function registerLayoutTranslateTaskExecutor(): void {
 	registerTaskExecutor("layoutTranslate", runLayoutTranslateExecutor);
@@ -86,22 +101,53 @@ async function runLayoutTranslateExecutor(
 	ctx: TaskExecutorContext,
 ): Promise<void> {
 	const { jobId, vaultPath, paperPath, signal } = ctx;
-	const report = (args: TaskReportArgs) =>
-		ctx.report(args).catch((error) => {
-			logger.warn("layout translate job report failed", {
+	const report = async (args: TaskReportArgs) => {
+		try {
+			await ctx.report(args);
+			if (args.state) {
+				logger.info("pdf.translate.executor.terminal", {
+					jobId,
+					state: args.state,
+					result: "accepted",
+				});
+			}
+		} catch {
+			logger.warn("pdf.translate.executor.report", {
 				jobId,
-				error: errorText(error),
+				state: args.state ?? "progress",
+				result: "rejected",
 			});
-		});
+		}
+	};
 	if (!paperPath) {
 		await report({ progress: 100, state: "succeeded" });
 		return;
 	}
 
-	if (!(await callApiResult(() => commands.jobLayoutTranslateClaim({ jobId }))))
-		return;
+	const claimed = await callApiResult(() =>
+		commands.jobLayoutTranslateClaim({ jobId }),
+	);
+	if (!claimed) return;
+	logger.info("pdf.translate.executor.claim", { jobId });
 	const paperAbsPath = joinVaultPath(vaultPath, paperPath);
 	const publisher = createTranslationPublisher(report, jobId);
+	// A stop in another window reaches this one as `job:changed`; the final
+	// sidecar write asks the Host once more so a missed event cannot write late
+	// results. A failed query keeps the write (the user's own run).
+	const isLive = async () => {
+		try {
+			const jobs = await callApiResult(() =>
+				commands.jobList({ vaultPath, path: paperPath }),
+			);
+			return jobs.some((job) => job.id === jobId && job.state === "running");
+		} catch (error) {
+			logger.warn("layout translate liveness check failed", {
+				jobId,
+				error: errorText(error),
+			});
+			return true;
+		}
+	};
 
 	try {
 		const result = await translatePaperLayoutHeadless({
@@ -112,6 +158,7 @@ async function runLayoutTranslateExecutor(
 			signal,
 			report: (args) => report(args),
 			force: ctx.force,
+			isLive,
 			onItems: (key, items, layout) => publisher.publish(key, items, layout),
 		});
 		await publisher.flush();
@@ -119,8 +166,15 @@ async function runLayoutTranslateExecutor(
 			await report({ state: "cancelled" });
 			return;
 		}
-		if (result.error) {
-			await report({ state: "failed", error: result.error });
+		const error =
+			result.error ??
+			(result.reason === "no translatable regions"
+				? i18n.t("viewer:pdf.layoutTranslate.noText")
+				: result.reason === "no local PDF"
+					? i18n.t("sidebar:fileTree.downloadReason.noPdf")
+					: undefined);
+		if (error) {
+			await report({ state: "failed", error });
 			return;
 		}
 		await report({
@@ -136,8 +190,7 @@ async function runLayoutTranslateExecutor(
 		}
 		logger.warn("layout translate job failed", {
 			jobId,
-			paperAbsPath,
-			error: errorText(error),
+			result: "failed",
 		});
 		await report({
 			state: "failed",
@@ -163,6 +216,8 @@ export async function translatePaperLayoutHeadless(opts: {
 	signal?: AbortSignal;
 	report: (args: TaskReportArgs) => Promise<void> | void;
 	force?: boolean;
+	/** Whether the Host still runs this job; checked before the final write. */
+	isLive?: () => Promise<boolean>;
 	onItems?: (
 		key: LayoutTranslateCacheKey,
 		items: LayoutTranslateItem[],
@@ -186,7 +241,7 @@ export async function translatePaperLayoutHeadless(opts: {
 		logger.info("pdf.translate.headless", {
 			result: "skipped",
 			reason,
-			paper: opts.paperKey,
+			jobId: opts.jobId,
 		});
 		return {
 			skipped: true,
@@ -200,23 +255,67 @@ export async function translatePaperLayoutHeadless(opts: {
 	let layout = await readLayoutSidecar(opts.paperAbsPath);
 	signal?.throwIfAborted();
 	if (!layout) throw new Error("Layout analysis is missing");
+
 	let readiness = assessLayoutReadiness(layout.source.completeness);
-	if (readiness.status === "unknown" || readiness.status === "incomplete") {
-		throw new Error("Layout analysis is incomplete");
-	}
-	if (readiness.needsContentRepair) {
-		await analyzePaperLayoutHeadless({
+	// `force` re-runs the whole document; the backfill path must not, because it
+	// only re-audits the text layer of regions we already have.
+	const repair = (reason: string, force = true) =>
+		analyzePaperLayoutHeadless({
 			paperAbsPath: opts.paperAbsPath,
 			paperLabel: opts.paperKey ?? undefined,
-			documentId: `headless-layout-repair-${opts.jobId}`,
-			force: true,
+			documentId: `headless-layout-repair-${opts.jobId}-${reason}`,
+			force,
 			signal,
 		});
-		layout = await readLayoutSidecar(opts.paperAbsPath);
+	const reload = async () => {
+		const next = await readLayoutSidecar(opts.paperAbsPath);
 		signal?.throwIfAborted();
-		if (!layout) throw new Error("Layout analysis is missing");
-		readiness = assessLayoutReadiness(layout.source.completeness);
-		if (readiness.status === "unknown" || readiness.status === "incomplete") {
+		if (!next) throw new Error("Layout analysis is missing");
+		layout = next;
+		readiness = assessLayoutReadiness(next.source.completeness);
+		return readiness;
+	};
+
+	if (readiness.status === "incomplete") {
+		throw new Error("Layout analysis is incomplete");
+	}
+	if (
+		readiness.status === "unknown" &&
+		!isLegacyLayoutWithoutCompleteness(layout)
+	) {
+		// No record and nothing to translate from: run the analysis, then judge.
+		await repair("missing");
+		const after = await reload();
+		if (after.status === "unknown" || after.status === "incomplete") {
+			throw new Error("Layout analysis is incomplete");
+		}
+	}
+	if (
+		readiness.status === "unknown" &&
+		isLegacyLayoutWithoutCompleteness(layout)
+	) {
+		// Pre-completeness sidecar with regions. Translation can proceed from the
+		// stored regions; this non-forced pass only re-audits the text layer and
+		// writes `completeness` back, so later runs take the normal path. A failure
+		// here must not block a paper that is otherwise translatable.
+		try {
+			await repair("backfill", false);
+			const after = await reload();
+			if (after.status === "incomplete") {
+				throw new Error("Layout analysis is incomplete");
+			}
+		} catch (error) {
+			if (signal?.aborted) throw error;
+			// The backfill is an optimisation; stored regions still translate.
+			logger.warn("layout-translate: completeness backfill failed", {
+				error: errorText(error),
+			});
+		}
+	}
+	if (readiness.needsContentRepair) {
+		await repair("gap");
+		const after = await reload();
+		if (after.status === "incomplete") {
 			throw new Error("Layout analysis is incomplete");
 		}
 	}
@@ -225,6 +324,10 @@ export async function translatePaperLayoutHeadless(opts: {
 		pageCount: layout.source.completeness?.pageCount ?? null,
 	};
 	const cacheKey = currentLayoutTranslateCacheKey();
+	logger.info("pdf.translate.executor.prepare", {
+		jobId: opts.jobId,
+		provider: cacheKey.providerId,
+	});
 	// Raw (pre-merge) detections feed IR extraction and obstacles, exactly like
 	// the viewer's `layoutRawRegions`; only the seed items use the filtered set.
 	const rawRegions = layout.regions;
@@ -300,6 +403,9 @@ export async function translatePaperLayoutHeadless(opts: {
 			paperKey: opts.paperKey,
 			vaultPath: opts.vaultPath,
 			onUpdate: (next) => {
+				// After a stop, answers still in flight are dropped: no snapshot for
+				// viewers and no sidecar write.
+				if (signal?.aborted) return;
 				opts.onItems?.(cacheKey, next, layoutReady);
 				// Persist completed blocks for crash recovery while viewers
 				// consume the shared in-memory progress.
@@ -317,6 +423,16 @@ export async function translatePaperLayoutHeadless(opts: {
 			},
 		});
 
+		const stillRunning =
+			!signal?.aborted && (!opts.isLive || (await opts.isLive()));
+		if (!stillRunning || signal?.aborted) {
+			logger.info("pdf.translate.headless", {
+				result: "cancelled",
+				jobId: opts.jobId,
+				reason: signal?.aborted ? "aborted" : "host-not-running",
+			});
+			throw new Error("Translation cancelled");
+		}
 		const firstError = items.find(
 			(item) => item.status === "error" && item.error,
 		);
@@ -328,14 +444,18 @@ export async function translatePaperLayoutHeadless(opts: {
 		const translated = countTranslated(items);
 		const pending = total - translated;
 		opts.onItems?.(cacheKey, items, layoutReady);
-		await flushLayoutTranslateSidecar(opts.paperAbsPath, cacheKey, items, {
-			preserveExisting: true,
-		});
+		const written = await flushLayoutTranslateSidecar(
+			opts.paperAbsPath,
+			cacheKey,
+			items,
+			{
+				preserveExisting: true,
+			},
+		);
 
 		logger.info("pdf.translate.headless", {
-			result: "written",
-			paper: opts.paperKey,
-			path: layoutTranslateSidecarPath(opts.paperAbsPath),
+			result: written ? "written" : "write-failed",
+			jobId: opts.jobId,
 			translated,
 			total,
 		});

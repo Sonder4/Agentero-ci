@@ -9,7 +9,7 @@ pub async fn translate_tencent_transmart(
     target: &str,
     timeout: Duration,
 ) -> Result<String, AppError> {
-    let client = http::client(timeout)?;
+    let client = super::mt_client(timeout, http::USER_AGENT)?;
     let from = if source == "auto" {
         "auto".to_string()
     } else {
@@ -39,7 +39,7 @@ pub async fn translate_tencent_transmart(
         .json(&body)
         .send()
         .await
-        .map_err(|e| AppError::message(format!("Tencent Transmart request failed: {e}")))?;
+        .map_err(|e| super::send_error("Tencent Transmart", e))?;
     let (status, body) = super::read_body(resp).await?;
     if !status.is_success() {
         return Err(super::http_err(status, &body, "Tencent Transmart"));

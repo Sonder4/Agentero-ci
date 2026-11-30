@@ -31,8 +31,10 @@ import {
 	useVaultStore,
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
+import { useDriveTree } from "@/hooks/use-drive-tree";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
+import { isMobileApp, isTabletWorkspace, isTauri } from "@/lib/core/tauri";
 import type { PaperTag } from "@/lib/paper";
 import {
 	isPaperDirectory,
@@ -84,7 +86,6 @@ import {
 	trashPathsAndNotify,
 } from "@/lib/vault/actions";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { loadDirChildren } from "@/lib/vault/store";
 import {
 	openPaper,
 	openPaperNotes,
@@ -148,7 +149,14 @@ function normalizePaperRelPath(path: string | null | undefined): string | null {
 
 export function VaultSidebar() {
 	const fileTreeRef = useRef<FileTreeHandle>(null);
-	const [treeSelectionCount, setTreeSelectionCount] = useState(0);
+	const [treeSelection, setTreeSelection] = useState({
+		count: 0,
+		drive: false,
+	});
+	const updateTreeSelection = useCallback(
+		(count: number, drive: boolean) => setTreeSelection({ count, drive }),
+		[],
+	);
 	useEffect(() => {
 		registerFileTreeHandle(fileTreeRef.current);
 		return () => registerFileTreeHandle(null);
@@ -162,6 +170,12 @@ export function VaultSidebar() {
 		workspaceMode === "writing" && vaultPath && !isRemoteVaultHandle(vaultPath)
 			? vaultPath
 			: null;
+	const { driveRoots, loadChildren } = useDriveTree(
+		Boolean(vaultPath) &&
+			isTauri() &&
+			!isMobileApp() &&
+			workspaceMode === "research",
+	);
 	// Research shows the Vault without `thesis/`; Writing shows only `thesis/`.
 	const treeForMode = useMemo(() => {
 		if (!vaultPath) return tree;
@@ -169,8 +183,10 @@ export function VaultSidebar() {
 		const key = path.replaceAll("\\", "/").toLowerCase();
 		const isThesis = (node: (typeof tree)[number]) =>
 			node.path.replaceAll("\\", "/").toLowerCase() === key;
-		if (workspaceMode === "research")
-			return tree.filter((node) => !isThesis(node));
+		if (workspaceMode === "research") {
+			const research = tree.filter((node) => !isThesis(node));
+			return [...research, ...driveRoots];
+		}
 		return [
 			tree.find(isThesis) ?? {
 				id: path,
@@ -180,7 +196,7 @@ export function VaultSidebar() {
 				children: [],
 			},
 		];
-	}, [tree, vaultPath, workspaceMode]);
+	}, [tree, vaultPath, workspaceMode, driveRoots]);
 	const treeLoading = useVaultStore((s) => s.treeLoading);
 	const treeSelectedPath = useVaultStore((s) => s.treeSelectedPath);
 	const paperFolders = useVaultStore((s) => s.paperFolders);
@@ -277,13 +293,13 @@ export function VaultSidebar() {
 	);
 	const treeSelectionHeader = useMemo(
 		() =>
-			treeSelectionCount > 0
+			treeSelection.count > 0
 				? {
-						count: treeSelectionCount,
+						count: treeSelection.count,
 						disabled: busy,
 						onClear: clearTreeSelection,
-						onMove: moveTreeSelection,
-						onDelete: deleteTreeSelection,
+						onMove: treeSelection.drive ? undefined : moveTreeSelection,
+						onDelete: treeSelection.drive ? undefined : deleteTreeSelection,
 					}
 				: undefined,
 		[
@@ -291,7 +307,7 @@ export function VaultSidebar() {
 			clearTreeSelection,
 			deleteTreeSelection,
 			moveTreeSelection,
-			treeSelectionCount,
+			treeSelection,
 		],
 	);
 
@@ -316,7 +332,7 @@ export function VaultSidebar() {
 			onDropMove={onDropMove}
 			onCutPaths={cutSelectedPaths}
 			onPasteInto={onPasteInto}
-			onSelectionChange={setTreeSelectionCount}
+			onSelectionChange={updateTreeSelection}
 			cutPaths={cutPaths}
 			onDropLocalPdfs={dropLocalPdfs}
 			onSelectFile={selectFileNode}
@@ -345,7 +361,7 @@ export function VaultSidebar() {
 					? editPaperMetaFromTree
 					: undefined
 			}
-			onLoadDirChildren={loadDirChildren}
+			onLoadDirChildren={loadChildren}
 		/>
 	);
 
@@ -381,9 +397,13 @@ export function VaultSidebar() {
 							onRemoveRecent={removeRecent}
 							onOpenVault={onOpenVaultClick}
 							onCreateVault={onCreateVaultClick}
-							onOpenRemoteVault={onOpenRemoteVaultClick}
-							onMigrateZotero={onMigrateZotero}
-							onSyncZotero={onSyncZotero}
+							onOpenRemoteVault={
+								isTabletWorkspace() ? undefined : onOpenRemoteVaultClick
+							}
+							onMigrateZotero={
+								isTabletWorkspace() ? undefined : onMigrateZotero
+							}
+							onSyncZotero={isTabletWorkspace() ? undefined : onSyncZotero}
 						/>
 					</div>
 					<div className="flex min-h-0 flex-1 flex-col">

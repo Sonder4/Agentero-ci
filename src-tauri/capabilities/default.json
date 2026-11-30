@@ -45,7 +45,13 @@
 				{ "path": "$HOME/**" },
 				{ "path": "$DOCUMENT/**" },
 				{ "path": "$DESKTOP/**" },
-				{ "path": "$DOWNLOAD/**" }
+				{ "path": "$DOWNLOAD/**" },
+				{ "path": "$APPCACHE/reflow-ir" },
+				{ "path": "$APPCACHE/reflow-ir/**" },
+				{ "path": "$APPCACHE/reflow-build" },
+				{ "path": "$APPCACHE/reflow-build/**" },
+				{ "path": "$APPCACHE/pdf-fonts" },
+				{ "path": "$APPCACHE/pdf-fonts/**" }
 			]
 		},
 		"dialog:default",

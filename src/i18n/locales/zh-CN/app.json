@@ -37,6 +37,16 @@
 		"attachFailed": "无法附加引用。请打开 ChatGPT 对话后重试，或复制引用。",
 		"attachUnconfirmed": "请先检查 ChatGPT 输入区是否已有该附件，再重试。"
 	},
+	"chatgptExport": {
+		"manual": "导出为 Markdown",
+		"auto": "自动导出 ChatGPT 会话",
+		"autoHint": "侧栏打开时，将已完成的 ChatGPT 会话自动保存到当前知识库",
+		"localVault": "打开本地知识库后即可导出 ChatGPT 会话",
+		"noConversation": "请打开一条 ChatGPT 会话并等待回复完成。",
+		"failed": "无法导出 ChatGPT 会话。",
+		"invalidFolder": "ChatGPT 导出目录必须是当前知识库内的本地文件夹。",
+		"saved": "ChatGPT 会话已保存为 Markdown。"
+	},
 	"commands": {
 		"catApp": "应用",
 		"catView": "视图",
@@ -84,6 +94,7 @@
 		"magicSource": "对 LaTeX 选区使用魔法笔"
 	},
 	"titlebar": {
+		"exitImmersive": "退出沉浸阅读",
 		"windowMinimize": "最小化",
 		"windowMaximize": "最大化",
 		"windowRestore": "向下还原",
@@ -183,6 +194,8 @@
 		"remotePaperUnavailable": "该远程论文预览已不再可用。"
 	},
 	"vault": {
+		"pairedWriteUnsupported": "配对的资料库暂不支持此文件操作。",
+		"pairedCompileTimeout": "未收到电脑端编译结果，检查连接后可重新编译。",
 		"openDesktopOnly": "打开知识库仅在 Tauri 应用中可用。",
 		"remoteNoAutoLinkRepair": "远程 Vault 暂不支持自动修复双链。",
 		"externalRename": {
@@ -238,7 +251,28 @@
 		"runTauriPrefix": "运行",
 		"runTauriSuffix": "以打开知识库。",
 		"skillsSeeded": "已安装 {{count}} 个新技能：{{names}}",
-		"skillsUpdated": "已更新 {{count}} 个内置技能：{{names}}"
+		"skillsUpdated": "已更新 {{count}} 个内置技能：{{names}}",
+		"storage": {
+			"permissionPermanent": "存储权限已被禁止，请在系统设置中允许。",
+			"permissionDenied": "存储权限被拒绝。",
+			"permissionRevoked": "此文件夹的访问权限已被撤销，请重新授权。",
+			"sharedUnavailable": "此设备上的共享存储不可用。",
+			"importFailed": "无法导入文件夹：{{message}}",
+			"unsupported": "不支持此存储位置。",
+			"unknown": "存储操作失败：{{message}}",
+			"restoredNoAccess": "Agentero 已无法访问上次的 Vault：{{path}}",
+			"openSettings": "打开设置",
+			"grantAccess": "授权访问",
+			"orphanedVault": "此导入 Vault 的源文件夹已不存在：{{path}}",
+			"reimport": "重新导入",
+			"moveDirty": "移动 Vault 前请先保存或关闭未保存的文件。",
+			"moved": "Vault 已移动到 {{path}}。",
+			"deleteOriginal": "删除原文件夹",
+			"deletedOriginal": "已删除原 Vault。",
+			"sourceShared": "共享存储",
+			"sourceImported": "已导入",
+			"sourcePrivate": "应用存储"
+		}
 	},
 	"confirm": {
 		"createNote": "「{{target}}」不存在。\n\n是否创建 {{path}}？"
@@ -282,6 +316,11 @@
 		"layoutAnalysis": "解析插图、表格、文字",
 		"layoutTranslate": "翻译全文",
 		"layoutTranslateComplete": "补全译文",
+		"layoutTranslatePrepareItems": "准备条目",
+		"layoutTranslateRun": "翻译",
+		"layoutTranslateFormulas": "准备公式",
+		"layoutTranslateWritePdf": "写 PDF",
+		"layoutTranslatePartial": "已译 {{translated}}/{{total}}，仍有 {{pending}} 段未完成",
 		"pdfParse": "解析 PDF 正文",
 		"parseRefs": "解析参考文献",
 		"openLayoutSettings": "打开解析设置",
@@ -330,6 +369,18 @@
 		"failed": "插件操作失败",
 		"loaded": "开发插件已加载",
 		"commandTitle": "{{title}}",
+		"argumentsDescription": "填写命令参数。",
+		"invalidArgument": "请检查 {{name}} 的值",
+		"selectArgument": "选择一个值",
+		"runCommand": "运行",
 		"suspended": "{{name}} 连续失败，已停止运行。可在设置中重新启用。"
+	},
+	"tabletSettings": {
+		"onComputer": "这项设置在电脑上，请检查电脑上的设置"
+	},
+	"pathBar": {
+		"openFolder": "打开所在文件夹",
+		"openWith": "打开方式",
+		"openLinks": "打开链接"
 	}
 }

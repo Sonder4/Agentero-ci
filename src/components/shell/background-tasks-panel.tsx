@@ -26,6 +26,7 @@ import {
 	type CSSProperties,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -40,6 +41,12 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useBackgroundTasks } from "@/hooks/use-background-tasks";
+import { useBridgeConnection } from "@/hooks/use-bridge-connection";
+import {
+	isTabletBridgeClient,
+	isTabletHostOnlyFailure,
+	notifyTabletNeedsComputer,
+} from "@/lib/bridge/host-only";
 import {
 	type BackgroundTask,
 	type BackgroundTaskIcon,
@@ -49,12 +56,18 @@ import {
 	getActiveBackgroundTasks,
 	getBackgroundTasksSnapshot,
 	isFinishedBackgroundTask,
+	nextBackgroundTaskRetirementDelay,
+	retireFinishedBackgroundTasks,
 	setBackgroundTasksExpanded,
 } from "@/lib/core/background-tasks";
 import { MOTION_MS, prefersReducedMotion } from "@/lib/core/motion";
 import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
-import { openSettingsWindow } from "@/lib/shell/settings-window";
+import { settingsSectionOnThisDevice } from "@/lib/shell/settings-sections";
+import {
+	openSettingsWindow,
+	settingsToastAction,
+} from "@/lib/shell/settings-window";
 
 /** Dwell before expanding detail from the ring (avoids flicker on pass-over). */
 const HOVER_EXPAND_MS = 400;
@@ -228,7 +241,11 @@ function TaskRow({ task }: { task: BackgroundTask }) {
 						<TooltipContent side="left">{t("tasks.cancel")}</TooltipContent>
 					</Tooltip>
 				) : null}
-				{task.status === "failed" && LAYOUT_SETTINGS_KINDS.has(task.kind) ? (
+				{/* No gear where this device's settings cannot show the section
+				    (the tablet: layout and translate live on the computer). */}
+				{task.status === "failed" &&
+				LAYOUT_SETTINGS_KINDS.has(task.kind) &&
+				settingsSectionOnThisDevice("layout") ? (
 					<Tooltip>
 						<TooltipTrigger asChild>
 							<Button
@@ -247,7 +264,9 @@ function TaskRow({ task }: { task: BackgroundTask }) {
 						</TooltipContent>
 					</Tooltip>
 				) : null}
-				{task.status === "failed" && task.kind === "layoutTranslate" ? (
+				{task.status === "failed" &&
+				task.kind === "layoutTranslate" &&
+				settingsSectionOnThisDevice("translate") ? (
 					<Tooltip>
 						<TooltipTrigger asChild>
 							<Button
@@ -396,7 +415,7 @@ function ProgressRing({
 		<button
 			type="button"
 			className={cn(
-				"relative flex size-9 items-center justify-center rounded-full bg-background text-foreground shadow-raised ring-1 ring-border transition-[opacity,transform] duration-100 hover:opacity-90 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
+				"relative flex size-9 items-center justify-center rounded-full bg-background text-foreground shadow-raised ring-1 ring-border transition-[opacity,transform] duration-100 hover:opacity-90 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
 				celebrate && "task-ring-success-pulse",
 			)}
 			aria-label={label}
@@ -485,6 +504,9 @@ export function BackgroundTasksPanel({ className }: { className?: string }) {
 		null,
 	);
 	const seenFailedIdsRef = useRef<Set<string>>(new Set());
+	// Tablet only (no bridge calls on desktop): read by the failure toast below.
+	const bridgeConnectedRef = useRef<boolean | null>(null);
+	bridgeConnectedRef.current = useBridgeConnection(isTabletBridgeClient());
 	const detailOpen = detailMounted && detailVisible;
 
 	const clearHoverTimers = useCallback(() => {
@@ -620,13 +642,17 @@ export function BackgroundTasksPanel({ className }: { className?: string }) {
 			const task = failedTasks.find((item) => item.id === id);
 			if (!task) continue;
 			if (JOB_LAYOUT_TOAST_KINDS.has(task.kind)) {
+				// Tablet without the computer: the Host stub's raw English text
+				// ("runs on the paired desktop host", "Failed to fetch") becomes one
+				// localized "connect your computer" toast.
+				if (isTabletHostOnlyFailure(task.error, bridgeConnectedRef.current)) {
+					notifyTabletNeedsComputer();
+					continue;
+				}
 				notifyError(task.title, {
 					description: task.error?.trim() || undefined,
 					id: `layout-failed-${id}`,
-					action: {
-						label: t("tasks.openLayoutSettings"),
-						onClick: () => openSettingsWindow("layout"),
-					},
+					action: settingsToastAction("layout", t("tasks.openLayoutSettings")),
 				});
 				continue;
 			}
@@ -636,10 +662,10 @@ export function BackgroundTasksPanel({ className }: { className?: string }) {
 				notifyError(task.title, {
 					description: task.error?.trim() || undefined,
 					id: `translate-failed-${id}`,
-					action: {
-						label: t("tasks.openTranslateSettings"),
-						onClick: () => openSettingsWindow("translate"),
-					},
+					action: settingsToastAction(
+						"translate",
+						t("tasks.openTranslateSettings"),
+					),
 				});
 			}
 		}
@@ -680,6 +706,25 @@ export function BackgroundTasksPanel({ className }: { className?: string }) {
 		if (tasks.length === 0 && detailMounted) closeDetail();
 	}, [tasks.length, detailMounted, closeDetail]);
 
+	/**
+	 * Finished rows dismiss themselves after a short visible window; no
+	 * per-task acknowledgement. While the detail list is open they hold still
+	 * so a row cannot vanish under the pointer — the countdown resumes when it
+	 * closes. Layout effect: on remount (e.g. leaving immersive reading) the
+	 * expired rows are dropped before the paused ring can flash back.
+	 */
+	useLayoutEffect(() => {
+		if (detailOpen) return;
+		if (!tasks.some(isFinishedBackgroundTask)) return;
+		retireFinishedBackgroundTasks();
+		const delay = nextBackgroundTaskRetirementDelay();
+		if (delay == null) return;
+		const timer = window.setTimeout(() => {
+			retireFinishedBackgroundTasks();
+		}, delay + 50);
+		return () => window.clearTimeout(timer);
+	}, [tasks, detailOpen]);
+
 	if (tasks.length === 0) return null;
 
 	const ringProgress =
@@ -704,6 +749,7 @@ export function BackgroundTasksPanel({ className }: { className?: string }) {
 	return (
 		<TooltipProvider delayDuration={300}>
 			<section
+				data-background-task-trigger
 				className={cn(
 					"pointer-events-auto fixed bottom-3 left-3 z-50 flex flex-col items-start origin-bottom-left",
 					"transition-[width] ease-out",

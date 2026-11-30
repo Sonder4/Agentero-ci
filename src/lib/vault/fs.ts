@@ -1,5 +1,13 @@
 import { readFile, readTextFile } from "@tauri-apps/plugin-fs";
 import i18n from "@/i18n";
+import { loadBridgeVaultFile } from "@/lib/bridge/pdf";
+import {
+	bridgeRelativePath,
+	currentBridgeVault,
+	invokeVaultRpc,
+	isBridgeVaultPath,
+} from "@/lib/bridge/vault-scope";
+import type { VaultTreeNode_Serialize } from "@/lib/core/bindings";
 import { normalizeLocalPath } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import {
@@ -15,18 +23,47 @@ import {
 
 export { isMarkdownPath, isTextOpenable } from "./path-kinds";
 
-export async function readVaultFile(path: string): Promise<string> {
+export type VaultTextSnapshot = { content: string; version: string | null };
+
+export async function readVaultFileSnapshot(
+	path: string,
+): Promise<VaultTextSnapshot> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("app:vault.readDesktopOnly"));
 	}
 
+	if (isBridgeVaultPath(path)) {
+		const vault = currentBridgeVault(path);
+		const relative = bridgeRelativePath(path, vault);
+		if (!vault.capabilities.includes("vault_read_text_versioned")) {
+			return {
+				content: await invokeVaultRpc(path, "vault_read_text", {
+					path: relative,
+				}),
+				version: null,
+			};
+		}
+		return invokeVaultRpc(path, "vault_read_text_versioned", {
+			path: relative,
+		});
+	}
 	const remoteRead = parseRemoteJoinedPath(path);
 	if (remoteRead) {
 		if (!remoteRead.rel) throw new Error("invalid remote path");
-		return remoteReadText(remoteRead.sessionId, remoteRead.rel);
+		return {
+			content: await remoteReadText(remoteRead.sessionId, remoteRead.rel),
+			version: null,
+		};
 	}
 
-	return readTextFile(normalizeLocalPath(path));
+	return {
+		content: await readTextFile(normalizeLocalPath(path)),
+		version: null,
+	};
+}
+
+export async function readVaultFile(path: string): Promise<string> {
+	return (await readVaultFileSnapshot(path)).content;
 }
 
 /**
@@ -42,6 +79,10 @@ export async function readVaultBytes(path: string): Promise<Uint8Array> {
 		throw new Error(i18n.t("app:vault.readDesktopOnly"));
 	}
 
+	if (isBridgeVaultPath(path))
+		return new Uint8Array(
+			await (await loadBridgeVaultFile(path)).arrayBuffer(),
+		);
 	const remoteRead = parseRemoteJoinedPath(path);
 	if (remoteRead) {
 		if (!remoteRead.rel) throw new Error("invalid remote path");
@@ -58,12 +99,21 @@ export async function readVaultBytes(path: string): Promise<Uint8Array> {
 export async function writeVaultFile(
 	path: string,
 	content: string,
-	options: { recursiveParent?: boolean } = {},
+	options: { recursiveParent?: boolean; expectedVersion?: string | null } = {},
 ): Promise<void> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("app:vault.writeDesktopOnly"));
 	}
 
+	if (isBridgeVaultPath(path)) {
+		const vault = currentBridgeVault(path);
+		await invokeVaultRpc(path, "vault_write_text_versioned", {
+			path: bridgeRelativePath(path, vault),
+			content,
+			expectedVersion: options.expectedVersion ?? null,
+		});
+		return;
+	}
 	const remoteWrite = parseRemoteJoinedPath(path);
 	if (remoteWrite) {
 		if (!remoteWrite.rel) throw new Error("invalid remote path");
@@ -84,11 +134,18 @@ export async function writeVaultFile(
 	await writeTextFile(path, content);
 }
 
-/** Write binary file (creates parent dirs when possible). Used for Markdown `./assets/` images. */
-export async function writeVaultBytes(
+/**
+ * Create a text file only when `path` is still missing.
+ *
+ * Returns `false` — writing nothing — when the target already exists, so a flow
+ * that derives the path from user input (a wikilink target, a new note) can
+ * never truncate a file that is already there. {@link writeVaultFile}
+ * overwrites by design; that is only correct for content the user already sees.
+ */
+export async function createVaultFile(
 	path: string,
-	bytes: Uint8Array,
-): Promise<void> {
+	content: string,
+): Promise<boolean> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("app:vault.writeDesktopOnly"));
 	}
@@ -96,11 +153,66 @@ export async function writeVaultBytes(
 	const remote = parseRemoteJoinedPath(path);
 	if (remote) {
 		if (!remote.rel) throw new Error("invalid remote path");
+		if (await vaultPathExists(path)) return false;
+		await remoteWriteText(remote.sessionId, remote.rel, content);
+		return true;
+	}
+
+	const { mkdir, writeTextFile } = await import("@tauri-apps/plugin-fs");
+	path = normalizeLocalPath(path);
+	const parent = path.replace(/[\\/][^\\/]+$/, "");
+	if (parent && parent !== path) {
+		try {
+			await mkdir(parent, { recursive: true });
+		} catch {
+			// Parent may already exist
+		}
+	}
+	try {
+		await writeTextFile(path, content, { createNew: true });
+	} catch (error) {
+		// `createNew` refuses an existing file: report that as "already there"
+		// instead of surfacing a raw filesystem error.
+		if (await vaultPathExists(path)) return false;
+		throw error;
+	}
+	return true;
+}
+
+/** Write binary file (creates parent dirs when possible). Used for Markdown `./assets/` images. */
+export async function writeVaultBytes(
+	path: string,
+	bytes: Uint8Array,
+	options: { createNew?: boolean } = {},
+): Promise<void> {
+	if (!isTauri()) {
+		throw new Error(i18n.t("app:vault.writeDesktopOnly"));
+	}
+	if (isBridgeVaultPath(path))
+		throw new Error(i18n.t("app:vault.pairedWriteUnsupported"));
+
+	const remote = parseRemoteJoinedPath(path);
+	if (options.createNew) {
+		if (remote || path.toLowerCase().startsWith("content://"))
+			throw new Error("Create-only binary writes require a local file path");
+		const { writeFile } = await import("@tauri-apps/plugin-fs");
+		await writeFile(normalizeLocalPath(path), bytes, { createNew: true });
+		return;
+	}
+	if (remote) {
+		if (!remote.rel) throw new Error("invalid remote path");
 		await remoteWriteBytes(remote.sessionId, remote.rel, bytes);
 		return;
 	}
 
 	const { mkdir, writeFile } = await import("@tauri-apps/plugin-fs");
+	// Android save dialogs return a SAF `content://` document the user just
+	// created; the fs plugin opens it through ContentResolver ("wt"). It has
+	// no parent folder to create and must not be rewritten as a path.
+	if (/^content:\/\//i.test(path)) {
+		await writeFile(path, bytes);
+		return;
+	}
 	path = normalizeLocalPath(path);
 	const parent = path.replace(/[\\/][^\\/]+$/, "");
 	if (parent && parent !== path) {
@@ -141,6 +253,18 @@ export async function vaultPathExists(path: string): Promise<boolean> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("app:vault.readDesktopOnly"));
 	}
+	if (isBridgeVaultPath(path)) {
+		const vault = currentBridgeVault(path);
+		const relative = bridgeRelativePath(path, vault);
+		const parts = splitVaultRel(relative);
+		if (!parts) return true;
+		const entries = await invokeVaultRpc<VaultTreeNode_Serialize[]>(
+			path,
+			"vault_tree_children",
+			{ dirPath: parts.parent },
+		);
+		return entries.some((entry) => entry.path === relative);
+	}
 
 	const remote = parseRemoteJoinedPath(path);
 	if (remote) {
@@ -165,6 +289,8 @@ export async function createVaultDirectory(path: string): Promise<void> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("app:vault.writeDesktopOnly"));
 	}
+	if (isBridgeVaultPath(path))
+		throw new Error(i18n.t("app:vault.pairedWriteUnsupported"));
 
 	const remote = parseRemoteJoinedPath(path);
 	if (remote) {
@@ -189,6 +315,12 @@ export async function removeVaultPath(path: string): Promise<void> {
 	const trimmed = path.trim();
 	if (!trimmed || trimmed.startsWith("agentero:")) {
 		throw new Error(i18n.t("sidebar:fileTree.deleteInvalid"));
+	}
+	if (isBridgeVaultPath(trimmed)) {
+		const relative = bridgeRelativePath(trimmed, currentBridgeVault(trimmed));
+		if (!relative) throw new Error(i18n.t("sidebar:fileTree.deleteInvalid"));
+		await invokeVaultRpc(trimmed, "path_trash", { rels: [relative] });
+		return;
 	}
 	const remote = parseRemoteJoinedPath(trimmed);
 	if (remote) {

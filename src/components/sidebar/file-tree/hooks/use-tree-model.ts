@@ -3,6 +3,7 @@
  * highlighted row, and the flattened row list consumed by the virtualizer.
  */
 import { useCallback, useMemo } from "react";
+import { isDriveVirtualPath } from "@/lib/google-drive/tree";
 import {
 	isPaperDirectory,
 	isPapersRoot,
@@ -101,7 +102,10 @@ export function useTreeIndex({
 
 	const displayNodes = useMemo(() => {
 		const sorted = sortFileTreeNodes(
-			projectAgentTree(nodes, vaultPath),
+			projectAgentTree(
+				nodes.filter((node) => !isDriveVirtualPath(node.path)),
+				vaultPath,
+			),
 			paperTreeSortMode,
 			paperMetaByRelPath,
 			relPathForNode,
@@ -115,6 +119,7 @@ export function useTreeIndex({
 		);
 		const libraryIndex = ordered.findIndex((node) => isPapersRoot(node.path));
 		ordered.splice(libraryIndex < 0 ? 0 : libraryIndex + 1, 0, ...writing);
+		ordered.push(...nodes.filter((node) => isDriveVirtualPath(node.path)));
 		return finishAgentTreeDisplay(
 			ordered,
 			vaultPath,

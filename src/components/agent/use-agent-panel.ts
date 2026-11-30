@@ -46,6 +46,7 @@ import {
 	type ChatSessionHistoryItem,
 	errorChatLine,
 	errorText,
+	fallbackEnabledAgentId,
 	resolveSelected,
 } from "@/lib/agent/chat-state";
 import {
@@ -303,6 +304,29 @@ export function useAgentPanel({
 
 	const options = buildOptions(registry, catalog);
 	const selected = resolveSelected(options, selectedAgentId, registry);
+	// The selected agent was switched off in Settings (or removed): move to the
+	// first enabled agent, preferring one that works, so the next send does not
+	// go to a hidden agent. Keyed on the id list because `options` is rebuilt
+	// every render.
+	const optionIdsKey = options.map((option) => option.id ?? "").join("|");
+	useEffect(() => {
+		if (!registry || !catalog || !selectedAgentId) return;
+		if (submittingRef.current) return;
+		const ids = optionIdsKey.split("|").filter(Boolean);
+		if (ids.length === 0 || ids.includes(selectedAgentId)) return;
+		const next =
+			fallbackEnabledAgentId(buildOptions(registry, catalog)) ?? ids[0];
+		if (!next || next === selectedAgentId) return;
+		selectedAgentIdRef.current = next;
+		setSelectedAgentId(next);
+	}, [
+		optionIdsKey,
+		registry,
+		catalog,
+		selectedAgentId,
+		selectedAgentIdRef,
+		submittingRef,
+	]);
 	// PERF: depend on the primitive template id — `selected` comes from
 	// buildOptions/resolveSelected with a fresh identity every render, which
 	// made selectedLogin → onAgentLogin unstable and defeated
@@ -796,6 +820,8 @@ export function useAgentPanel({
 		activeTabIsRunning,
 		/** Loading phase of the active tab's in-flight turn (starting / waiting / reconnecting). */
 		activePhase: phaseBySession[activeTabId] ?? null,
+		/** Fail a turn locally (tablet: the computer link dropped mid-run). */
+		failSession: runtime.failSession,
 		submitting,
 		switching,
 		editingLineId,

@@ -92,7 +92,7 @@ function TreeNameInput({
 					aria-label={label}
 					aria-invalid={Boolean(error)}
 					className={cn(
-						"h-5 min-w-0 flex-1 rounded-sm border border-ring bg-background px-1 text-sm outline-none",
+						"h-6 min-w-0 flex-1 rounded-sm border border-ring bg-background px-1 text-sm outline-none",
 						error && "border-destructive",
 					)}
 					onChange={(e) => {

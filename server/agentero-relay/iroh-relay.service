@@ -1,0 +1,22 @@
+[Unit]
+Description=Agentero private iroh relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=agentero-iroh-relay
+Group=agentero-iroh-relay
+LoadCredential=tls-cert.pem:/etc/caddy/tls/de-rune-ing/fullchain.pem
+LoadCredential=tls-key.pem:/etc/caddy/tls/de-rune-ing/privkey.pem
+ExecStart=/usr/local/bin/iroh-relay --config-path=/etc/agentero/iroh-relay.toml
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+InaccessiblePaths=/etc/caddy
+
+[Install]
+WantedBy=multi-user.target

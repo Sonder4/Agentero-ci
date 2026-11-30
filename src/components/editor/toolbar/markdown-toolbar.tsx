@@ -52,9 +52,11 @@ import { errorMessage, notifyError } from "@/lib/core/notify";
 import { copyFileToMarkdownAssets, pickImageFiles } from "@/lib/markdown/image";
 import { hasTextSelection } from "@/lib/markdown/input-context";
 import { fetchCoolPapersNotes } from "@/lib/paper/coolpapers";
+import type { PaperMetadata } from "@/lib/paper/types";
 import { formatModShortcut } from "@/lib/shell/shortcuts";
 import { paperRelFromNotes } from "@/lib/vault";
 import { useWikiNav } from "@/lib/wiki/nav-context";
+import { MarkdownOpenWithButton } from "./markdown-open-with";
 import { ToolbarButton } from "./primitives";
 import {
 	ResponsiveFixedToolbar,
@@ -176,27 +178,28 @@ function useImageAction(label: string): ToolbarAction {
 }
 
 /** Cool Papers Kimi notes — only on a paper NOTES.md that is in the catalog. */
-function FetchKimiNotesButton() {
-	const { t } = useTranslation("editor");
+function useCoolPapersNotesMeta(): PaperMetadata | null {
 	const { filePath } = useMarkdownDoc();
 	const vaultPath = useWikiNav()?.vaultPath ?? null;
 	const paperMetaByRelPath = useLibraryStore((s) => s.paperMetaByRelPath);
-	const [busy, setBusy] = useState(false);
 
-	const meta = useMemo(() => {
+	return useMemo(() => {
 		if (!filePath || !vaultPath) return null;
 		if (!/NOTES\.md$/i.test(filePath.replace(/\\/g, "/"))) return null;
 		const rel = paperRelFromNotes(filePath, vaultPath);
 		return (rel && paperMetaByRelPath.get(rel)) || null;
 	}, [filePath, vaultPath, paperMetaByRelPath]);
+}
+
+function FetchKimiNotesButton({ meta }: { meta: PaperMetadata }) {
+	const { t } = useTranslation("editor");
+	const [busy, setBusy] = useState(false);
 
 	const onClick = useCallback(() => {
-		if (!meta || busy) return;
+		if (busy) return;
 		setBusy(true);
 		void fetchCoolPapersNotes(meta).finally(() => setBusy(false));
 	}, [busy, meta]);
-
-	if (!meta) return null;
 
 	return (
 		<ToolbarButton
@@ -213,6 +216,18 @@ function FetchKimiNotesButton() {
 			</span>
 		</ToolbarButton>
 	);
+}
+
+/**
+ * Right-end slot shared by the render and source toolbars: the Cool Papers
+ * action on a catalogued paper NOTES.md, otherwise the note's "Open with"
+ * control. The two never render together, and the slot keeps the same width
+ * and position when the editor switches modes.
+ */
+export function MarkdownDocTrailingActions() {
+	const meta = useCoolPapersNotesMeta();
+	if (meta) return <FetchKimiNotesButton meta={meta} />;
+	return <MarkdownOpenWithButton />;
 }
 
 /**
@@ -338,7 +353,7 @@ export function MarkdownEditorToolbar({
 							</PopoverContent>
 						</Popover>
 					) : null}
-					<FetchKimiNotesButton />
+					<MarkdownDocTrailingActions />
 					{onExport ? (
 						<ToolbarButton
 							tooltip={t("export.toolbar")}

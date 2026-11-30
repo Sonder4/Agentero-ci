@@ -19,6 +19,9 @@ use serde::Deserialize;
 use std::sync::Arc;
 use tauri::State;
 
+#[cfg(target_os = "android")]
+mod android_pdf;
+
 /// Batch resolve identifiers and write papers into vault.
 /// Deduplicates within the batch and against existing catalog entries.
 #[tauri::command]
@@ -180,12 +183,19 @@ pub fn skill_discard(discovery_id: String) -> ApiResult<()> {
 #[tauri::command]
 #[specta::specta]
 pub async fn paper_import_local_pdf(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     remote: State<'_, Arc<dyn RemoteImportOps>>,
     cache: State<'_, CapsCache>,
     args: ImportLocalPdfArgs,
 ) -> Result<ApiResult<ImportLocalPdfResult>, String> {
-    let n = args.file_paths.len();
+    #[cfg(not(target_os = "android"))]
+    let _ = window;
+    let n = if args.entries.is_empty() {
+        args.file_paths.len()
+    } else {
+        args.entries.len()
+    };
     let op = OpTimer::start_with("paper_import_local_pdf", format!("count={n}"));
     let note_mode = crate::features::paper::import::note_mode_from_app(&app);
     let host_app = crate::features::host_hooks::wrap(&app);
@@ -208,7 +218,10 @@ pub async fn paper_import_local_pdf(
         result
     } else {
         let vault_path = args.vault_path.clone();
+        #[cfg(not(target_os = "android"))]
         let result = super::import_local_pdfs(args, Some(&host_app), Some(&cache), note_mode).await;
+        #[cfg(target_os = "android")]
+        let result = android_pdf::import(&window, &app, args, &host_app, &cache, note_mode).await;
         if let Ok(imported) = &result {
             if let Ok(vault) = resolve_vault(&vault_path) {
                 for paper in &imported.papers {

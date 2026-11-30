@@ -57,6 +57,7 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/core/tauri", () => ({
+	isTabletWorkspace: () => false,
 	isTauri: () => mocks.tauri,
 }));
 

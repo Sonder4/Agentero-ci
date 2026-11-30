@@ -7,18 +7,25 @@
 
 import { createStore } from "zustand/vanilla";
 import i18n from "@/i18n";
+import {
+	bridgeRelativePath,
+	currentBridgeVault,
+	invokeVaultRpc,
+	isBridgeVaultPath,
+} from "@/lib/bridge/vault-scope";
 import { isBackgroundTaskCancelledError } from "@/lib/core/background-tasks";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { normalizePath } from "@/lib/core/path";
-import { enqueueTaskSettled } from "@/lib/core/tasks";
+import { cancelTask, enqueueTaskSettled } from "@/lib/core/tasks";
 import { startTexAutoBuild } from "@/lib/tex/auto-build";
 import {
 	beginTexBuild,
 	ensureTexBuildEvents,
 	finishTexBuild,
 	texBuildStore,
+	waitForTexResult,
 } from "@/lib/tex/build-state";
 import {
 	explicitTexRoot,
@@ -31,7 +38,11 @@ import {
 	parseTexProgram,
 	rememberedTexEngine,
 } from "@/lib/tex/engine";
-import { cleanLatexArtifacts, getLatexArtifacts } from "@/lib/tex/host";
+import {
+	cleanLatexArtifacts,
+	getLatexArtifacts,
+	inspectLatexProject,
+} from "@/lib/tex/host";
 import { readVaultFile } from "@/lib/vault/fs";
 import { vaultStore } from "@/lib/vault/store";
 import { texPdfPath } from "@/lib/workspace/viewer";
@@ -118,6 +129,17 @@ export type TexEngineChoice = {
 export async function engineChoiceForRoot(
 	rootPath: string,
 ): Promise<TexEngineChoice> {
+	if (isBridgeVaultPath(rootPath)) {
+		const vault = currentBridgeVault(rootPath);
+		const project = await explicitWritingProjectForPath(vault.handle, rootPath);
+		const source = await readVaultFile(rootPath);
+		const engineId =
+			project?.manifest.compiler ??
+			parseTexProgram(source) ??
+			inferRequiredEngine(source) ??
+			"xelatex";
+		return { rootPath, engineId, locked: true };
+	}
 	await ensureTexEngines();
 	const available = texCompileStore
 		.getState()
@@ -190,6 +212,10 @@ export async function resolveTexRootInfo(
 	}
 	const override = explicitTexRoot(texPath);
 	if (override) return { rootPath: override, fallbackSelf: false };
+	if (isBridgeVaultPath(vault)) {
+		const info = await inspectLatexProject(texPath, vault);
+		return { rootPath: info.rootPath, fallbackSelf: false };
+	}
 	try {
 		const res = await commands.resolveLatexRoot(
 			texPath,
@@ -223,6 +249,10 @@ export async function resolveTexRoot(texPath: string): Promise<string> {
  * with the root, so clearing a child file's own name would be a no-op.
  */
 export async function cleanTexAuxFiles(texPath: string): Promise<boolean> {
+	if (isBridgeVaultPath(texPath)) {
+		notifyError(i18n.t("app:vault.pairedWriteUnsupported"));
+		return false;
+	}
 	// latexmk -c mid-compile would delete files the run is still writing.
 	if (texCompileStore.getState().compilingPath) return false;
 	const root = await resolveTexRoot(texPath);
@@ -252,6 +282,26 @@ export async function cleanTexAuxFiles(texPath: string): Promise<boolean> {
 	}
 }
 
+export async function cancelTexBuild(
+	rootPath: string,
+	jobId: string,
+): Promise<void> {
+	if (!isBridgeVaultPath(rootPath)) {
+		cancelTask(jobId);
+		return;
+	}
+	try {
+		const result = await invokeVaultRpc<{ cancelled: boolean }>(
+			rootPath,
+			"writing_compile_cancel",
+			{ jobId },
+		);
+		if (result.cancelled) finishTexBuild(rootPath, "cancelled");
+	} catch (error) {
+		notifyError(errorText(error));
+	}
+}
+
 /**
  * Compile with the root file's engine (`% !TEX program`, else the engine
  * remembered for that project, else XeLaTeX). Runs as a background
@@ -278,10 +328,13 @@ export async function compileTexFile(
 		mode?: "normal" | "force" | "clean";
 	},
 ): Promise<string | null> {
-	initTexEngines();
-	// Wait for the in-flight scan: reading the store immediately after a
-	// window reload races detection and falsely reports "no engine".
-	await ensureTexEngines();
+	const remote = isBridgeVaultPath(texPath);
+	if (remote && opts?.mode === "clean") {
+		notifyError(i18n.t("app:vault.pairedWriteUnsupported"));
+		return null;
+	}
+	if (remote) startTexAutoBuild();
+	else initTexEngines();
 	const { compilingPath } = texCompileStore.getState();
 	if (compilingPath) return null;
 	let choice: TexEngineChoice;
@@ -311,6 +364,49 @@ export async function compileTexFile(
 	try {
 		await ensureTexBuildEvents();
 		beginTexBuild(texPath);
+		if (remote) {
+			const vault = currentBridgeVault(texPath);
+			const { jobId, state } = await invokeVaultRpc<{
+				jobId: string;
+				state: string;
+			}>(texPath, "writing_compile_enqueue", {
+				texPath: bridgeRelativePath(texPath, vault),
+				engine: engineId,
+				force: true,
+			});
+			if (state === "failed" || state === "cancelled") {
+				finishTexBuild(texPath, state);
+				return null;
+			}
+			if (state === "succeeded" || state === "skipped") {
+				finishTexBuild(texPath, "succeeded");
+				return await resolveTexPdfPath(texPath);
+			}
+			const key = normalizePath(texPath);
+			texBuildStore.setState(({ byRoot }) => {
+				const snapshot = byRoot[key];
+				if (!snapshot || snapshot.jobId) return {};
+				return { byRoot: { ...byRoot, [key]: { ...snapshot, jobId } } };
+			});
+			const result = await waitForTexResult(
+				texPath,
+				jobId,
+				AbortSignal.timeout(5 * 60 * 1000),
+			);
+			if (
+				!result &&
+				texBuildStore.getState().byRoot[key]?.status === "running"
+			) {
+				finishTexBuild(
+					texPath,
+					"failed",
+					i18n.t("app:vault.pairedCompileTimeout"),
+				);
+			}
+			if (result?.success && !opts?.quietSuccess)
+				notifySuccess(i18n.t("sidebar:fileTree.compileSuccess"));
+			return result?.success ? result.pdfPath || null : null;
+		}
 		await enqueueTaskSettled({
 			kind: "latexCompile",
 			vaultPath: vaultStore.getState().vaultPath ?? "",

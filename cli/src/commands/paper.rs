@@ -16,6 +16,11 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Subcommand)]
 pub enum PaperCmd {
+    /// Index prepared paper bodies and search them with a local embedding model.
+    Semantic {
+        #[command(subcommand)]
+        cmd: super::semantic::SemanticCmd,
+    },
     /// List papers from catalog (L1 index).
     List {
         /// Substring filter on title / authors / id / path / tags.
@@ -258,6 +263,7 @@ pub async fn run(cmd: PaperCmd, globals: &GlobalOpts) -> Result<Value, CliError>
                 fields: &fields,
             },
         ),
+        PaperCmd::Semantic { cmd } => super::semantic::run(cmd, globals).await,
         PaperCmd::Tag { cmd } => run_tag(cmd, globals),
         PaperCmd::Get { r#ref, all } => get(globals, &r#ref, all),
         PaperCmd::Paths { r#ref } => paths(globals, &r#ref),

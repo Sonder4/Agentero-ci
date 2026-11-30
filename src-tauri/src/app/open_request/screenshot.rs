@@ -9,8 +9,10 @@
 //!   window's main webview; the title bar and child webviews are not included.
 
 use super::host_action::{HostAction, HostActionError};
-use super::{local_ui_screenshot_path, UiRequestPayload};
+use super::{local_ui_screenshot_path, UiRequestPayload, UiScreenshotSpec};
 use std::path::Path;
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+use std::time::{Duration, Instant};
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use tauri::Manager;
 use tauri::{AppHandle, Runtime};
@@ -22,19 +24,112 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, req: &UiRequestPayload) {
     };
     let id = req.reference.as_deref().unwrap_or_default();
     let label = action.window().to_owned();
+    let Some(spec) = UiScreenshotSpec::from_request(req.path.as_deref()) else {
+        action.finish(Err(HostActionError::new(
+            "invalid_argument",
+            "invalid screenshot request",
+        )));
+        return;
+    };
     let result = local_ui_screenshot_path(id)
         .map_err(|error| HostActionError::new("action_failed", error.to_string()))
         .and_then(|path| {
-            let (width, height) = capture(app, &label, &path)?;
+            let shot = capture(app, &label, &path, !spec.no_restore)?;
             Ok(serde_json::json!({
                 "action": "screenshot",
                 "window": label,
-                "width": width,
-                "height": height,
+                "width": shot.width,
+                "height": shot.height,
+                "restored": shot.restored,
                 "image": path,
             }))
         });
     action.finish(result);
+}
+
+/// A saved capture; `restored` is true when the window was minimized and
+/// restored for it (it is left restored).
+#[cfg_attr(
+    not(any(windows, target_os = "macos", target_os = "linux")),
+    allow(dead_code)
+)]
+struct Shot {
+    width: u32,
+    height: u32,
+    restored: bool,
+}
+
+/// How long a restored window may take to leave the minimized state.
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+const RESTORE_TIMEOUT: Duration = Duration::from_secs(3);
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+const RESTORE_POLL: Duration = Duration::from_millis(50);
+/// Time for the webview to repaint at the restored size before capturing.
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+const RESTORE_SETTLE: Duration = Duration::from_millis(400);
+
+/// What a capture does with the window's minimized state.
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MinimizedStep {
+    Capture,
+    Restore,
+    Refuse,
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+fn minimized_step(minimized: bool, restore: bool) -> MinimizedStep {
+    match (minimized, restore) {
+        (false, _) => MinimizedStep::Capture,
+        (true, true) => MinimizedStep::Restore,
+        (true, false) => MinimizedStep::Refuse,
+    }
+}
+
+/// Poll until `still_minimized` turns false; false when `timeout` passes first.
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+fn wait_until_restored(
+    mut still_minimized: impl FnMut() -> bool,
+    timeout: Duration,
+    poll: Duration,
+) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if !still_minimized() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(poll);
+    }
+}
+
+/// Restore a minimized window (the same `unminimize` that `agentero open`
+/// uses, `SW_RESTORE` on Windows) and wait for it to repaint, or refuse with
+/// `window_minimized` when `restore` is off (`--no-restore`). Returns whether
+/// the window was restored. Runs on a blocking thread, never the event loop.
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+fn restore_if_minimized<R: Runtime>(
+    window: &tauri::Window<R>,
+    restore: bool,
+    mut is_minimized: impl FnMut() -> bool,
+) -> Result<bool, HostActionError> {
+    match minimized_step(is_minimized(), restore) {
+        MinimizedStep::Capture => Ok(false),
+        MinimizedStep::Refuse => Err(minimized()),
+        MinimizedStep::Restore => {
+            window.unminimize().map_err(capture_failed)?;
+            if !wait_until_restored(&mut is_minimized, RESTORE_TIMEOUT, RESTORE_POLL) {
+                return Err(HostActionError::new(
+                    "window_minimized",
+                    "The window is minimized and did not restore. Restore it and retry.",
+                ));
+            }
+            std::thread::sleep(RESTORE_SETTLE);
+            Ok(true)
+        }
+    }
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -49,7 +144,7 @@ fn not_open(label: &str) -> HostActionError {
 fn minimized() -> HostActionError {
     HostActionError::new(
         "window_minimized",
-        "The window is minimized. Restore it before taking a screenshot.",
+        "The window is minimized. Restore it, or retry without --no-restore.",
     )
 }
 
@@ -79,7 +174,8 @@ fn capture<R: Runtime>(
     app: &AppHandle<R>,
     label: &str,
     path: &Path,
-) -> Result<(u32, u32), HostActionError> {
+    restore: bool,
+) -> Result<Shot, HostActionError> {
     use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
     use windows_sys::Win32::Graphics::Gdi::{
@@ -94,12 +190,14 @@ fn capture<R: Runtime>(
 
     let window = app.get_window(label).ok_or_else(|| not_open(label))?;
     let hwnd = window.hwnd().map_err(capture_failed)?.0;
-    // SAFETY: `hwnd` is a live top-level window owned by this process; every
-    // GDI handle created below is released before returning.
+    // A minimized window keeps WS_VISIBLE, so IsWindowVisible stays true
+    // while IsIconic is true (showCmd SW_SHOWMINIMIZED); only restoring it
+    // gives PrintWindow a real frame to render.
+    // SAFETY: `hwnd` is a live top-level window owned by this process.
+    let restored = restore_if_minimized(&window, restore, || unsafe { IsIconic(hwnd) != 0 })?;
+    // SAFETY: as above; every GDI handle created below is released before
+    // returning.
     unsafe {
-        if IsIconic(hwnd) != 0 {
-            return Err(minimized());
-        }
         if IsWindowVisible(hwnd) == 0 {
             return Err(hidden());
         }
@@ -180,7 +278,11 @@ fn capture<R: Runtime>(
             return Err(blank());
         }
         write_png(path, width, height, &rgb)?;
-        Ok((width, height))
+        Ok(Shot {
+            width,
+            height,
+            restored,
+        })
     }
 }
 
@@ -189,7 +291,8 @@ fn capture<R: Runtime>(
     app: &AppHandle<R>,
     label: &str,
     path: &Path,
-) -> Result<(u32, u32), HostActionError> {
+    restore: bool,
+) -> Result<Shot, HostActionError> {
     let window = app.get_window(label).ok_or_else(|| not_open(label))?;
     let (sender, receiver) = std::sync::mpsc::channel();
     let target = window.clone();
@@ -211,13 +314,21 @@ fn capture<R: Runtime>(
             let _ = sender.send(state);
         })
         .map_err(capture_failed)?;
-    let (number, is_minimized, is_visible) = receiver
+    let (number, is_minimized, mut is_visible) = receiver
         .recv_timeout(std::time::Duration::from_secs(5))
         .ok()
         .flatten()
         .ok_or_else(|| capture_failed("the window did not answer"))?;
-    if is_minimized {
-        return Err(minimized());
+    // The first answer is the AppKit state read above; later polls ask Tauri.
+    let mut first = Some(is_minimized);
+    let restored = restore_if_minimized(&window, restore, || {
+        first
+            .take()
+            .unwrap_or_else(|| window.is_minimized().unwrap_or(false))
+    })?;
+    if restored {
+        // A miniaturized NSWindow reports isVisible = false; read it again.
+        is_visible = window.is_visible().unwrap_or(true);
     }
     if !is_visible {
         return Err(hidden());
@@ -235,7 +346,13 @@ fn capture<R: Runtime>(
              (or the terminal that started it) in System Settings > Privacy & Security, then retry.",
         ));
     }
-    png_size(path).ok_or_else(|| capture_failed("screencapture did not write a PNG"))
+    let (width, height) =
+        png_size(path).ok_or_else(|| capture_failed("screencapture did not write a PNG"))?;
+    Ok(Shot {
+        width,
+        height,
+        restored,
+    })
 }
 
 /// Width and height from the PNG IHDR chunk.
@@ -260,14 +377,14 @@ fn capture<R: Runtime>(
     app: &AppHandle<R>,
     label: &str,
     path: &Path,
-) -> Result<(u32, u32), HostActionError> {
+    restore: bool,
+) -> Result<Shot, HostActionError> {
     use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt};
 
     let webview = app.get_webview(label).ok_or_else(|| not_open(label))?;
     let window = webview.window();
-    if window.is_minimized().unwrap_or(false) {
-        return Err(minimized());
-    }
+    let restored =
+        restore_if_minimized(&window, restore, || window.is_minimized().unwrap_or(false))?;
     if !window.is_visible().unwrap_or(true) {
         return Err(hidden());
     }
@@ -297,7 +414,11 @@ fn capture<R: Runtime>(
         return Err(blank());
     }
     write_png(path, width, height, &rgb)?;
-    Ok((width, height))
+    Ok(Shot {
+        width,
+        height,
+        restored,
+    })
 }
 
 /// Cairo ARGB32 / RGB24 surface (native-endian `u32` pixels) to RGB bytes.
@@ -337,7 +458,8 @@ fn capture<R: Runtime>(
     _app: &AppHandle<R>,
     _label: &str,
     _path: &Path,
-) -> Result<(u32, u32), HostActionError> {
+    _restore: bool,
+) -> Result<Shot, HostActionError> {
     Err(HostActionError::new(
         "unsupported_platform",
         "ui screenshot is not available on this platform. Use the system screenshot tool.",
@@ -361,4 +483,48 @@ fn write_png(path: &Path, width: u32, height: u32, rgb: &[u8]) -> Result<(), Hos
         .write_image_data(rgb)
         .map_err(|error| failed(&error))?;
     writer.finish().map_err(|error| failed(&error))
+}
+
+#[cfg(all(test, any(windows, target_os = "macos", target_os = "linux")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn minimized_window_is_restored_unless_no_restore() {
+        assert_eq!(minimized_step(false, true), MinimizedStep::Capture);
+        assert_eq!(minimized_step(false, false), MinimizedStep::Capture);
+        assert_eq!(minimized_step(true, true), MinimizedStep::Restore);
+        assert_eq!(minimized_step(true, false), MinimizedStep::Refuse);
+    }
+
+    #[test]
+    fn restore_wait_ends_when_the_window_leaves_the_minimized_state() {
+        let mut polls = 0;
+        let restored = wait_until_restored(
+            || {
+                polls += 1;
+                polls < 3
+            },
+            Duration::from_secs(1),
+            Duration::from_millis(1),
+        );
+        assert!(restored);
+        assert_eq!(polls, 3);
+    }
+
+    #[test]
+    fn restore_wait_gives_up_after_the_timeout() {
+        let started = Instant::now();
+        assert!(!wait_until_restored(
+            || true,
+            Duration::from_millis(30),
+            Duration::from_millis(5),
+        ));
+        assert!(started.elapsed() >= Duration::from_millis(30));
+    }
+
+    #[test]
+    fn refusal_keeps_the_window_minimized_code() {
+        assert_eq!(minimized().code, "window_minimized");
+    }
 }

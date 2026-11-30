@@ -2,15 +2,23 @@ import {
 	forwardRef,
 	memo,
 	useCallback,
+	useEffect,
 	useImperativeHandle,
 	useMemo,
 	useRef,
+	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { FileTree as AiFileTree } from "@/components/sidebar/file-tree/file-tree-primitives";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useSettings } from "@/hooks/use-app-stores";
+import { isTabletWorkspace } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { isDriveVirtualPath } from "@/lib/google-drive/tree";
+import {
+	type DriveTreeFiles,
+	runDriveTreeAction,
+} from "@/lib/google-drive/tree-actions";
 import type {
 	PaperLibraryRow,
 	PaperMetadata,
@@ -22,7 +30,9 @@ import {
 	type PlazaSource,
 	visiblePlazaSources,
 } from "@/lib/plaza";
+import { isTouchMouseEvent, watchTouchHold } from "@/lib/ui/touch-hold";
 import type { FileNode } from "@/lib/vault";
+import { DriveDownloadDialog } from "./drive-download-dialog";
 import { useMovePicker } from "./hooks/use-move-picker";
 import { usePaperRowActions } from "./hooks/use-paper-row-actions";
 import { useSkillLabels } from "./hooks/use-skill-labels";
@@ -131,7 +141,7 @@ type FileTreeProps = {
 	onCutPaths?: (paths: string[]) => void;
 	onPasteInto?: (targetPath: string) => void;
 	/** Report the semantic multi-selection count to the fixed sidebar header. */
-	onSelectionChange?: (count: number) => void;
+	onSelectionChange?: (count: number, drive: boolean) => void;
 	/** Absolute paths currently staged by Cut (for row dimming). */
 	cutPaths?: string[];
 	/**
@@ -169,6 +179,7 @@ export type FileTreeHandle = {
 	moveSelected: (anchor: { x: number; y: number }) => void;
 	/** Move the current multi-selection to the recycle bin. */
 	deleteSelected: () => void;
+	isDriveSelectionActive: () => boolean;
 };
 
 /**
@@ -228,6 +239,13 @@ export const FileTree = memo(
 		ref,
 	) {
 		const { t } = useTranslation("sidebar");
+		const [driveDownload, setDriveDownload] = useState<{
+			vault: string;
+			files: DriveTreeFiles;
+		} | null>(null);
+		const onDriveDownload = (files: DriveTreeFiles) => {
+			if (vaultPath) setDriveDownload({ vault: vaultPath, files });
+		};
 		const plazaEnabled = useSettings((s) => s.plazaEnabled);
 		const plazaHiddenSources = useSettings((s) => s.plazaHiddenSources);
 		const containerRef = useRef<HTMLDivElement>(null);
@@ -315,6 +333,7 @@ export const FileTree = memo(
 
 		const dragDrop = useTreeDragDrop({
 			byPath,
+			vaultPath,
 			relPathForNode,
 			createDraft,
 			renameDraft,
@@ -375,8 +394,69 @@ export const FileTree = memo(
 				onCutPaths,
 				onPasteInto,
 				onMoveTo,
+				onDriveDownload,
+				onDriveRefresh: onLoadDirChildren,
 				skillLabels,
 			});
+
+		useEffect(() => {
+			const tree = treeScrollRef.current;
+			if (!tree || !isTabletWorkspace()) return;
+			let pressedRow: HTMLElement | null = null;
+			let suppressClick = false;
+			const unbindHold = watchTouchHold(
+				tree,
+				(event) => {
+					suppressClick = false;
+					const target = event.target;
+					if (!(target instanceof Element)) return;
+					pressedRow = target.closest<HTMLElement>(
+						"[role=treeitem][data-path]",
+					);
+					if (!pressedRow || target.closest("button, a, input, textarea"))
+						return;
+					const row = pressedRow;
+					return () => {
+						if (!row.isConnected) return;
+						row.dispatchEvent(
+							new MouseEvent("contextmenu", {
+								bubbles: true,
+								cancelable: true,
+								button: 2,
+								clientX: event.clientX,
+								clientY: event.clientY,
+							}),
+						);
+						return undefined;
+					};
+				},
+				() => {
+					suppressClick = true;
+				},
+			);
+			const suppressTouchMenu = (event: MouseEvent) => {
+				if (!isTouchMouseEvent(event)) return;
+				event.preventDefault();
+				event.stopPropagation();
+			};
+			const suppressTouchClick = (event: MouseEvent) => {
+				if (!suppressClick || !isTouchMouseEvent(event)) return;
+				if (
+					!(event.target instanceof Node) ||
+					!pressedRow?.contains(event.target)
+				)
+					return;
+				event.preventDefault();
+				event.stopPropagation();
+			};
+			tree.addEventListener("contextmenu", suppressTouchMenu, true);
+			tree.addEventListener("click", suppressTouchClick, true);
+			return () => {
+				unbindHold();
+				tree.removeEventListener("contextmenu", suppressTouchMenu, true);
+				tree.removeEventListener("click", suppressTouchClick, true);
+			};
+		}, [treeScrollRef]);
 
 		const { collapsePaths, collapseToDefault } = expansion;
 		const collapseSelected = useCallback(() => {
@@ -390,10 +470,22 @@ export const FileTree = memo(
 		}, [selection.selected, selectedPath, collapsePaths]);
 		const moveSelected = useCallback(
 			(anchor: { x: number; y: number }) => {
-				movePicker.openPicker(selection.orderedSelected(), anchor);
+				const paths = selection.orderedSelected();
+				if (paths.some(isVirtualTreePath)) return;
+				movePicker.openPicker(paths, anchor);
 			},
 			[movePicker.openPicker, selection.orderedSelected],
 		);
+
+		const isDriveSelectionActive = useCallback(() => {
+			const focusedPath = document.activeElement?.closest<HTMLElement>(
+				"[role=treeitem][data-path]",
+			)?.dataset.path;
+			return (
+				[...selection.selected].some(isDriveVirtualPath) ||
+				Boolean(focusedPath && isDriveVirtualPath(focusedPath))
+			);
+		}, [selection.selected]);
 
 		useImperativeHandle(
 			ref,
@@ -405,6 +497,7 @@ export const FileTree = memo(
 				clearSelection: selection.clearSelection,
 				moveSelected,
 				deleteSelected: selection.runBatchDelete,
+				isDriveSelectionActive,
 			}),
 			[
 				collapseSelected,
@@ -414,6 +507,7 @@ export const FileTree = memo(
 				selection.clearSelection,
 				moveSelected,
 				selection.runBatchDelete,
+				isDriveSelectionActive,
 			],
 		);
 
@@ -530,6 +624,20 @@ export const FileTree = memo(
 						) : null}
 					</div>
 					{menuProps ? <TreeContextMenuPortal {...menuProps} /> : null}
+					{driveDownload && driveDownload.vault === vaultPath ? (
+						<DriveDownloadDialog
+							onClose={() => setDriveDownload(null)}
+							onDownload={(directory) => {
+								setDriveDownload(null);
+								void runDriveTreeAction(
+									"download",
+									driveDownload.files,
+									driveDownload.vault,
+									directory,
+								);
+							}}
+						/>
+					) : null}
 				</div>
 			</TooltipProvider>
 		);

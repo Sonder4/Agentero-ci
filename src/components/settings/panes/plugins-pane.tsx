@@ -211,6 +211,38 @@ function PluginScopeDialog({
 	const [busy, setBusy] = useState(false);
 	const label = (titles: Record<string, string>) =>
 		titles[i18n.resolvedLanguage ?? "en"] ?? titles.en;
+	const permissionLabel = (permission: string) => {
+		switch (permission) {
+			case "vault:read":
+				return t("plugins.permissions.vault:read", { nsSeparator: false });
+			case "catalog:write":
+				return t("plugins.permissions.catalog:write", { nsSeparator: false });
+			case "vault:notes:write":
+				return t("plugins.permissions.vault:notes:write", {
+					nsSeparator: false,
+				});
+			case "vault:write":
+				return t("plugins.permissions.vault:write", { nsSeparator: false });
+			case "vault:delete":
+				return t("plugins.permissions.vault:delete", { nsSeparator: false });
+			case "system:read":
+				return t("plugins.permissions.system:read", { nsSeparator: false });
+			case "system:write":
+				return t("plugins.permissions.system:write", { nsSeparator: false });
+			case "network:provider":
+				return t("plugins.permissions.network:provider", {
+					nsSeparator: false,
+				});
+			case "ui:control":
+				return t("plugins.permissions.ui:control", { nsSeparator: false });
+			case "agent:tools":
+				return t("plugins.permissions.agent:tools", { nsSeparator: false });
+			default:
+				return permission.startsWith("net:")
+					? t("plugins.permissions.network", { host: permission.slice(4) })
+					: permission;
+		}
+	};
 	return (
 		<Dialog
 			open
@@ -227,17 +259,10 @@ function PluginScopeDialog({
 				</DialogHeader>
 				<SettingsGroup>
 					{manifest.permissions.map((permission) => (
-						<SettingsRow
-							key={permission}
-							label={t(`plugins.permissions.${permission}`, {
-								nsSeparator: false,
-							})}
-						>
+						<SettingsRow key={permission} label={permissionLabel(permission)}>
 							<Switch
 								checked={grants.includes(permission)}
-								aria-label={t(`plugins.permissions.${permission}`, {
-									nsSeparator: false,
-								})}
+								aria-label={permissionLabel(permission)}
 								disabled={busy}
 								onCheckedChange={(enabled) =>
 									setGrants((current) =>

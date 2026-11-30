@@ -856,7 +856,7 @@ pub(crate) fn copy_zotero_sqlite(zotero_dir: &Path) -> Result<(Connection, PathB
             "zotero.sqlite not found in the selected folder",
         ));
     }
-    let tmp_dir = std::env::temp_dir().join(format!(
+    let tmp_dir = tempfile::env::temp_dir().join(format!(
         "motif-zotero-{}-{}",
         std::process::id(),
         now_nanos()
@@ -1631,8 +1631,13 @@ fn sanitize_segment(name: &str) -> Option<String> {
 /// One Zotero PDF annotation. `rects` are PDF user space
 /// `[left, bottom, right, top]` when `position` was present.
 #[derive(Debug, Clone)]
+#[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
 pub(crate) struct ZoteroPdfMark {
+    /// `zotero-{key}`, or [`zotero_fallback_id`] when the row has no key.
     pub id: String,
+    /// Ids an earlier import may have stored this mark under
+    /// (`zotero-{itemID}`); a stored alias means the mark is already there.
+    pub legacy_ids: Vec<String>,
     pub kind: Option<i64>,
     pub text: String,
     pub comment: String,
@@ -1643,6 +1648,10 @@ pub(crate) struct ZoteroPdfMark {
     pub rects: Vec<[f32; 4]>,
 }
 
+#[derive(Debug, Clone)]
+#[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
+pub(crate) struct ZoteroPdfMark;
+
 /// PDF annotations hanging off this item's attachments.
 ///
 /// Zotero 6+ stores `position` (page + rects). Older schemas only have the
@@ -1651,30 +1660,45 @@ fn read_annotations(
     conn: &Connection,
     parent_item_id: i64,
 ) -> Result<Vec<ZoteroPdfMark>, AppError> {
+    // Columns: itemID, text, comment, pageLabel, type, color, position,
+    // annotation key, attachment key, attachment itemID, sortIndex. Every
+    // variant with an `items` table selects the annotation key, so only
+    // libraries without that table fall back to a content hash.
     const WITH_POSITION: &str =
-        "SELECT a.itemID, a.text, a.comment, a.pageLabel, a.type, a.color, a.position, ai.key
+        "SELECT a.itemID, a.text, a.comment, a.pageLabel, a.type, a.color, a.position, ai.key, atti.key, att.itemID, a.sortIndex
          FROM itemAnnotations a
          JOIN itemAttachments att ON a.parentItemID = att.itemID
          LEFT JOIN items ai ON a.itemID = ai.itemID
+         LEFT JOIN items atti ON att.itemID = atti.itemID
          WHERE att.parentItemID = ?1
            AND a.itemID NOT IN (SELECT itemID FROM deletedItems)
          ORDER BY att.itemID, a.sortIndex";
     const WITH_TYPE: &str =
-        "SELECT a.itemID, a.text, a.comment, a.pageLabel, a.type, a.color, NULL, ai.key
+        "SELECT a.itemID, a.text, a.comment, a.pageLabel, a.type, a.color, NULL, ai.key, atti.key, att.itemID, a.sortIndex
          FROM itemAnnotations a
          JOIN itemAttachments att ON a.parentItemID = att.itemID
          LEFT JOIN items ai ON a.itemID = ai.itemID
+         LEFT JOIN items atti ON att.itemID = atti.itemID
+         WHERE att.parentItemID = ?1
+           AND a.itemID NOT IN (SELECT itemID FROM deletedItems)
+         ORDER BY att.itemID, a.sortIndex";
+    const TEXT_ONLY_KEYED: &str =
+        "SELECT a.itemID, a.text, a.comment, a.pageLabel, NULL, NULL, NULL, ai.key, atti.key, att.itemID, a.sortIndex
+         FROM itemAnnotations a
+         JOIN itemAttachments att ON a.parentItemID = att.itemID
+         LEFT JOIN items ai ON a.itemID = ai.itemID
+         LEFT JOIN items atti ON att.itemID = atti.itemID
          WHERE att.parentItemID = ?1
            AND a.itemID NOT IN (SELECT itemID FROM deletedItems)
          ORDER BY att.itemID, a.sortIndex";
     const TEXT_ONLY: &str =
-        "SELECT a.itemID, a.text, a.comment, a.pageLabel, NULL, NULL, NULL, NULL
+        "SELECT a.itemID, a.text, a.comment, a.pageLabel, NULL, NULL, NULL, NULL, NULL, att.itemID, a.sortIndex
          FROM itemAnnotations a
          JOIN itemAttachments att ON a.parentItemID = att.itemID
          WHERE att.parentItemID = ?1
            AND a.itemID NOT IN (SELECT itemID FROM deletedItems)
          ORDER BY att.itemID, a.sortIndex";
-    for sql in [WITH_POSITION, WITH_TYPE, TEXT_ONLY] {
+    for sql in [WITH_POSITION, WITH_TYPE, TEXT_ONLY_KEYED, TEXT_ONLY] {
         if let Some(rows) = query_annotation_rows(conn, parent_item_id, sql)? {
             return Ok(rows);
         }
@@ -1703,11 +1727,37 @@ fn query_annotation_rows(
             r.get::<_, Option<String>>(5)?,
             r.get::<_, Option<String>>(6)?,
             r.get::<_, Option<String>>(7)?,
+            r.get::<_, Option<String>>(8)?,
+            r.get::<_, i64>(9)?,
+            r.get::<_, Option<String>>(10)?,
         ))
     })?;
     let mut out = Vec::new();
     for row in mapped {
-        let (item_id, text, comment, page_label, kind, color, position, key) = row?;
+        let (
+            item_id,
+            text,
+            comment,
+            page_label,
+            kind,
+            color,
+            position,
+            key,
+            attachment_key,
+            attachment_id,
+            sort_index,
+        ) = row?;
+        #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
+        let _ = (
+            item_id,
+            page_label,
+            kind,
+            color,
+            key,
+            attachment_key,
+            attachment_id,
+            sort_index,
+        );
         let text = text.unwrap_or_default();
         let comment = comment.unwrap_or_default();
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1719,32 +1769,126 @@ fn query_annotation_rows(
         if text.is_empty() && comment.is_empty() && rects.is_empty() {
             continue;
         }
-        let id = key
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|key| format!("zotero-{key}"))
-            .unwrap_or_else(|| format!("zotero-{item_id}"));
-        out.push(ZoteroPdfMark {
-            id,
-            kind,
-            text,
-            comment,
-            color: color
+        #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
+        {
+            let _ = page_index;
+            out.push(ZoteroPdfMark);
+        }
+        #[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
+        {
+            let color = color
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(str::to_string),
-            page_label: page_label
+                .map(str::to_string);
+            let page_label = page_label
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(str::to_string),
-            page_index,
-            rects,
-        });
+                .map(str::to_string);
+            // itemID changes with a new data directory or a reinstall, so it
+            // is only an alias for marks an earlier import stored. The append
+            // trusts it only when the stored mark has the same page and quote,
+            // because another library can reuse the itemID for another mark.
+            let id = match key.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(key) => format!("zotero-{key}"),
+                None => {
+                    let attachment = attachment_key
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        // Only schemas without an `items` table get here.
+                        .unwrap_or_else(|| format!("item{attachment_id}"));
+                    zotero_fallback_id(
+                        &attachment,
+                        kind,
+                        page_index,
+                        page_label.as_deref(),
+                        sort_index.as_deref(),
+                        &text,
+                        color.as_deref(),
+                    )
+                }
+            };
+            out.push(ZoteroPdfMark {
+                id,
+                legacy_ids: vec![format!("zotero-{item_id}")],
+                kind,
+                text,
+                comment,
+                color,
+                page_label,
+                page_index,
+                rects,
+            });
+        }
     }
     Ok(Some(out))
+}
+
+/// Id for an annotation row without a key: the same annotation gets the same
+/// id across data directories, reinstalls and schema versions, unlike its
+/// itemID. Built from the attachment key, the annotation type (so a highlight
+/// and an underline over the same passage stay two marks), the page
+/// (`pageIndex`, else the page label for schemas without `position`), the
+/// `sortIndex` (Zotero's reading-order position, so two identical marks at
+/// different places stay two), the whitespace-collapsed text and the
+/// lowercased color.
+///
+/// Accepted cost: text and color are part of the id, so editing either in
+/// Zotero imports the annotation again as a new mark. Only rows without a key
+/// pay it; keyed rows use `zotero-{key}`.
+///
+/// The same holds for the other ways one annotation can come in twice:
+/// - its text was edited in Zotero between two imports: the `zotero-{itemID}`
+///   alias no longer matches the stored mark's page and quote, so a new mark
+///   is added and the old one stays;
+/// - an old schema without `position` is placed by `locate_mark`, a text
+///   search, so a replaced PDF or a changed locate algorithm can land it on
+///   another page;
+/// - re-selecting the annotation in Zotero changes its `sortIndex`, and with
+///   it the fallback id of a row without a key.
+///
+/// This is deliberate: an extra mark the user can see and delete is easier to
+/// notice than one silently dropped because another library reused its id.
+#[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
+fn zotero_fallback_id(
+    attachment_key: &str,
+    kind: Option<i64>,
+    page_index: Option<u32>,
+    page_label: Option<&str>,
+    sort_index: Option<&str>,
+    text: &str,
+    color: Option<&str>,
+) -> String {
+    use sha2::{Digest, Sha256};
+    let page = match (page_index, page_label) {
+        (Some(index), _) => format!("i{index}"),
+        (None, Some(label)) => format!("l{}", label.trim()),
+        (None, None) => String::new(),
+    };
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let color = color
+        .map(|c| c.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    let kind = kind.map(|k| k.to_string()).unwrap_or_default();
+    let sort_index = sort_index.map(str::trim).unwrap_or_default();
+    let mut hasher = Sha256::new();
+    for part in [
+        attachment_key.trim(),
+        &kind,
+        &page,
+        sort_index,
+        &text,
+        &color,
+    ] {
+        hasher.update(part.as_bytes());
+        // Unit separator: parts cannot run into each other.
+        hasher.update([0x1f]);
+    }
+    let digest = hex::encode(hasher.finalize());
+    format!("zotero-{}-{}", attachment_key.trim(), &digest[..16])
 }
 
 /// `position` JSON: `{ "pageIndex": N, "rects": [[left, bottom, right, top]] }`.
@@ -1865,8 +2009,27 @@ pub(crate) fn persist_zotero_highlights(
     };
     match zotero_highlight_items(&pdf, marks) {
         Ok(items) => {
-            match agentero_core::features::pdf_locate::annotations::append(paper_dir, items) {
-                Ok(added) => added,
+            let unplaced = marks.len() - items.len();
+            match agentero_core::features::pdf_locate::annotations::append_items(paper_dir, items) {
+                Ok(report) => {
+                    if unplaced > 0
+                        || report.dropped_without_id > 0
+                        || report.collapsed_duplicates > 0
+                        || report.alias_mismatches > 0
+                    {
+                        log::info!(
+                            "zotero highlights: {} added, {} already present, {} not placed on the PDF, {} dropped without id, {} stored duplicates collapsed, {} old-id matches that were another mark in {}",
+                            report.added,
+                            report.already_present,
+                            unplaced,
+                            report.dropped_without_id,
+                            report.collapsed_duplicates,
+                            report.alias_mismatches,
+                            paper_dir.display()
+                        );
+                    }
+                    report.added
+                }
                 Err(err) => {
                     log::warn!("zotero highlights: write annotations.json: {err}");
                     0
@@ -1895,9 +2058,21 @@ pub(crate) fn persist_zotero_highlights(
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-fn zotero_highlight_items(pdf: &[u8], marks: &[ZoteroPdfMark]) -> Result<Vec<Value>, AppError> {
-    use agentero_core::features::pdf_locate::annotations::{now_iso, text_markup_item};
+fn zotero_highlight_items(
+    pdf: &[u8],
+    marks: &[ZoteroPdfMark],
+) -> Result<Vec<agentero_core::features::pdf_locate::annotations::AppendItem>, AppError> {
+    use agentero_core::features::pdf_locate::annotations::{now_iso, text_markup_item, AppendItem};
     use agentero_core::features::pdf_locate::{map_pdf_user_rects, PdfUserRects};
+    let with_aliases = |mark: &ZoteroPdfMark, item: Value| AppendItem {
+        item,
+        aliases: mark
+            .legacy_ids
+            .iter()
+            .filter(|alias| **alias != mark.id)
+            .cloned()
+            .collect(),
+    };
 
     let groups: Vec<PdfUserRects> = marks
         .iter()
@@ -1915,36 +2090,42 @@ fn zotero_highlight_items(pdf: &[u8], marks: &[ZoteroPdfMark]) -> Result<Vec<Val
         let comment = (!mark.comment.is_empty()).then_some(mark.comment.as_str());
         if !geometry.rects.is_empty() && geometry.page_width > 0.0 {
             let page_index = mark.page_index.unwrap_or(0);
-            items.push(text_markup_item(
-                &mark.id,
-                page_index,
-                &geometry.rects,
-                geometry.page_width,
-                geometry.page_height,
-                underline,
-                &mark.text,
-                &stroke,
-                palette,
-                comment,
-                &created,
+            items.push(with_aliases(
+                mark,
+                text_markup_item(
+                    &mark.id,
+                    page_index,
+                    &geometry.rects,
+                    geometry.page_width,
+                    geometry.page_height,
+                    underline,
+                    &mark.text,
+                    &stroke,
+                    palette,
+                    comment,
+                    &created,
+                ),
             ));
             continue;
         }
         let Some(hit) = locate_mark(pdf, mark) else {
             continue;
         };
-        items.push(text_markup_item(
-            &mark.id,
-            hit.page.saturating_sub(1),
-            &hit.rects,
-            hit.page_width,
-            hit.page_height,
-            underline,
-            &mark.text,
-            &stroke,
-            palette,
-            comment,
-            &created,
+        items.push(with_aliases(
+            mark,
+            text_markup_item(
+                &mark.id,
+                hit.page.saturating_sub(1),
+                &hit.rects,
+                hit.page_width,
+                hit.page_height,
+                underline,
+                &mark.text,
+                &stroke,
+                palette,
+                comment,
+                &created,
+            ),
         ));
     }
     Ok(items)
@@ -2514,6 +2695,8 @@ mod tests {
         assert_eq!(a[0].color.as_deref(), Some("#ffd400"));
     }
 
+    // The import writes nothing on mobile (no PDFium locator there).
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     #[test]
     fn writes_highlights_to_annotations_json_not_notes() {
         let dir = std::env::temp_dir().join(format!("motif-zhl-{}", now_nanos()));
@@ -2522,6 +2705,7 @@ mod tests {
         fs::write(&pdf, one_page_pdf()).unwrap();
         let marks = vec![ZoteroPdfMark {
             id: "zotero-HLKEY001".into(),
+            legacy_ids: vec!["zotero-13".into()],
             kind: Some(1),
             text: "Key finding here".into(),
             comment: "my comment".into(),
@@ -2541,6 +2725,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     #[tokio::test]
     async fn migrate_puts_highlights_on_the_pdf_and_notes_in_markdown() {
         let base = std::env::temp_dir().join(format!("motif-zmig-hl-{}", now_nanos()));
@@ -2624,6 +2809,7 @@ mod tests {
     }
 
     /// MediaBox [0 0 200 100], enough for PDFium to map a user-space rect.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     fn one_page_pdf() -> Vec<u8> {
         let content = "BT /F1 12 Tf 20 60 Td (Hello) Tj ET\n";
         let objects = [
@@ -2698,12 +2884,286 @@ mod tests {
 
         let out = read_annotations(&conn, 10).unwrap();
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].id, "zotero-13");
+        // No key and no `items` table: the fallback id, never the bare itemID.
+        assert_eq!(
+            out[0].id,
+            zotero_fallback_id(
+                "item11",
+                None,
+                None,
+                Some("2"),
+                Some("00001"),
+                "Old highlight",
+                None
+            )
+        );
+        assert_eq!(out[0].legacy_ids, vec!["zotero-13".to_string()]);
         assert_eq!(out[0].text, "Old highlight");
         assert_eq!(out[0].comment, "old comment");
         assert_eq!(out[0].page_label.as_deref(), Some("2"));
         assert!(out[0].kind.is_none());
         assert!(out[0].rects.is_empty());
+    }
+
+    #[test]
+    fn fallback_id_ignores_item_id_and_normalizes_text_and_color() {
+        let id = zotero_fallback_id(
+            "ATT1",
+            Some(1),
+            Some(2),
+            Some("3"),
+            None,
+            "Key  finding\nhere",
+            Some("#FFD400"),
+        );
+        assert!(id.starts_with("zotero-ATT1-"), "{id}");
+        // Same annotation, re-read after a reinstall: equal id.
+        assert_eq!(
+            id,
+            zotero_fallback_id(
+                " ATT1 ",
+                Some(1),
+                Some(2),
+                Some("3"),
+                None,
+                "Key finding here",
+                Some(" #ffd400")
+            )
+        );
+        // pageIndex wins over the label when both exist.
+        assert_eq!(
+            id,
+            zotero_fallback_id(
+                "ATT1",
+                Some(1),
+                Some(2),
+                Some("iii"),
+                None,
+                "Key finding here",
+                Some("#ffd400")
+            )
+        );
+        for other in [
+            zotero_fallback_id(
+                "ATT2",
+                Some(1),
+                Some(2),
+                None,
+                None,
+                "Key finding here",
+                Some("#ffd400"),
+            ),
+            zotero_fallback_id(
+                "ATT1",
+                Some(1),
+                Some(3),
+                None,
+                None,
+                "Key finding here",
+                Some("#ffd400"),
+            ),
+            zotero_fallback_id(
+                "ATT1",
+                Some(1),
+                Some(2),
+                None,
+                None,
+                "Key finding",
+                Some("#ffd400"),
+            ),
+            zotero_fallback_id(
+                "ATT1",
+                Some(1),
+                Some(2),
+                None,
+                None,
+                "Key finding here",
+                Some("#2ea8e5"),
+            ),
+            zotero_fallback_id(
+                "ATT1",
+                Some(1),
+                Some(2),
+                None,
+                None,
+                "Key finding here",
+                None,
+            ),
+            // Same passage at another place on the page.
+            zotero_fallback_id(
+                "ATT1",
+                Some(1),
+                Some(2),
+                None,
+                Some("00002"),
+                "Key finding here",
+                Some("#ffd400"),
+            ),
+            // Same passage underlined instead of highlighted.
+            zotero_fallback_id(
+                "ATT1",
+                Some(5),
+                Some(2),
+                None,
+                None,
+                "Key finding here",
+                Some("#ffd400"),
+            ),
+        ] {
+            assert_ne!(id, other);
+        }
+    }
+
+    #[test]
+    fn keyless_annotation_gets_a_stable_id_from_the_attachment_key() {
+        let read = |item_id: i64| {
+            let conn = seed_db();
+            conn.execute_batch(&format!(
+                "INSERT INTO itemAnnotations VALUES ({item_id},11,1,'Keyless  note','','#FFD400','4','00009','{{\"pageIndex\":3,\"rects\":[[1,2,3,4]]}}');"
+            ))
+            .unwrap();
+            read_annotations(&conn, 10)
+                .unwrap()
+                .into_iter()
+                .find(|mark| mark.text == "Keyless note")
+                .unwrap()
+        };
+        // The same annotation under a different itemID (new data directory).
+        let first = read(40);
+        let second = read(77);
+        assert_eq!(first.id, second.id);
+        assert_eq!(
+            first.id,
+            zotero_fallback_id(
+                "BBBB2222",
+                Some(1),
+                Some(3),
+                Some("4"),
+                Some("00009"),
+                "Keyless note",
+                Some("#ffd400")
+            )
+        );
+        assert_eq!(first.legacy_ids, vec!["zotero-40".to_string()]);
+        assert_eq!(second.legacy_ids, vec!["zotero-77".to_string()]);
+    }
+
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    #[test]
+    fn marks_stored_under_the_old_item_id_are_not_imported_again() {
+        let dir = std::env::temp_dir().join(format!("motif-zlegacy-{}", now_nanos()));
+        fs::create_dir_all(&dir).unwrap();
+        let pdf = dir.join("paper.pdf");
+        fs::write(&pdf, one_page_pdf()).unwrap();
+        let mark = |id: &str| ZoteroPdfMark {
+            id: id.into(),
+            legacy_ids: vec!["zotero-13".into()],
+            kind: Some(1),
+            text: "Old highlight".into(),
+            comment: String::new(),
+            color: Some("#ffd400".into()),
+            page_label: Some("1".into()),
+            page_index: Some(0),
+            rects: vec![[20.0, 50.0, 80.0, 70.0]],
+        };
+        // An earlier build stored this mark as `zotero-{itemID}`.
+        assert_eq!(
+            persist_zotero_highlights(&dir, &pdf, &[mark("zotero-13")]),
+            1
+        );
+        let fallback = zotero_fallback_id(
+            "BBBB2222",
+            Some(1),
+            Some(0),
+            Some("1"),
+            None,
+            "Old highlight",
+            Some("#ffd400"),
+        );
+        assert_eq!(persist_zotero_highlights(&dir, &pdf, &[mark(&fallback)]), 0);
+        // A key that appeared in a later schema matches the same old id.
+        assert_eq!(
+            persist_zotero_highlights(&dir, &pdf, &[mark("zotero-NEWKEY01")]),
+            0
+        );
+        let raw = fs::read_to_string(dir.join("marks").join("annotations.json")).unwrap();
+        let items: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap();
+        assert_eq!(items.len(), 1, "{raw}");
+        assert_eq!(items[0]["annotation"]["id"], "zotero-13");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Z-1: a schema without `type` but with an `items` table still yields the
+    /// key, so upgrading Zotero later keeps the same id.
+    #[test]
+    fn text_only_schema_with_an_items_table_uses_the_annotation_key() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE items (itemID INTEGER, key TEXT);
+             CREATE TABLE itemAttachments (itemID INTEGER, parentItemID INTEGER);
+             CREATE TABLE deletedItems (itemID INTEGER);
+             CREATE TABLE itemAnnotations (itemID INTEGER, parentItemID INTEGER, text TEXT, comment TEXT, pageLabel TEXT, sortIndex TEXT);
+             INSERT INTO items VALUES (11, 'ATTKEY01'), (13, 'ANNKEY01');
+             INSERT INTO itemAttachments VALUES (11,10);
+             INSERT INTO itemAnnotations VALUES (13,11,'Old highlight','','2','00001');",
+        )
+        .unwrap();
+        let out = read_annotations(&conn, 10).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].id, "zotero-ANNKEY01");
+        assert!(out[0].kind.is_none());
+    }
+
+    /// Z-3: two identical keyless annotations at different places stay two.
+    #[test]
+    fn identical_keyless_annotations_at_different_places_stay_two() {
+        let conn = seed_db();
+        conn.execute_batch(
+            "INSERT INTO itemAnnotations VALUES (40,11,1,'Same words','','#ffd400','4','00009','{\"pageIndex\":3,\"rects\":[[1,2,3,4]]}');
+             INSERT INTO itemAnnotations VALUES (41,11,1,'Same words','','#ffd400','4','00010','{\"pageIndex\":3,\"rects\":[[1,8,3,10]]}');",
+        )
+        .unwrap();
+        let same: Vec<_> = read_annotations(&conn, 10)
+            .unwrap()
+            .into_iter()
+            .filter(|mark| mark.text == "Same words")
+            .collect();
+        assert_eq!(same.len(), 2);
+        assert_ne!(same[0].id, same[1].id);
+    }
+
+    /// Z-2: another library reused the old itemID for a different annotation;
+    /// the alias must not hide it.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    #[test]
+    fn an_old_item_id_naming_another_mark_does_not_block_the_import() {
+        let dir = std::env::temp_dir().join(format!("motif-zalias-{}", now_nanos()));
+        fs::create_dir_all(&dir).unwrap();
+        let pdf = dir.join("paper.pdf");
+        fs::write(&pdf, one_page_pdf()).unwrap();
+        let mark = |id: &str, text: &str| ZoteroPdfMark {
+            id: id.into(),
+            legacy_ids: vec!["zotero-13".into()],
+            kind: Some(1),
+            text: text.into(),
+            comment: String::new(),
+            color: Some("#ffd400".into()),
+            page_label: Some("1".into()),
+            page_index: Some(0),
+            rects: vec![[20.0, 50.0, 80.0, 70.0]],
+        };
+        assert_eq!(
+            persist_zotero_highlights(&dir, &pdf, &[mark("zotero-13", "Old highlight")]),
+            1
+        );
+        assert_eq!(
+            persist_zotero_highlights(&dir, &pdf, &[mark("zotero-OTHERKEY", "Another passage")]),
+            1
+        );
+        let raw = fs::read_to_string(dir.join("marks").join("annotations.json")).unwrap();
+        let items: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap();
+        assert_eq!(items.len(), 2);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

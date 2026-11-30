@@ -15,7 +15,10 @@ import {
 	writeVaultFile,
 } from "@/lib/vault/fs";
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/core/tauri", () => ({
+	isTauri: () => true,
+	isTabletWorkspace: () => false,
+}));
 vi.mock("@tauri-apps/plugin-fs", () => ({
 	readTextFile: vi.fn().mockResolvedValue("# notes"),
 	readFile: vi.fn().mockResolvedValue(new Uint8Array()),

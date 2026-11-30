@@ -15,6 +15,10 @@ use agentero_core::features::paper::discovery::discover;
 use agentero_core::features::paper::import::{self, LookupImportArgs, NoteShellMode};
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::{Json, Parameters};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use rmcp::handler::server::{router::tool::ToolRoute, tool::ToolCallContext};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use rmcp::model::Tool;
 use rmcp::model::{
     CacheScope, CallToolResult, ContentBlock, Implementation, ListResourcesResult,
     PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult,
@@ -29,15 +33,97 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct AgenteroMcp {
     pub ctrl: Arc<McpController>,
-    #[allow(dead_code)]
     tool_router: ToolRouter<Self>,
 }
 
 impl AgenteroMcp {
     pub fn new(ctrl: Arc<McpController>) -> Self {
-        Self {
-            ctrl,
-            tool_router: Self::tool_router(),
+        #[allow(unused_mut)]
+        let mut tool_router = Self::tool_router();
+        // Plugins are desktop-only: mobile builds do not link the plugin host.
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        match agentero_plugin_service::packages() {
+            Ok(packages) => add_plugin_routes(&mut tool_router, &ctrl, packages),
+            Err(error) => {
+                log::warn!(target: "agentero::mcp", "plugin registry unavailable: {error}")
+            }
+        }
+        Self { ctrl, tool_router }
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn add_plugin_routes(
+    router: &mut ToolRouter<AgenteroMcp>,
+    ctrl: &McpController,
+    packages: Vec<agentero_plugin_service::Package>,
+) {
+    let Ok(vault) = ctrl
+        .resolve_vault(None)
+        .and_then(|p| p.canonicalize().map_err(AppError::from))
+    else {
+        return;
+    };
+    let key = vault.to_string_lossy();
+    for package in packages {
+        if package.id != package.manifest.id
+            || agentero_plugin_host::manifest::validate(&package.manifest).is_err()
+            || agentero_plugin_service::check_command_schemas(&package.manifest).is_err()
+            || !package
+                .manifest
+                .permissions
+                .iter()
+                .any(|permission| permission == "agent:tools")
+        {
+            continue;
+        }
+        let Some(scope) = package
+            .scopes
+            .get(key.as_ref())
+            .filter(|scope| scope.enabled && scope.grants.iter().any(|p| p == "agent:tools"))
+        else {
+            continue;
+        };
+        let Some(cli) = package.manifest.cli else {
+            continue;
+        };
+        for command in cli
+            .commands
+            .into_iter()
+            .filter(|c| c.headless && c.permissions.iter().all(|p| scope.grants.contains(p)))
+        {
+            let Some(schema) = command.args.as_object().cloned() else {
+                continue;
+            };
+            let name = format!("plugin__{}__{}", package.id, command.id);
+            if name.len() > 128 || router.has_route(&name) {
+                continue;
+            }
+            let summary = command.summary.get("en").cloned().unwrap_or_default();
+            let tool = Tool::new(name, summary, Arc::new(schema));
+            let id = package.id.clone();
+            let command_id = command.id;
+            router.add_route(ToolRoute::new_dyn(tool, move |context: ToolCallContext<'_, AgenteroMcp>| {
+                let id = id.clone();
+                let command_id = command_id.clone();
+                Box::pin(async move {
+                    let vault = match context.service.ctrl.resolve_vault(None) {
+                        Ok(vault) => vault,
+                        Err(error) => return Ok(tool_err(error).into()),
+                    };
+                    let args = serde_json::Value::Object(context.arguments.unwrap_or_default());
+                    let result = agentero_plugin_service::invoke(
+                        &vault, &id, &command_id, args,
+                        agentero_plugin_service::Exposure::AgentTool,
+                        context.request_context.ct.clone(),
+                    ).await;
+                    let response = match result {
+                        Ok(value) => CallToolResult::success(vec![ContentBlock::text(value.to_string())]),
+                        Err(error) => CallToolResult::error(vec![ContentBlock::text(serde_json::json!({"code":error.split(':').next().unwrap_or("plugin_failed"),"message":error}).to_string())]),
+                    };
+                    Ok(response.into())
+                })
+            }));
         }
     }
 }
@@ -1491,7 +1577,7 @@ impl AgenteroMcp {
 const RESOURCE_CACHE_TTL_MS: u64 = 0;
 const RESOURCE_CACHE_SCOPE: CacheScope = CacheScope::Private;
 
-#[tool_handler]
+#[tool_handler(router = self.tool_router)]
 impl ServerHandler for AgenteroMcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(
@@ -1574,6 +1660,69 @@ mod schema_tests {
     use crate::McpController;
     use agentero_core::features::paper::discovery::discover;
     use rmcp::ServerHandler;
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
+    fn plugin_tools_require_enabled_vault_and_both_grants() {
+        use agentero_plugin_service::{Package, Scope};
+        use rmcp::handler::server::router::tool::ToolRouter;
+        use serde_json::json;
+        use std::collections::BTreeMap;
+
+        let vault = tempfile::tempdir().unwrap();
+        let path = vault
+            .path()
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let ctrl = std::sync::Arc::new(McpController::new());
+        ctrl.set_vault(Some(path.clone()));
+        let manifest = serde_json::from_value(json!({
+            "apiVersion":2,"id":"test-plugin","version":"1.0.0",
+            "name":{"en":"Test","zh-CN":"测试"},
+            "permissions":["agent:tools","vault:read"],
+            "cli":{"namespace":"example","commands":[{
+                "id":"run","summary":{"en":"Run","zh-CN":"运行"},
+                "args":{"type":"object"},"output":{"type":"object"},
+                "permissions":["vault:read"],"headless":true
+            }]}
+        }))
+        .unwrap();
+        let mut package = Package {
+            id: "test-plugin".into(),
+            manifest,
+            source: String::new(),
+            modules: BTreeMap::new(),
+            scopes: BTreeMap::new(),
+        };
+        let mut scope = Scope {
+            enabled: false,
+            grants: vec!["agent:tools".into(), "vault:read".into()],
+            settings: BTreeMap::new(),
+        };
+        for (enabled, grants, expected) in [
+            (false, vec!["agent:tools", "vault:read"], false),
+            (true, vec!["vault:read"], false),
+            (true, vec!["agent:tools"], false),
+            (true, vec!["agent:tools", "vault:read"], true),
+        ] {
+            scope.enabled = enabled;
+            scope.grants = grants.into_iter().map(str::to_owned).collect();
+            package.scopes.insert(path.clone(), scope.clone());
+            let mut router = ToolRouter::new();
+            super::add_plugin_routes(&mut router, &ctrl, vec![package.clone()]);
+            assert_eq!(router.has_route("plugin__test-plugin__run"), expected);
+            let server = AgenteroMcp {
+                ctrl: ctrl.clone(),
+                tool_router: router,
+            };
+            assert_eq!(
+                server.get_tool("plugin__test-plugin__run").is_some(),
+                expected
+            );
+        }
+    }
 
     /// Stable ops that advertise MCP must use a name from `AgenteroMcp::tool_router`
     /// in this file (`#[tool_router]` / `#[tool]`).

@@ -112,6 +112,7 @@ UI (AI Elements: Conversation + Message + PromptInput + Sources)
 | Agent 面板 | [agent.md](agent.md) |
 | 知乎 Agent（内置，直答 / 检索） | [zhihu.md](zhihu.md) |
 | 移动端壳与 Bridge 客户端 | [mobile.md](mobile.md) |
+| 平板尺寸规则（85% / 95% 密度、字号、触控区、栏高、左侧栏宽度） | [tablet-sizing.md](tablet-sizing.md) |
 | 双链 UI | [wiki.md](wiki.md) |
 | 命令面板 | [command-palette.md](command-palette.md) |
 | 翻译 | [translate.md](translate.md) |

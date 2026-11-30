@@ -1,4 +1,5 @@
 import { toVaultRelative } from "@/lib/core/path";
+import { isDriveVirtualPath } from "@/lib/google-drive/tree";
 import {
 	isPaperDirectory,
 	isPapersRoot,
@@ -18,7 +19,8 @@ import { normalizePathKey } from "@/lib/vault/path";
 import { isZoteroCollectionReferencePath } from "./zotero-collection-references";
 
 /** Case-insensitive tree-path key (same normalization as vault path keys). */
-export const pathKey = normalizePathKey;
+export const pathKey = (path: string) =>
+	isDriveVirtualPath(path) ? path : normalizePathKey(path);
 
 /**
  * Product folders at the vault root. The sidebar shows an icon and a
@@ -71,6 +73,7 @@ export const DOWNLOAD_REASON_KEYS = {
 
 export function isVirtualTreePath(path: string): boolean {
 	return (
+		isDriveVirtualPath(path) ||
 		path === LIBRARY_VIRTUAL_PATH ||
 		path === TRASH_VIRTUAL_PATH ||
 		isPlazaVirtualPath(path) ||

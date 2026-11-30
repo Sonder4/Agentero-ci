@@ -3,7 +3,7 @@
  * Display uses Apple symbols: ⌘ ⌥ ⇧ ⌃
  */
 
-import { getPlatformOS } from "@/lib/core/tauri";
+import { getPlatformOS, isTabletWorkspace } from "@/lib/core/tauri";
 import type { ShortcutOverrides } from "@/lib/settings/shortcut-bindings";
 import { loadSettings } from "@/lib/settings/store";
 
@@ -86,6 +86,12 @@ export type ShortcutDef = {
 	whenSettingsClosed?: boolean;
 	/** When set, only active / listed on these desktop OSes. */
 	platforms?: readonly ShortcutPlatform[];
+	/**
+	 * `false`: desktop only, never active or listed on the tablet (no second
+	 * window, terminal or file manager there). The tablet's WebView reports a
+	 * Linux platform, so `platforms` alone cannot tell it apart.
+	 */
+	tablet?: false;
 };
 
 export const SHORTCUTS: ShortcutDef[] = [
@@ -141,6 +147,7 @@ export const SHORTCUTS: ShortcutDef[] = [
 		key: "n",
 		meta: true,
 		whenSettingsClosed: true,
+		tablet: false,
 	},
 	{
 		id: "openVault",
@@ -172,6 +179,7 @@ export const SHORTCUTS: ShortcutDef[] = [
 		meta: true,
 		alt: true,
 		whenSettingsClosed: true,
+		tablet: false,
 	},
 	{
 		id: "openInTerminal",
@@ -181,6 +189,7 @@ export const SHORTCUTS: ShortcutDef[] = [
 		meta: true,
 		alt: true,
 		whenSettingsClosed: true,
+		tablet: false,
 	},
 	{
 		id: "deleteTreeItem",
@@ -424,7 +433,8 @@ export const SHORTCUTS: ShortcutDef[] = [
 	},
 ];
 
-function shortcutAvailableOnPlatform(def: ShortcutDef): boolean {
+export function shortcutAvailableOnPlatform(def: ShortcutDef): boolean {
+	if (def.tablet === false && isTabletWorkspace()) return false;
 	if (!def.platforms?.length) return true;
 	const os = getPlatformOS();
 	return os === "windows" || os === "macos" || os === "linux"

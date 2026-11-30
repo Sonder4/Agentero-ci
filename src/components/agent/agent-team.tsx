@@ -88,6 +88,7 @@ export function AgentTeamRow({
 				type="button"
 				data-ui-action="agent.team.session.lead"
 				aria-pressed={!worker}
+				data-agent-team-tab=""
 				onClick={() => setWorkerId(null)}
 				className="rounded px-1 hover:text-foreground aria-pressed:font-medium aria-pressed:text-foreground"
 			>
@@ -101,6 +102,7 @@ export function AgentTeamRow({
 						type="button"
 						data-ui-action={`agent.team.session.${entry.id}`}
 						aria-pressed={entry.id === worker?.id}
+						data-agent-team-tab=""
 						onClick={() => setWorkerId(entry.id)}
 						className="rounded px-1 hover:text-foreground aria-pressed:font-medium aria-pressed:text-foreground"
 					>

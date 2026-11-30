@@ -19,6 +19,7 @@ import { notifyReminder } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { getSettings, patchSettings } from "@/lib/settings/react-store";
 import type { ConfigReminderId } from "@/lib/settings/types";
+import { settingsSectionOnThisDevice } from "@/lib/shell/settings-sections";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 
 /** Reminders already shown in this app session (module scope = one session). */
@@ -51,6 +52,9 @@ function claim(id: ConfigReminderId): boolean {
  * which is heavier on memory / CPU than a cloud provider.
  */
 export function maybeShowLayoutLocalModelReminder(): void {
+	// Only where Layout settings are on this device: the tablet and the
+	// phone run no local model, their layout runs on the paired computer.
+	if (!settingsSectionOnThisDevice("layout")) return;
 	if (getSettings().layout.backend !== "local") return;
 	if (!claim("layout-local-model")) return;
 	notifyReminder(i18n.t("app:reminders.layoutLocalModel.title"), {
@@ -70,12 +74,22 @@ export function maybeShowLayoutLocalModelReminder(): void {
 export function reportNetworkFailure(): void {
 	if (getSettings().networkProxyEnabled) return;
 	if (!claim("network-proxy")) return;
-	notifyReminder(i18n.t("app:reminders.networkProxy.title"), {
+	// The phone has no settings screen, and its own network is not fixed by
+	// the computer's proxy: show the text there, with no settings button.
+	const title = i18n.t("app:reminders.networkProxy.title");
+	const base = {
 		id: "config-reminder-network-proxy",
 		description: i18n.t("app:reminders.networkProxy.description"),
-		actionLabel: i18n.t("app:reminders.networkProxy.openSettings"),
-		onAction: () => openSettingsWindow("general"),
 		dismissLabel: i18n.t("app:reminders.dismiss"),
 		onDismiss: () => dismissReminder("network-proxy"),
-	});
+	};
+	if (settingsSectionOnThisDevice("general")) {
+		notifyReminder(title, {
+			...base,
+			actionLabel: i18n.t("app:reminders.networkProxy.openSettings"),
+			onAction: () => openSettingsWindow("general"),
+		});
+	} else {
+		notifyReminder(title, base);
+	}
 }

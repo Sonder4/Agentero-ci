@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
-import { logOp } from "@/lib/core/logger";
+import { logger, logOp } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
 import type {
 	LayoutTranslateItem,
@@ -12,11 +12,15 @@ import type {
 import { createReflowBuildCache } from "@/lib/pdf/reflow/build-cache";
 import { ReflowBuildEngine } from "@/lib/pdf/reflow/builder";
 import { createReflowIrCache } from "@/lib/pdf/reflow/cache";
-import { interleaveReflowPdf } from "@/lib/pdf/reflow/export";
-import { loadReflowFonts } from "@/lib/pdf/reflow/fonts";
 import { NO_REGIONS, ReflowPreviewSession } from "@/lib/pdf/reflow/preview";
+import {
+	type PdfTranslationExport,
+	writeScriptedPdfExport,
+} from "@/lib/pdf/reflow/scripted-export";
 import { prepareReflowItems } from "@/lib/pdf/reflow/service";
+import { fail, UiActionError } from "@/lib/shell/commands/desktop-ui-target";
 import { writeVaultBytes } from "@/lib/vault/fs";
+import { joinVaultPath } from "@/lib/vault/path";
 export type ReflowContext = () => {
 	engine: PdfEngine;
 	document: PdfDocumentObject;
@@ -30,6 +34,8 @@ export function usePdfReflow(
 	paperAbsPath?: string | null,
 	paperKey?: string | null,
 	pdfBytes?: ArrayBuffer | null,
+	pageOnly = false,
+	vaultPath?: string | null,
 ) {
 	const { t } = useTranslation("viewer");
 	// Cache persistence is user-controlled (Settings → Translate). The ref keeps
@@ -46,6 +52,7 @@ export function usePdfReflow(
 		paperAbsPath,
 		paperKey,
 		pdfBytes,
+		vaultPath,
 	});
 	current.current = {
 		context,
@@ -55,6 +62,7 @@ export function usePdfReflow(
 		paperAbsPath,
 		paperKey,
 		pdfBytes,
+		vaultPath,
 	};
 	const session = useRef<ReflowPreviewSession | null>(null);
 	const [revision, setRevision] = useState(0);
@@ -82,7 +90,6 @@ export function usePdfReflow(
 				{ writesEnabled: () => cacheFlags.current.ir },
 			);
 			if (value) return value.prepare(seed, regions, signal, cache);
-			void loadReflowFonts().catch(() => {});
 			return logOp("pdf.reflow.prepare", { items: seed.length }, () =>
 				prepareReflowItems(
 					ctx.engine,
@@ -127,45 +134,73 @@ export function usePdfReflow(
 	// Re-run when the owning session is recreated, even if inputs are unchanged.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: session lifetime dependencies
 	useEffect(() => {
-		session.current?.update(items, regions ?? NO_REGIONS, running);
-	}, [items, regions, running, engine, document, documentKey, t]);
+		session.current?.update(items, regions ?? NO_REGIONS, running, pageOnly);
+	}, [items, regions, running, pageOnly, engine, document, documentKey, t]);
 	const reflowItems = useMemo(() => {
 		// Revision changes when an individual preview is published.
 		void revision;
 		const value = session.current;
 		return value && value.document === document ? value.decorate(items) : items;
 	}, [items, document, revision]);
-	const exportPdf = useCallback(
-		async (dual = false) => {
+	/** Abort the in-flight page / final builds; published output is kept. */
+	const cancelBuild = useCallback(() => {
+		const value = session.current;
+		if (!value) return;
+		value.cancelBuilds();
+		setRevision((n) => n + 1);
+	}, []);
+	const exportPdf = useCallback<PdfTranslationExport>(
+		async (dual = false, out) => {
 			const value = session.current;
-			const output = value?.output;
-			if (!output || !value?.ready || current.current.running) return;
+			const vault = current.current.vaultPath;
+			const stillCurrent = () =>
+				session.current === value &&
+				!!value?.ready &&
+				!current.current.running &&
+				current.current.vaultPath === vault;
+			const unavailable = (): undefined => {
+				if (out !== undefined)
+					fail(
+						"pdf_export_unavailable",
+						t("pdf.layoutTranslate.exportUnavailable"),
+					);
+				return undefined;
+			};
+			if (!value || !stillCurrent()) return unavailable();
 			try {
-				const { save } = await import("@tauri-apps/plugin-dialog");
-				const path = await save({
-					defaultPath: dual ? "bilingual.pdf" : "translated.pdf",
-					filters: [{ name: "PDF", extensions: ["pdf"] }],
-				});
-				if (
-					path &&
-					session.current === value &&
-					value.output === output &&
-					value.ready &&
-					!current.current.running
-				) {
-					const ctx = current.current.context?.();
-					const bytes =
-						dual && ctx
-							? await interleaveReflowPdf(
-									new Uint8Array(
-										await ctx.engine.saveAsCopy(ctx.document).toPromise(),
-									),
-									output,
-								)
-							: output;
-					await writeVaultBytes(path, bytes);
+				let path = out;
+				if (out === undefined) {
+					const { save } = await import("@tauri-apps/plugin-dialog");
+					const fileName = dual ? "bilingual.pdf" : "translated.pdf";
+					const paperDir = current.current.paperAbsPath;
+					path =
+						(await save({
+							defaultPath: paperDir
+								? joinVaultPath(paperDir, fileName)
+								: fileName,
+							filters: [{ name: "PDF", extensions: ["pdf"] }],
+						})) ?? undefined;
 				}
+				if (!path || !stillCurrent()) return unavailable();
+				const regions = current.current.regions ?? NO_REGIONS;
+				const bytes = await logOp("pdf.reflow.exportBuild", { dual }, () =>
+					value.exportPdf(regions, dual),
+				);
+				if (!bytes || !stillCurrent()) return unavailable();
+				if (out === undefined) await writeVaultBytes(path, bytes);
+				else await writeScriptedPdfExport(vault, out, bytes, stillCurrent);
+				logger.info("pdf.reflow.export", {
+					dual,
+					bytes: bytes.byteLength,
+					target: path.toLowerCase().startsWith("content://") ? "saf" : "file",
+				});
+				return bytes.byteLength;
 			} catch (error) {
+				if (out !== undefined) {
+					if (error instanceof UiActionError) throw error;
+					fail("pdf_export_failed", t("pdf.layoutTranslate.reflowFailed"));
+				}
+				if (session.current !== value) return;
 				notifyError(t("pdf.layoutTranslate.reflowFailed"), {
 					description: errorText(error),
 				});
@@ -185,6 +220,7 @@ export function usePdfReflow(
 		reflowProgress: session.current?.progress ?? 0,
 		/** Pages built in the current final pass, when the build reached that phase. */
 		reflowPages: session.current?.pages ?? null,
+		cancelReflowBuild: cancelBuild,
 		exportTranslatedPdf: exportPdf,
 	};
 }

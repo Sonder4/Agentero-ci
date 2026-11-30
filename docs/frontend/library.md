@@ -2,7 +2,7 @@
 
 切换 Vault 时，Library 论文列表和自定义属性只接收当前 Vault 加载代的结果，迟到的错误也不会清空新列表。
 
-中间栏 catalog 表格；数据一次 `paper_list` 进内存。
+中间栏 catalog 论文库：默认卡片视图，可切换表格视图；数据一次 `paper_list` 进内存。
 
 ## 外观
 
@@ -12,11 +12,25 @@
 ## 视图
 
 - 虚拟路径 `agentero:library`（不写盘）。
+- **卡片视图是默认视图**，表格视图一键切换；选择存在 `localStorage` 的 `agentero-library-view-mode`。
 - **全库**：点 `papers/` 论文库节点（根文件夹）或关光文档后默认页。
 - **文件夹作用域**：单击 `papers/` 下非 paper 叶目录（如 `papers/nlp`）→ 同一 Library panel 上按 `paper.path` **前缀过滤**（不新开 tab、不重新 RPC）。
 - **非 papers 目录**（`notes/`、`.agents/`、`plans/` 等）：只展开/折叠并选中文件树行，不切换当前视图，也不改变 Library 作用域。
 - 外部 CLI / 同步工具改动 `.agentero/catalog.sqlite` 或 `papers/` 结构时，前端会后台去抖重新 `paper_list`，同步 Library 表格与文件树论文标题。
 - NOTES 仅选中**具体论文**时出现；Paper Info 在选中论文时显示，或在 Library 中**悬停行 180ms** 后预览该论文（不打开即可查看）。离开行、移入 Info 或滚动列表时保留最近一次预览；短暂经过其他行不会切换，Info 内输入及展开菜单期间不替换预览。切换文件夹、离开 Library、切换 Vault 或预览论文被过滤/移除时清除；返回 Library 不恢复旧预览。已打开论文的 Info 继续跟随当前论文。
+
+## 卡片视图
+
+卡片视图一次只显示一层：当前文件夹的子文件夹卡片在上，直接位于该层的论文卡片在下。更深的论文属于它自己的文件夹卡片，不混在这一层。实现与上游一致（`library-card-view.tsx`）。
+
+- **面包屑**：工具栏左侧从 `Library` 到当前文件夹，点击任一层跳回该层；卡片视图和表格视图共用这条面包屑。
+- **文件夹卡片**：文件夹造型的卡片，内里叠放最多三张论文首页。**上部点击进入文件夹**，**下部口袋区点击切换选中**；右下角悬停或键盘聚焦时出现圆形选择标记与「更多操作」菜单。搜索或标签筛选生效时不出文件夹卡片，结果是平铺的匹配列表。
+- **论文卡片**：首页封面 + 标题（最多两行）+ 添加日期。左上角是选择按钮，右上角是「更多操作」，两者在悬停或键盘聚焦时出现，触屏设备直接显示。封面按需渲染：卡片接近视口才用共享后台 pdfium 引擎渲染（一次两张），按「路径 + 大小 + mtime」缓存 JPEG，滚动回去不重渲染；共享引擎空闲 15 秒后释放，浏览论文库不会常驻一个 worker。
+- **选择**：卡片与表格共用同一套选择模型（⌘/Ctrl 点击切换、Shift 连选、底部批量操作条、⌘A / Delete / Esc）；卡片选择键带 `folder:` 前缀，与论文路径互不冲突。
+- **文件夹菜单**：打开、添加到对话、在文件管理器中显示（仅本地 Vault）、重命名、移到回收站。
+- **空白处右键**：在当前文件夹新建子文件夹、导入 PDF、导入书目文件（BibTeX/RIS）、从 Zotero 迁移、与 Zotero 同步。导入目标就是当前文件夹，不是文件树里选中的目录。
+
+卡片视图的可脚本化控件（`agentero ui actions` 可列出，`ui click` / `ui fill` 可触发）：视图切换 `library.view.table` / `library.view.cards`；面包屑 `library.folder.root` 与 `library.folder.up:<encodeURIComponent(路径)>`；文件夹卡片 `library.folder.open:<路径>`、`library.folder.select:<名称>`；论文卡片 `library.card.open:<选择键>`、`library.card.select:<标题>`、`library.card.menu:<标题>`；新建/重命名文件夹对话框 `library.folder.name` / `library.folder.submit`。
 
 ## 表格能力
 
@@ -40,6 +54,17 @@
 | 拖入 PDF | Finder / 其它 App 把一个或多个 PDF 拖到 Library 表：虚线 overlay（仅 PDF），松手后直接后台导入。文件夹作用域导入到当前 `papers/…`；全库则落到树选中的 Papers 夹（否则 `papers/`）。Host lifecycle 事件会触发表格刷新；前端导入 job 成功后也会主动 `refreshLibrary()` 兜底，避免事件延迟时新论文短时间不可见。识别、重命名和版面分析在后台继续；非 PDF 不显示 overlay、不入库 |
 
 页数懒探测复用 headless PDF engine，但每次使用独立 registry 和唯一文档 ID；成功、失败或读到空页数都会在 `finally` 中尝试关闭本次文档并销毁 registry，等待清理后返回。显式关闭失败后仍尝试 registry teardown；不销毁共享 engine，也不关闭其他探测或后台版面分析的文档，避免热力图逐篇补页数时累积 PDF 文档和字节缓冲。
+
+## 论文语义搜索
+
+Windows x64 本地 Vault 的 Library 提供「语义搜索」。先在「设置 → Agent」加载本地嵌入模型，并按常规流程导入 PDF。后台准备生成 `PAPER.md` 后，点击「索引已解析论文」，每次处理当前分类的至多 10 篇 Catalog 正文。继续下一批或随时停止，已经完成的论文保留。扫描件缺正文、替换 PDF 后未重新解析的论文会跳过。版面和译文可各自按阅读需要准备。
+
+搜索覆盖当前 Vault 中同一个模型的索引。结果显示分数、路径和起始行，点击打开准备后的正文。模型切换后可重新索引，新模型仅搜索自己的向量。CLI 可执行相同业务操作并输出结构化结果。[CLI 语义索引](../backend/cli.md#论文语义索引paper-semantic)
+
+- **平台**：本地嵌入与语义搜索目前只在 Windows x64 提供；macOS、Linux、Windows ARM64 和移动端继续使用外部服务能力。
+- **分数没有拒识阈值**：查询按余弦相似度排序，与查询无关的论文仍会返回，只是分数更低；面板不按阈值过滤。
+- **重建与取消**：每次至多处理当前分类的 10 篇，取消或关闭后已提交的论文保留；CLI 用 `nextOffset` 续跑。替换 PDF 后先重新解析正文再索引。
+- **验证边界（2026-11-30）**：0.16.10 工作区已用 QA Vault 验证合成样本与真实论文库的索引和 CLI 查询（真实库 76 篇中实测索引 37 篇）。真实库界面搜索已在补丁快照前端复验：中英文查询、面板关闭/重开、与同模型 CLI 的排名和分数一致，未复现此前的白屏；初次白屏根因仍未确认。补丁只在 `tmp/acceptance/` 快照，没有合入共享分支，也没有发布；验收为只读访问，`catalog.sqlite` 与 `catalog.sqlite-wal` 的大小、哈希、mtime 均未变，`catalog.sqlite-shm` 只有 mtime 更新、内容哈希未变。真实库索引写在 Vault 的 `.agentero` 下，验收前应备份 Catalog。
 
 ## Tags（前端）
 

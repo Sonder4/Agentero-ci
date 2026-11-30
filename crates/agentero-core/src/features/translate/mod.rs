@@ -8,6 +8,7 @@ use serde::Serialize;
 use std::time::Duration;
 
 mod dictionary;
+mod fork_engines;
 mod glossary;
 pub mod lexicon;
 mod sources;
@@ -35,6 +36,10 @@ pub const FREE_PROVIDERS: &[&str] = &[
     "tencenttransmart",
     "indextranslate",
     "indextranslate2b",
+    // Fork engines (`fork_engines::FORK_FREE_PROVIDERS`).
+    "googleapi",
+    "google",
+    "bing",
 ];
 
 /// Commercial BYOK provider ids configured in Settings → Translate.
@@ -279,6 +284,9 @@ async fn translate_with_provider(
     glossary: &[GlossaryTerm],
     timeout: Duration,
 ) -> Result<String, AppError> {
+    if let Some(r) = fork_engines::dispatch(provider, text, source, target, timeout).await {
+        return r;
+    }
     let translated = match provider {
         "cnki" => sources::cnki::translate_cnki(text, source, target, timeout).await?,
         "indextranslate" | "indextranslate2b" => {
@@ -484,7 +492,8 @@ pub(crate) async fn read_body(
     let body = resp
         .text()
         .await
-        .map_err(|e| AppError::message(format!("translate read body: {e}")))?;
+        // No URL: a GET query can carry the source text.
+        .map_err(|e| AppError::message(format!("translate read body: {}", e.without_url())))?;
     Ok((status, body))
 }
 

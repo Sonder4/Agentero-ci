@@ -344,14 +344,7 @@ impl GoogleDriveStore {
     }
 
     fn check_child(&self, file: &File) -> Result<(), AppError> {
-        if file.trashed
-            || !valid_id(&file.id)
-            || file.mime_type != BINARY
-            || file.parents != [self.folder_id.as_str()]
-        {
-            return Err(invalid("incorrect object type or sync folder membership"));
-        }
-        Ok(())
+        check_child_of(file, &self.folder_id)
     }
 
     async fn layout(&self, token: &str) -> Result<Layout, AppError> {
@@ -491,6 +484,9 @@ impl GoogleDriveStore {
             let matches = match condition {
                 PutCondition::IfNoneMatch => tip.record.publication.is_none(),
                 PutCondition::IfMatch(tag) => tip.record.publication.is_some() && tag == tip.tag,
+                // Degraded (unconditional) publication is a WebDAV-only opt-in;
+                // Drive always enforces CAS, so this never matches.
+                PutCondition::Unconditional => false,
             };
             if !matches {
                 return Ok(PutOutcome::PreconditionFailed);
@@ -512,13 +508,16 @@ impl GoogleDriveStore {
                 "invalid HEAD version, manifest key, or chain limit",
             ));
         }
-        let manifest = self
+        let staged = self
             .staged_manifests
             .lock()
             .expect("Drive manifest lock poisoned")
             .get(&head.manifest_key)
-            .cloned()
-            .ok_or_else(|| invalid("manifest was not staged for publication"))?;
+            .cloned();
+        let manifest = match staged {
+            Some(media) => media,
+            None => self.find_staged_manifest(token, &head.manifest_key).await?,
+        };
         let layout = self.layout(token).await?;
         let vault = self
             .vault(token, &layout)
@@ -568,6 +567,41 @@ impl GoogleDriveStore {
             &mut seen,
         )?;
         Ok(PutOutcome::PreconditionFailed)
+    }
+
+    /// The staging cache lives in memory, so a store recreated between the
+    /// manifest upload and the HEAD publication (a restart) starts empty.
+    /// Look the manifest up in the sync folder by its key instead: exactly
+    /// one live child may carry the name, and its content must match the
+    /// checksum Drive reports before it is linked into the chain.
+    async fn find_staged_manifest(&self, token: &str, key: &str) -> Result<Media, AppError> {
+        if key.contains(['\'', '\\']) {
+            return Err(invalid("invalid manifest key"));
+        }
+        let query = format!(
+            "'{}' in parents and trashed = false and name = '{key}'",
+            self.folder_id
+        );
+        let fields = format!("nextPageToken,incompleteSearch,files({FIELDS})");
+        let page: StagedPage = json(
+            send(self.http.get(FILES).bearer_auth(token).query(&[
+                ("q", query.as_str()),
+                ("fields", fields.as_str()),
+                ("pageSize", "2"),
+            ]))
+            .await?,
+        )
+        .await?;
+        let media = staged_manifest_from_page(page, key, &self.folder_id)?;
+        // Downloads verify the body against the reported checksum.
+        self.download(token, media.clone())
+            .await?
+            .ok_or_else(|| invalid("staged manifest is missing"))?;
+        self.staged_manifests
+            .lock()
+            .expect("Drive manifest lock poisoned")
+            .insert(key.into(), media.clone());
+        Ok(media)
     }
 
     async fn find_blob(&self, token: &str, name: &str) -> Result<Option<File>, AppError> {
@@ -629,11 +663,68 @@ impl GoogleDriveStore {
         )
         .await?;
         let body = bounded(success(response)?, MAX_MEDIA).await?;
-        if hash_bytes(&body) != media.hash {
-            return Err(invalid("media checksum mismatch"));
-        }
+        check_media_hash(&body, &media.hash)?;
         Ok(Some((body, media.id)))
     }
+}
+
+/// One `files.list` page from the staged-manifest lookup.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StagedPage {
+    files: Vec<File>,
+    next_page_token: Option<String>,
+    #[serde(default)]
+    incomplete_search: bool,
+}
+
+/// The single staged manifest `key` in `folder_id`, from one lookup page.
+/// Pure so every refusal is testable without Drive.
+fn staged_manifest_from_page(
+    page: StagedPage,
+    key: &str,
+    folder_id: &str,
+) -> Result<Media, AppError> {
+    if page.incomplete_search || page.next_page_token.is_some() {
+        return Err(invalid("incomplete manifest search"));
+    }
+    let mut files = page.files.into_iter();
+    let file = match (files.next(), files.next()) {
+        (Some(file), None) => file,
+        (None, _) => return Err(invalid("manifest was not staged for publication")),
+        (Some(_), Some(_)) => {
+            return Err(invalid(
+                "manifest key matches more than one Drive file; remove the duplicate",
+            ))
+        }
+    };
+    check_child_of(&file, folder_id)?;
+    if file.name != key {
+        return Err(invalid("manifest name did not match the requested key"));
+    }
+    let hash = file
+        .sha256_checksum
+        .filter(|hash| hex(hash, 64))
+        .ok_or_else(|| invalid("staged manifest checksum is missing"))?;
+    Ok(Media { id: file.id, hash })
+}
+
+fn check_child_of(file: &File, folder_id: &str) -> Result<(), AppError> {
+    if file.trashed
+        || !valid_id(&file.id)
+        || file.mime_type != BINARY
+        || file.parents != [folder_id]
+    {
+        return Err(invalid("incorrect object type or sync folder membership"));
+    }
+    Ok(())
+}
+
+fn check_media_hash(body: &[u8], hash: &str) -> Result<(), AppError> {
+    if hash_bytes(body) != hash {
+        return Err(invalid("media checksum mismatch"));
+    }
+    Ok(())
 }
 
 fn require_vault_hash(body: Option<&str>, hash: &str) -> Result<(), AppError> {
@@ -837,5 +928,87 @@ impl RemoteStore for GoogleDriveStore {
         let supported = duplicate?;
         cleanup?;
         Ok(supported)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FOLDER_ID: &str = "folder1";
+    const KEY: &str = "manifests/0000000001-0123456789abcdef0123456789abcdef.json.gz";
+
+    fn file_json(name: &str, sha: Option<&str>, parent: &str) -> serde_json::Value {
+        let mut file = serde_json::json!({
+            "id": "file1",
+            "name": name,
+            "mimeType": BINARY,
+            "trashed": false,
+            "parents": [parent],
+        });
+        if let Some(sha) = sha {
+            file["sha256Checksum"] = sha.into();
+        }
+        file
+    }
+
+    fn page(files: Vec<serde_json::Value>, next: Option<&str>) -> StagedPage {
+        let mut page = serde_json::json!({ "files": files });
+        if let Some(next) = next {
+            page["nextPageToken"] = next.into();
+        }
+        serde_json::from_value(page).unwrap()
+    }
+
+    fn rejection(page: StagedPage) -> String {
+        match staged_manifest_from_page(page, KEY, FOLDER_ID) {
+            Ok(_) => panic!("accepted"),
+            Err(e) => format!("{e} {e:?}"),
+        }
+    }
+
+    /// 70: the staged-manifest lookup tells a missing manifest from a
+    /// duplicated one, and refuses every other inconsistent page.
+    #[test]
+    fn staged_manifest_lookup_reports_each_failure_distinctly() {
+        let sha = hash_bytes(b"manifest");
+        let good = || file_json(KEY, Some(&sha), FOLDER_ID);
+
+        let media = staged_manifest_from_page(page(vec![good()], None), KEY, FOLDER_ID).unwrap();
+        assert_eq!(media.id, "file1");
+        assert_eq!(media.hash, sha);
+
+        let none = rejection(page(vec![], None));
+        assert!(none.contains("not staged"), "{none}");
+        let two = rejection(page(vec![good(), good()], None));
+        assert!(two.contains("more than one"), "{two}");
+        assert!(!two.contains("not staged"), "{two}");
+
+        let paged = rejection(page(vec![good()], Some("next")));
+        assert!(paged.contains("incomplete"), "{paged}");
+        let mut incomplete = page(vec![good()], None);
+        incomplete.incomplete_search = true;
+        assert!(rejection(incomplete).contains("incomplete"));
+
+        let missing = rejection(page(vec![file_json(KEY, None, FOLDER_ID)], None));
+        assert!(missing.contains("checksum is missing"), "{missing}");
+        let short = rejection(page(vec![file_json(KEY, Some("abc"), FOLDER_ID)], None));
+        assert!(short.contains("checksum is missing"), "{short}");
+
+        let renamed = rejection(page(
+            vec![file_json("manifests/other", Some(&sha), FOLDER_ID)],
+            None,
+        ));
+        assert!(renamed.contains("name did not match"), "{renamed}");
+        let outside = rejection(page(vec![file_json(KEY, Some(&sha), "elsewhere")], None));
+        assert!(outside.contains("folder membership"), "{outside}");
+    }
+
+    #[test]
+    fn downloaded_manifest_must_match_its_checksum() {
+        let sha = hash_bytes(b"manifest");
+        assert!(check_media_hash(b"manifest", &sha).is_ok());
+        let error = check_media_hash(b"tampered", &sha).unwrap_err();
+        assert!(format!("{error} {error:?}").contains("checksum mismatch"));
     }
 }

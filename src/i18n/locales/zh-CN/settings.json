@@ -85,6 +85,7 @@
 		"doctor": "问题诊断",
 		"keyboard": "快捷键",
 		"remote-access": "移动端访问",
+		"computer-access": "电脑端访问",
 		"about": "关于",
 		"quickSetup": "快速配置向导",
 		"featureTour": "功能导引",
@@ -148,11 +149,39 @@
 		"save": "保存",
 		"saved": "已保存"
 	},
+	"computerAccess": {
+		"title": "电脑端访问",
+		"status": {
+			"label": "状态",
+			"checking": "正在检查…",
+			"connected": "已连接",
+			"noVault": "已连接，Vault 未打开",
+			"disconnected": "未连接",
+			"readFailed": "读取连接状态失败，显示的是上一次的状态"
+		},
+		"computer": "电脑",
+		"vault": "Vault",
+		"actions": "连接",
+		"disconnect": "断开连接",
+		"disconnectFailed": "无法断开与电脑的连接"
+	},
 	"remoteAccess": {
 		"title": "移动端访问",
-		"localVaultRequired": "请打开本地 Vault 后再提供移动端访问。",
+		"localVaultRequired": "请先在主窗口打开一个 Vault，再开启移动端访问。",
 		"hostName": {
 			"label": "电脑名称"
+		},
+		"vault": {
+			"sharing": "正在共享：{{name}}",
+			"willShare": "将共享：{{name}}",
+			"mismatch": "正在共享「{{shared}}」，主窗口当前打开的是「{{current}}」。",
+			"switch": "切换到当前 Vault",
+			"mismatchRecent": "正在共享「{{shared}}」，最近的本地 Vault 是「{{current}}」。",
+			"switchRecent": "切换到最近的本地 Vault",
+			"remoteCurrent": "当前 Vault 在远端，不能共享；将共享最近的本地 Vault：{{name}}",
+			"switchStopped": "已停止共享旧 Vault「{{name}}」，但没能在新 Vault 上开启：{{error}}",
+			"switchRestored": "切换失败，已恢复共享旧 Vault「{{name}}」：{{error}}",
+			"switchStoppedUnnamed": "已停止共享，但没能在新 Vault 上开启：{{error}}"
 		},
 		"status": {
 			"online": "在线",
@@ -381,9 +410,25 @@
 			"hover": "悬停显示",
 			"always": "始终显示",
 			"hidden": "隐藏"
+		},
+		"pdfSentenceHover": {
+			"label": "句子悬停高亮",
+			"description": "指针停在正文上时整句高亮，双击选中整句。关闭后改为选中单个单词。"
+		},
+		"pdfCommentDisplay": {
+			"label": "批注显示",
+			"description": "页面旁堆叠卡片，或每条批注一个页边小图标，悬停预览。",
+			"rail": "页面旁卡片",
+			"gutter": "页边图标"
 		}
 	},
 	"appearance": {
+		"tabletFullscreen": {
+			"label": "全屏模式",
+			"always": "始终全屏",
+			"reading": "仅阅读时全屏",
+			"off": "关闭"
+		},
 		"title": "外观",
 		"themeLabel": "外观",
 		"nightMode": {
@@ -486,6 +531,20 @@
 			"providerIdsPlaceholder": "my_proxy, openai"
 		},
 		"embedding": {
+			"local": {
+				"title": "本地嵌入模型",
+				"model": "模型 GGUF 路径",
+				"projector": "投影器 GGUF 路径（可选）",
+				"gpu": "优先使用 GPU 加速",
+				"loading": "正在加载模型…",
+				"ready": "已就绪 · {{dim}} 维",
+				"external": "正在使用已配置的外部服务",
+				"unavailable": "本地运行时不可用",
+				"load": "加载模型",
+				"cancel": "取消",
+				"useExternal": "使用外部服务",
+				"failed": "无法更新本地嵌入模型"
+			},
 			"section": "Embedding 模型",
 			"source": {
 				"label": "来源",
@@ -504,10 +563,10 @@
 			"test": "测试连接",
 			"testing": "测试中…",
 			"probeStatus": {
-				"idle": "尚未测试",
+				"idle": "未测试",
 				"probing": "测试中…",
-				"ok": "可用",
-				"failed": "不可达",
+				"ok": "已连接",
+				"failed": "失败",
 				"unconfigured": "未配置"
 			}
 		},
@@ -515,6 +574,7 @@
 		"desktopHint": "运行 `pnpm tauri dev` 以扫描本机上的 Agent。",
 		"commonAgents": "常用 Agent",
 		"removeFromList": "从 Agentero 移除 {{name}}（保留安装）",
+		"enableAgent": "在侧栏和输入框的 Agent 列表中显示 {{name}}",
 		"restoreAgent": "恢复 {{name}}",
 		"removedAgents": "已移除的 Agent",
 		"commonAgentsHint": "若 ACP 失败，可尝试在「通用」当中配置代理。",
@@ -582,6 +642,8 @@
 		"removeSuccess": "已移除 {{name}}",
 		"badges": {
 			"default": "默认",
+			"builtinReady": "内置 · 就绪",
+			"builtinOff": "内置 · 已关闭",
 			"agentInstalled": "Agent 已安装",
 			"agentMissing": "无 Agent",
 			"acpMissing": "无 ACP",
@@ -723,11 +785,37 @@
 			"probeIdle": "尚未检测",
 			"probeOk": "可用",
 			"probeFail": "不可用",
-			"probeProbing": "正在检测可用性…"
+			"probeProbing": "正在检测可用性…",
+			"googleapi": "Google 翻译（API）",
+			"google": "Google 翻译",
+			"bing": "Bing 翻译（免费）",
+			"googleNote": "Google 翻译的免费网页接口。中国大陆直连通常不通，需要先在网络设置里配置代理。",
+			"bingNote": "Bing 网页翻译的非官方接口，依赖网页结构，可能随时失效或被限速。",
+			"needsKey": "需填写 Key",
+			"needsKeyAndRegion": "需填写 Key 和区域",
+			"needsKeyAndModel": "需填写 Key 和模型",
+			"test": "检测连接",
+			"testOk": "翻译服务连接正常",
+			"testFailed": "翻译服务检测失败"
 		},
 		"errors": {
 			"noBuiltinKey": "当前构建未启用内置翻译。",
 			"unreachable": "无法连接翻译服务，请检查网络，或在翻译设置中更换服务。",
+			"unreachableReason": "无法连接翻译服务（{{reason}}）。请检查网络，或在翻译设置中更换服务后重试。",
+			"transport": {
+				"connect_timeout": "未能及时建立连接（DNS、TCP 或 TLS 阶段）",
+				"timeout": "已连接，但服务未及时响应",
+				"certificate": "服务证书无效或已过期",
+				"refused": "连接被拒绝",
+				"reset": "连接被重置",
+				"unreachable": "网络不可达",
+				"eof": "连接被关闭",
+				"dns": "域名解析失败",
+				"tls": "TLS 握手失败",
+				"proxy": "代理连接失败",
+				"connect": "连接失败",
+				"request": "请求失败"
+			},
 			"terminology": "当前服务未能保留专业术语，请切换翻译服务后重试。"
 		},
 		"targetLang": {
@@ -926,6 +1014,7 @@
 			"confirmReparse": "清除并重新解析",
 			"clearDone": "已在 {{scanned}} 篇论文中清除 {{removed}} 个文件。",
 			"reparseDone": "已清除 {{removed}} 个文件，并排队 {{layout}} 个版面 / {{paper}} 个正文任务。",
+			"reparseNeedsComputer": "重新解析正文需要在电脑上进行。",
 			"scope": {
 				"layout": "版面解析结果",
 				"paper": "正文解析结果",
@@ -1140,6 +1229,7 @@
 			"start": "开始补齐",
 			"check": "检查",
 			"queued": "已加入补齐任务：{{count}} 篇",
+			"nothingQueued": "这些论文暂时不需要处理，或者正在识别，稍后会自动处理",
 			"reasons": {
 				"downloadSource": "补源码 · 联网",
 				"parseBody": "解析正文"
@@ -1346,9 +1436,34 @@
 		"gitAuthFailed": "Git 无法登录，同步不会弹出凭据窗口。\n{{detail}}\nHTTPS：先用 `git credential approve` 或系统凭据助手存好 token。SSH：运行 `ssh-add`。",
 		"gitTlsFailed": "Git 拒绝了服务器证书。\n{{detail}}\n自签 HTTPS 请填写 CA 证书路径后再连接。",
 		"noConditionalWrites": "此存储未执行条件写入。为防止覆盖其他设备的改动，同步已停止，请选择其他存储。",
+		"noConditionalWritesShort": "服务端忽略条件写入，可启用允许降级同步",
+		"dismissNotice": "关闭提醒",
+		"allowDegradedSync": "允许降级同步",
+		"degradedSyncRisk": "以发布锁代替原子写入。可能产生冲突副本，已删除的文件可能复活。共享此存储的每台设备都需单独开启，开启后请保存。",
+		"overwritePull": "远端覆盖本地",
+		"overwritePush": "本地覆盖远端",
+		"overwritePullTitle": "用远端覆盖本地？",
+		"overwritePushTitle": "用本地覆盖远端？",
+		"overwritePullBody": "将删除 {{delete}} 个本地独有文件，并把 {{download}} 个文件还原为远端版本（远端 v{{version}}）。被丢弃的本地内容无法恢复。",
+		"overwritePushBody": "将上传 {{upload}} 个对象，并从清单移除 {{remove}} 个远端独有文件（远端 v{{version}}）。其他设备下次同步会看到这些删除；被取代的旧清单仍保留在存储上。",
+		"overwritePushUnsafe": "另有 {{count}} 个远端文件名在任何设备上都无法保存，也会一并从远端移除。",
+		"overwriteConfirm": "覆盖",
+		"overwriteDone": "覆盖完成：v{{version}}，上传 {{up}}，下载 {{down}}，删除本地 {{deleted}}",
+		"overwriteDroppedUnsafe": "已从远端移除 {{count}} 个任何设备都无法保存的文件名。",
 		"saved": "同步已配置",
 		"disconnect": "解绑",
 		"syncNow": "立即同步",
+		"cancel": "取消",
+		"mirrors": "镜像备份",
+		"mirrorsHint": "每次同步后单向发布的只读副本：不会被当成输入，因此镜像端改坏或删掉文件都不会影响本地。",
+		"mirrorAdd": "添加镜像",
+		"mirrorRemove": "移除镜像",
+		"mirrorBackend": "镜像后端",
+		"mirrorReadOnly": "只读",
+		"mirrorNeverPublished": "尚未发布",
+		"mirrorLastPublished": "上次发布于 {{time}}",
+		"mirrorError": "上次发布失败",
+		"mirrorPublishing": "正在发布…",
 		"statusConnected": "已连接",
 		"statusDisconnected": "未连接",
 		"statusSyncing": "同步中",
@@ -1358,6 +1473,14 @@
 		"neverSynced": "尚未同步。",
 		"done": "同步完成：上传 {{up}}，下载 {{down}}",
 		"conflicts": "已在原文件旁保存 {{count}} 个冲突副本",
+		"unstorable": "以下 {{count}} 个文件名在 Windows 上无法保存，已跳过：{{files}}。请在其他设备上重命名。",
+		"ignoredNames": "以下 {{count}} 个文件去掉结尾的点或空格后会变成被忽略的名字，不会同步，请改名：{{files}}",
+		"moreFiles": "等 {{count}} 个",
+		"remoteUnsafePath": "远端有不安全的文件名，同步已停止。改名解决不了，因为每台设备都会停在这里。请在一台设备上用「本地覆盖远端」重新发布（仅 WebDAV），或把同步改为指向一个空的存储。（{{detail}}）",
+		"unportableName": "「{{file}}」的文件名在部分设备上无法保存（Windows 保留名、以点或空格结尾，或含有 < > : \" | ? * \\ 等字符），同步已在上传前停止。请在本机给它改名，然后重新同步。",
+		"unportableNameUnknown": "有文件的名字在部分设备上无法保存，同步已在上传前停止。请在本机给它改名，然后重新同步。（{{detail}}）",
+		"nameCollision": "「{{first}}」和「{{second}}」只差大小写或 Unicode 写法，本机会把它们存成同一个文件，同步已在改动前停止。请到能同时保存两份的设备上改掉其中一个，然后重新同步。",
+		"nameCollisionUnknown": "远端有两个文件只差大小写或 Unicode 写法，本机会把它们存成同一个文件，同步已在改动前停止。请到能同时保存两份的设备上改掉其中一个，然后重新同步。（{{detail}}）",
 		"phase": {
 			"scan": "正在扫描 Vault…",
 			"pull": "正在获取远端状态…",
@@ -1394,7 +1517,14 @@
 			"vault:read": "读取 Vault 文件与论文",
 			"catalog:write": "修改论文标签和已读状态",
 			"vault:notes:write": "写入论文笔记",
-			"vault:write": "写入 Vault 文本及移动论文"
+			"vault:write": "写入 Vault 文本及移动论文",
+			"vault:delete": "删除 Vault 中的文件和论文",
+			"system:read": "读取 Vault 之外的应用数据",
+			"system:write": "修改 Vault 之外的应用数据",
+			"network:provider": "使用已配置的在线服务",
+			"ui:control": "控制应用窗口与视图",
+			"agent:tools": "向已连接的 Agent 开放插件命令",
+			"network": "连接到 {{host}}"
 		},
 		"cancel": "取消",
 		"configureGoogleDrive": "配置 Google Drive"
@@ -1468,6 +1598,22 @@
 		"failed": "GitHub 请求失败，请检查令牌、权限和网络。"
 	},
 	"googleDrive": {
+		"errors": {
+			"destinationExists": "目标位置已有同名文件。请选择其他文件夹或重命名已有文件。",
+			"invalidDestination": "请选择当前知识库内已存在的文件夹。",
+			"reconnect": "Google Drive 授权已失效。请在设置中重新连接账号。",
+			"forbidden": "Google Drive 拒绝了访问。请检查共享权限或重新连接账号。",
+			"vaultChanged": "当前知识库已切换。请在当前知识库中重新选择文件。",
+			"localOnly": "请打开本地知识库，再下载、导入或添加 Drive 文件到对话。",
+			"notFound": "Drive 文件已不可用。请刷新文件夹。",
+			"rateLimit": "Google Drive 暂时繁忙。请稍后重试。",
+			"unsupported": "此类 Google Drive 条目暂不支持下载。请选择普通文件。",
+			"tooLarge": "该文件超过 512 MiB 下载上限。",
+			"network": "无法连接 Google Drive。请检查网络后重试。",
+			"importFailed": "PDF 导入失败。请先尝试下载到知识库。",
+			"internal": "Drive 操作失败。请刷新文件夹后重试。",
+			"transport": "无法连接桌面服务。请检查连接后重试。"
+		},
 		"title": "Google Drive",
 		"configure": "配置",
 		"setup": "连接 Google Drive 桌面 OAuth 客户端。凭据仅在密码字段中使用，不会写入日志。",
@@ -1482,12 +1628,38 @@
 		"connect": "连接 Google Drive",
 		"connected": "Google Drive 账号已连接",
 		"connectFailed": "无法连接 Google Drive",
-		"needsReconnect": "请重新登录以恢复 Drive 访问权限。",
+		"needsReconnect": "Google 授权已失效，请重新连接此账号。如果使用自己的 OAuth 客户端且应用处于 Testing 状态，授权会在 7 天后过期。",
+		"setupOneClick": "一键连接：自动打开浏览器登录 Google，授权后自动返回。",
+		"setupNoBuiltin": "此版本未配置内置 Google 客户端。请在下方用你自己的 OAuth 客户端连接。",
+		"connectedAccounts": "已连接的账户",
+		"connectedAccountsHint": "Agentero 用邮箱识别账号，可以读取 Drive 文件，只写入它创建的同步文件。不会请求 Gmail、Calendar 或 Sheets 权限。",
+		"connectAnother": "连接另一个账户",
+		"accountMenu": "{{account}} 的账户操作",
+		"reauthorize": "重新授权",
+		"accountExpired": "授权已失效",
+		"noAccountsYet": "尚未连接 Google 账号。",
+		"connectGoogleAccount": "连接 Google 账号",
+		"connectOneClick": "连接 Google Drive",
+		"useOwnClient": "使用自己的 OAuth 客户端",
+		"useOwnClientHint": "高级：在 Google Cloud Console 创建桌面 OAuth 客户端后填入。",
+		"scopeStale": "此账号缺少所需的 Drive 权限，请重新授权。",
+		"expiredClientChanged": "此账号是用其他 OAuth 客户端连接的，请用当前客户端重新授权。",
+		"expiredMissingToken": "本地登录凭据缺失，请重新连接此账号。",
+		"expiredClientRejected": "Google 拒绝了此 OAuth 客户端，请检查客户端配置或更新应用。如果更新后内置客户端已更换，请重新连接此账号。如果使用自己的 OAuth 客户端，并在 Cloud Console 中轮换或删除过凭据，请点「重新授权」，填写新的客户端 ID 和密钥。",
+		"connectClientRejected": "登录服务拒绝了此 OAuth 客户端，请检查客户端 ID 和密钥。",
+		"reconnect": "重新授权",
 		"disconnect": "断开账号",
 		"nickname": "账号昵称",
 		"rename": "重命名",
 		"renamed": "账号已重命名",
 		"browse": "浏览 Google Drive",
+		"sidebarHint": "在研究模式打开知识库，然后展开侧栏中的 Google Drive 账号，即可浏览和使用云端文件。",
+		"scope": {
+			"label": "浏览位置",
+			"myDrive": "我的云端硬盘",
+			"sharedWithMe": "与我共享",
+			"sharedDrives": "共享云端硬盘"
+		},
 		"search": "搜索文件",
 		"up": "根文件夹",
 		"import": "导入 PDF",

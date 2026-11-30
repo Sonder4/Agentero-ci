@@ -10,6 +10,8 @@
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import i18n from "@/i18n";
 import { commands } from "@/lib/core/bindings";
+import { errorText } from "@/lib/core/error";
+import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { getVaultPath } from "@/lib/vault/store";
@@ -19,6 +21,12 @@ const DOC_LABEL_HEX = 16;
 
 export const DOC_MOVE_REQUEST_EVENT = "doc-window:move-request";
 export const DOC_MOVE_RESULT_EVENT = "doc-window:move-result";
+/**
+ * Source → target, after the source really removed the moved views. Only
+ * then does the target open what came along with the body (the 对照 pane),
+ * so a move that fails after accept never leaves the pane open twice.
+ */
+export const DOC_MOVE_COMMIT_EVENT = "doc-window:move-commit";
 /** Source keeps its view when the target has not answered by this time. */
 export const DOC_MOVE_ACCEPT_TIMEOUT_MS = 8_000;
 const DOC_MOVE_RETRY_MS = 200;
@@ -29,6 +37,12 @@ export type DocMoveRequest = {
 	/** Path the target must already be showing. A mismatch is ignored. */
 	path: string;
 	sourceLabel: string;
+	/**
+	 * The source plans to move the paper body together with its 对照 pane.
+	 * Informational only: the target opens the pane when the commit arrives,
+	 * using the commit's own flag. Absent from older windows, meaning false.
+	 */
+	withTranslation?: boolean;
 };
 
 export type DocMoveRefusal = "unsaved" | "load";
@@ -37,6 +51,16 @@ export type DocMoveResult = {
 	requestId: string;
 	outcome: "accept" | "refuse";
 	reason?: DocMoveRefusal;
+};
+
+/**
+ * Sent by the source after it removed the moved views. `withTranslation` is
+ * what really left: false when the 对照 pane was closed while the source
+ * waited for the answer, so the target does not open it either.
+ */
+export type DocMoveCommit = {
+	requestId: string;
+	withTranslation: boolean;
 };
 
 export type DocMoveAccept =
@@ -195,7 +219,13 @@ function emitDocMoveResult(
 	sourceLabel: string,
 	result: DocMoveResult,
 ): Promise<void> {
-	return emitTo(sourceLabel, DOC_MOVE_RESULT_EVENT, result).catch(() => {});
+	// The source repeats its request until it hears an answer, so a lost
+	// answer only costs a retry.
+	return emitTo(sourceLabel, DOC_MOVE_RESULT_EVENT, result).catch((error) => {
+		logger.debug("doc move target: sending the answer failed", {
+			error: errorText(error),
+		});
+	});
 }
 
 function waitUntilDocMoveDecision(
@@ -227,20 +257,46 @@ function waitUntilDocMoveDecision(
 }
 
 /**
+ * Source → target: the moved views are gone from the source. Sent once, after
+ * the source committed; the target is already listening because it accepted.
+ * A lost commit only means the target does not open the 对照 pane.
+ */
+export function emitDocMoveCommit(
+	targetLabel: string,
+	commit: DocMoveCommit,
+): Promise<void> {
+	return emitTo(targetLabel, DOC_MOVE_COMMIT_EVENT, commit).catch(() => {});
+}
+
+/**
  * Listen for move requests aimed at this document window.
  * A different path is ignored. An already-loaded clean document accepts
- * without any mode change. Call the returned function to stop listening.
+ * without any mode change.
+ *
+ * Accepting does not open anything. `onCommit` runs once per accepted
+ * request, and only when the source reports that it really removed the
+ * moved views; that is when the window opens what came along with the body
+ * (the 对照 pane). A move that times out, fails to flush, or finds its view
+ * closed never commits, so the pane is never open in both windows. Call the
+ * returned function to stop listening.
  */
 export function startDocMoveTarget(
 	path: string,
 	readHold: () => DocMoveHold,
+	onCommit?: (commit: DocMoveCommit) => void,
 ): () => void {
 	let disposed = false;
-	let unlisten: UnlistenFn | undefined;
+	const unlisteners: UnlistenFn[] = [];
 	const outcomes = new Map<string, DocMoveDecision>();
 	const pending = new Set<string>();
+	const committed = new Set<string>();
 
-	void listen<DocMoveRequest>(DOC_MOVE_REQUEST_EVENT, (event) => {
+	const keep = (stop: UnlistenFn) => {
+		if (disposed) stop();
+		else unlisteners.push(stop);
+	};
+
+	const onRequest = (event: { payload: DocMoveRequest }) => {
 		const request = event.payload;
 		if (disposed || !request || request.path !== path) return;
 		const cached = outcomes.get(request.requestId);
@@ -262,16 +318,37 @@ export function startDocMoveTarget(
 				...decision,
 			});
 		});
+	};
+
+	// The commit listener is registered first, and requests are heard only
+	// after it is in place: an accept can then never go out while a commit
+	// could still be lost. The source repeats its request until answered,
+	// so the short delay costs nothing.
+	void listen<DocMoveCommit>(DOC_MOVE_COMMIT_EVENT, (event) => {
+		const commit = event.payload;
+		if (disposed || !commit) return;
+		// Only a request this window accepted can commit here, and only once.
+		if (outcomes.get(commit.requestId)?.outcome !== "accept") return;
+		if (committed.has(commit.requestId)) return;
+		committed.add(commit.requestId);
+		onCommit?.(commit);
 	})
 		.then((stop) => {
-			if (disposed) stop();
-			else unlisten = stop;
+			keep(stop);
+			if (disposed) return;
+			return listen<DocMoveRequest>(DOC_MOVE_REQUEST_EVENT, onRequest).then(
+				keep,
+			);
 		})
-		.catch(() => {});
+		.catch((error) => {
+			// Either listener failed to register: this window cannot take moves.
+			logger.debug("doc move target: listen failed", {
+				error: errorText(error),
+			});
+		});
 
 	return () => {
 		disposed = true;
-		unlisten?.();
-		unlisten = undefined;
+		for (const stop of unlisteners.splice(0)) stop();
 	};
 }

@@ -4,6 +4,7 @@ import { applyExternalSettings, loadSettings } from "@/lib/settings/store";
 import type { AppSettings } from "@/lib/settings/types";
 
 vi.mock("@/lib/core/tauri", () => ({
+	isTabletWorkspace: () => false,
 	isTauri: () => false,
 	isMacOS: () => false,
 	isMobileApp: () => false,

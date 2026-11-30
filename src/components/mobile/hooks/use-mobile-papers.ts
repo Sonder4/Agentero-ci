@@ -4,9 +4,19 @@ import type { PaperMetadata } from "@/lib/paper/types";
 
 const PAPERS_POLL_INTERVAL_MS = 10_000;
 
+function errorMessage(error: unknown): string {
+	if (error instanceof Error && error.message) return error.message;
+	if (typeof error === "string" && error) return error;
+	return "paper_list failed";
+}
+
 /**
  * Keeps the paper list fresh over the bridge: fetch on connect, refresh when
  * the app becomes visible, and poll while the library tab is shown.
+ *
+ * A failed refresh keeps the last successful list but reports the failure in
+ * `error`, so an empty library caused by a broken call is not mistaken for a
+ * vault that genuinely has no papers.
  */
 export function useMobilePapers({
 	paired,
@@ -19,6 +29,7 @@ export function useMobilePapers({
 }) {
 	const [papers, setPapers] = useState<PaperMetadata[]>([]);
 	const [loading, setLoading] = useState(false);
+	const [error, setError] = useState<string | null>(null);
 
 	const refresh = useCallback(async () => {
 		if (!paired || !connected) return;
@@ -26,8 +37,10 @@ export function useMobilePapers({
 		try {
 			const next = await bridgeRpc<PaperMetadata[]>("paper_list");
 			setPapers(next);
-		} catch {
-			// Keep the last successful list during a transient bridge failure.
+			setError(null);
+		} catch (cause) {
+			console.error("[mobile] paper_list failed", cause);
+			setError(errorMessage(cause));
 		} finally {
 			setLoading(false);
 		}
@@ -37,6 +50,7 @@ export function useMobilePapers({
 		if (!paired) {
 			setPapers([]);
 			setLoading(false);
+			setError(null);
 			return;
 		}
 		if (!connected) return;
@@ -60,5 +74,5 @@ export function useMobilePapers({
 		};
 	}, [libraryVisible, connected, paired, refresh]);
 
-	return { papers, loading, refresh };
+	return { papers, loading, error, refresh };
 }

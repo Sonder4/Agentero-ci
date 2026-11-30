@@ -120,7 +120,7 @@ export function ActivityHeatmap({
 				</div>
 				<div>
 					<div
-						className="mb-1.5 grid h-4 text-[11px] text-muted-foreground"
+						className="mb-1.5 grid h-4 text-caption text-muted-foreground"
 						style={{
 							gridTemplateColumns: `repeat(${weeks}, ${CELL})`,
 							columnGap: CELL_GAP,
@@ -354,7 +354,7 @@ export function ActivityWorkflows({ board }: { board: UsageBoard }) {
 								}}
 							/>
 						</div>
-						<span className="text-right text-[11px] text-muted-foreground tabular-nums">
+						<span className="text-right text-caption text-muted-foreground tabular-nums">
 							{row.count}
 						</span>
 					</div>

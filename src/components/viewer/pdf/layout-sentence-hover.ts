@@ -21,8 +21,6 @@ import {
 	reflowSentenceGlyphRects,
 	sentenceGlyphRects,
 } from "@/lib/pdf/layout/layout-sentence-selection";
-import { splitLayoutSentences } from "@/lib/pdf/layout/layout-sentences";
-import { orderByReadingLine } from "@/lib/pdf/layout/reading-order";
 import {
 	layoutSentenceScope,
 	setLayoutSentenceScopeLookup,
@@ -31,7 +29,7 @@ import {
 	getTranslatedLinkSource,
 	subscribeTranslatedLinkSource,
 } from "@/lib/pdf/layout/translated-link-source";
-import type { Paragraph } from "@/lib/pdf/reflow/types";
+import type { Paragraph, ParagraphLayout } from "@/lib/pdf/reflow/types";
 import {
 	pageSelectionInkRects,
 	selectionGlyphInkRect,
@@ -56,10 +54,19 @@ export type LayoutSentenceHover = Omit<ElementSentenceHit, "members"> & {
 
 type CatalogItem = SentenceItem & {
 	reflow?: Paragraph;
+	reflowLayout?: ParagraphLayout;
 	bbox: { x: number; y: number; w: number; h: number };
 	source: string;
 	raw?: string;
+	translated?: string;
 };
+
+/** Blocks currently published for this paper, including reflow placement. */
+export function layoutSentenceCatalogItems(
+	docId: string,
+): readonly CatalogItem[] {
+	return itemsForScope(layoutSentenceScope(docId));
+}
 
 type GlyphDocument = {
 	pages: { size: { width: number; height: number } }[];
@@ -90,7 +97,6 @@ let suppressed = false;
 const sources = new Map<string, GlyphSource>();
 
 const slots = new Map<string, CatalogSlot>();
-const sourcePages = new Map<string, Map<number, CatalogItem>>();
 const sourceInk = new Map<string, Map<number, SentenceFractionRect[]>>();
 const sourceGlyphs = new Map<
 	string,
@@ -167,10 +173,6 @@ function itemsForScope(scope: string): CatalogItem[] {
 					),
 			),
 	);
-	for (const item of sourcePages.get(scope)?.values() ?? []) {
-		if (!items.some((existing) => existing.pageIndex === item.pageIndex))
-			items.push(item);
-	}
 	catalogCache.set(scope, items);
 	return items;
 }
@@ -257,7 +259,6 @@ export function bindLayoutSentenceGlyphs(next: GlyphSource): () => void {
 	return () => {
 		if (sources.get(scope) !== next) return;
 		sources.delete(scope);
-		sourcePages.delete(scope);
 		sourceInk.delete(scope);
 		sourceGlyphs.delete(scope);
 		invalidateCatalog(scope);
@@ -461,20 +462,12 @@ export function primeLayoutSentenceGlyphs(
 	const scope = layoutSentenceScope(documentId);
 	const source = sources.get(scope);
 	if (!source) return;
-	let items = itemsForScope(scope).filter(
-		(item) =>
-			item.pageIndex === pageIndex &&
-			(item.sentences?.length ?? 0) > 0 &&
-			!glyphs.has(glyphKey(scope, item)),
+	const pageItems = itemsForScope(scope).filter(
+		(item) => item.pageIndex === pageIndex,
 	);
-	if (
-		items.length === 0 &&
-		itemsForScope(scope).some((item) => item.pageIndex === pageIndex) &&
-		(layoutSentenceLineRects(scope, pageIndex).length > 0 ||
-			sourceInk.get(scope)?.has(pageIndex)) &&
-		sourceGlyphs.get(scope)?.has(pageIndex)
-	)
-		return;
+	if (pageItems.length === 0) return;
+	const items = pageItems.filter((item) => !glyphs.has(glyphKey(scope, item)));
+	if (items.length === 0 && sourceGlyphs.get(scope)?.has(pageIndex)) return;
 	const captured = scopeGeneration(scope);
 	const flight = `${scope}:${pageIndex}:${captured}`;
 	if (inflight.has(flight)) return;
@@ -504,33 +497,6 @@ export function primeLayoutSentenceGlyphs(
 			return;
 		}
 
-		if (!items.length && runs.length) {
-			const ordered = orderByReadingLine(runs, (run) => ({
-				x: run.rect.origin.x,
-				y: run.rect.origin.y,
-				width: run.rect.size.width,
-				height: run.rect.size.height,
-			}));
-			const text = ordered
-				.map((run) => run.text.trim())
-				.filter(Boolean)
-				.join(" ");
-			const item: CatalogItem = {
-				id: `source-page-${pageIndex}`,
-				pageIndex,
-				bbox: { x: 0, y: 0, w: 1, h: 1 },
-				source: text,
-				sentences: splitLayoutSentences(text).map((quote) => ({
-					quote,
-					translated: "",
-				})),
-			};
-			const pages = sourcePages.get(scope) ?? new Map<number, CatalogItem>();
-			pages.set(pageIndex, item);
-			sourcePages.set(scope, pages);
-			invalidateCatalog(scope);
-			items = [item];
-		}
 		for (const item of items) {
 			const key = glyphKey(scope, item);
 			if (rectsHaveBoxes(glyphs.get(key) ?? [])) continue;
@@ -808,10 +774,6 @@ function applyPointer(query: PointerQuery, track = false): void {
 		return;
 	}
 	if (locate.status === "element") {
-		if (
-			!itemsForScope(scope).some((item) => item.pageIndex === query.pageIndex)
-		)
-			primeLayoutSentenceGlyphs(query.pageIndex, query.docId);
 		publish(null);
 		return;
 	}

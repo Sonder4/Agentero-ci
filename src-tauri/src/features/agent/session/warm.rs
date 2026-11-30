@@ -34,6 +34,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 use tauri::Manager;
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -167,6 +168,7 @@ pub async fn warm_agent(
     };
     let registry = new_registry();
     let terminals = acp_terminals(Some(cwd.clone()));
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     let mcp_servers = if remote.is_none() {
         app.app_handle()
             .try_state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
@@ -179,6 +181,8 @@ pub async fn warm_agent(
     } else {
         Vec::new()
     };
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    let mcp_servers = Vec::new();
     let (setup_tx, setup_rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
     let task = pool.start_warm(&key);
     let cancellation = task.cancellation.clone();

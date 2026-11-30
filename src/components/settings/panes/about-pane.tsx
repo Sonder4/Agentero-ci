@@ -45,7 +45,13 @@ import { callApi } from "@/lib/core/ipc";
 import { clearLogs } from "@/lib/core/logger";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
-import { isMacOS, isMobileApp, isTauri, isWindows } from "@/lib/core/tauri";
+import {
+	isMacOS,
+	isMobileApp,
+	isTabletWorkspace,
+	isTauri,
+	isWindows,
+} from "@/lib/core/tauri";
 import {
 	clearReflowCaches,
 	openReflowCacheFolder,
@@ -86,9 +92,13 @@ export function AboutPane() {
 	const isMac = useMemo(() => isMacOS(), []);
 	const isWin = useMemo(() => isWindows(), []);
 	const showFeedback = isTauri() && !isMobileApp();
+	// The tablet has no CLI, no app updater, no Plaza scratch (its Agent runs on
+	// the computer) and cannot open folders in a file manager.
+	const tablet = useMemo(() => isTabletWorkspace(), []);
+	const desktopTools = isTauri() && !tablet;
 
 	const refreshCli = useCallback(async () => {
-		if (!isTauri()) return;
+		if (!isTauri() || isTabletWorkspace()) return;
 		setCliLoading(true);
 		try {
 			const status = await fetchCliInstallStatus();
@@ -181,7 +191,7 @@ export function AboutPane() {
 	};
 
 	const refreshScratchStats = useCallback(() => {
-		if (!isTauri()) return;
+		if (!isTauri() || isTabletWorkspace()) return;
 		void plazaScratchStats()
 			.then(setScratchStats)
 			.catch(() => setScratchStats(null));
@@ -310,7 +320,7 @@ export function AboutPane() {
 					</div>
 				</div>
 			</SettingsGroup>
-			<UpdateSettings />
+			{tablet ? null : <UpdateSettings />}
 			{showFeedback ? (
 				<AboutDiagnostics
 					loadPreview={loadDiagnostics}
@@ -318,7 +328,7 @@ export function AboutPane() {
 				/>
 			) : null}
 			{showFeedback ? <AboutFeedback /> : null}
-			{isTauri() ? (
+			{desktopTools ? (
 				<SettingsGroup>
 					<SettingsRow
 						label={
@@ -434,9 +444,11 @@ export function AboutPane() {
 						}
 					>
 						<div className="flex items-center gap-2">
-							<Button variant="outline" size="sm" onClick={onOpenLogFolder}>
-								{t("about.logs.open")}
-							</Button>
+							{tablet ? null : (
+								<Button variant="outline" size="sm" onClick={onOpenLogFolder}>
+									{t("about.logs.open")}
+								</Button>
+							)}
 							<Button
 								variant="outline"
 								size="sm"
@@ -455,7 +467,7 @@ export function AboutPane() {
 					</SettingsRow>
 				</SettingsGroup>
 			) : null}
-			{isTauri() ? (
+			{desktopTools ? (
 				<SettingsGroup>
 					<SettingsRow
 						label={
@@ -528,14 +540,16 @@ export function AboutPane() {
 						}
 					>
 						<div className="flex items-center gap-2">
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={reflowBusy}
-								onClick={onOpenReflowCacheFolder}
-							>
-								{t("about.reflowCache.open")}
-							</Button>
+							{tablet ? null : (
+								<Button
+									variant="outline"
+									size="sm"
+									disabled={reflowBusy}
+									onClick={onOpenReflowCacheFolder}
+								>
+									{t("about.reflowCache.open")}
+								</Button>
+							)}
 							<Button
 								variant="outline"
 								size="sm"

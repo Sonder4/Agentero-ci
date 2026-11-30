@@ -34,8 +34,11 @@ type TranslateCardProps = {
 	result: string;
 	streaming: boolean;
 	error: string | null;
-	/** Open Translate settings from an API failure state. */
-	onOpenSettings: () => void;
+	/**
+	 * Open Translate settings from an API failure state. Left out when this
+	 * device has no Translate settings (phone, tablet): no button then.
+	 */
+	onOpenSettings?: () => void;
 	/** Dismiss the card; unpinned results are discarded on dismissal. */
 	onHide: () => void;
 	/** Whether this result and its source marker survive card dismissal. */
@@ -326,16 +329,18 @@ export function TranslateCard({
 						<p className="text-destructive text-sm" role="alert">
 							{error}
 						</p>
-						<Button
-							type="button"
-							size="xs"
-							variant="outline"
-							className="gap-1 px-1.5"
-							onClick={onOpenSettings}
-						>
-							<Settings2Icon className="size-3" />
-							{t("selection.translateOpenSettings")}
-						</Button>
+						{onOpenSettings ? (
+							<Button
+								type="button"
+								size="xs"
+								variant="outline"
+								className="gap-1 px-1.5"
+								onClick={onOpenSettings}
+							>
+								<Settings2Icon className="size-3" />
+								{t("selection.translateOpenSettings")}
+							</Button>
+						) : null}
 					</div>
 				) : null}
 			</div>

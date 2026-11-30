@@ -15,7 +15,6 @@ type PdfFiguresPanelProps = {
 	documentId: string;
 	paperAbsPath?: string | null;
 	paperRelPath?: string | null;
-	showFigures: boolean;
 	analyzing?: boolean;
 	/** Remote arXiv papers have no local PDF sidecar to replace. */
 	isRemotePaper?: boolean;
@@ -27,26 +26,24 @@ type PdfFiguresPanelProps = {
 	} | null>;
 };
 
-/** Left-side layout analysis panel. The overlay Eye toggle sits top-right,
- *  sharing the left toolbar's row. */
+/** Left-side layout analysis panel in the shared viewer rail. */
 export const PdfFiguresPanel = memo(function PdfFiguresPanel({
 	documentId,
 	paperAbsPath,
 	paperRelPath,
-	showFigures,
 	analyzing,
 	isRemotePaper = false,
 	onAnalyze,
 	onJump,
 	onRenderThumb,
 }: PdfFiguresPanelProps) {
-	if (!showFigures) return null;
-
 	return (
-		<aside data-pdf-chrome className={cn("overflow-hidden", PDF_SIDE_PANEL)}>
-			{/* Same row as the left toolbar (top-2 / h-7), right-aligned chips.
-			    Force re-parse sits immediately left of the overlay toggle. */}
-			<div className="absolute top-2 right-3 z-10 flex items-center gap-1">
+		<aside
+			data-pdf-chrome
+			data-pdf-side-panel
+			className={cn("flex flex-col overflow-hidden", PDF_SIDE_PANEL)}
+		>
+			<div className="flex shrink-0 items-center justify-end gap-1 px-3 pb-2 empty:hidden">
 				<PdfForceLayoutButton
 					paperAbsPath={paperAbsPath}
 					paperRelPath={paperRelPath}
@@ -73,7 +70,7 @@ export const PdfFiguresPanel = memo(function PdfFiguresPanel({
 				onAnalyze={onAnalyze}
 				onJump={onJump}
 				onRenderThumb={onRenderThumb}
-				className="h-full"
+				className="min-h-0 flex-1"
 				compact
 			/>
 		</aside>

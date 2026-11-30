@@ -72,6 +72,7 @@ function RepoCard({ repo }: { repo: SkillRepo }) {
 					<button
 						type="button"
 						disabled={busy}
+						data-ui-action="plaza.skills.import"
 						aria-label={t("plaza.skills.import", { name: fullName })}
 						onClick={() => void importRepo()}
 						className={cn(

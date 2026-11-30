@@ -332,9 +332,7 @@ fn existing_result(
     if existing.arxiv_id.is_some()
         && crate::features::paper::source::needs_preparation(vault, &existing)
     {
-        preparation
-            .steps
-            .push(super::preparation::PreparationStep::ParseBody { force: false });
+        preparation.push_parse_body(false);
     }
     PaperCommitResult {
         status,
@@ -591,9 +589,7 @@ async fn merge_pdf_into_existing(
         && existing.arxiv_id.is_some()
         && crate::features::paper::source::needs_preparation(vault, &existing)
     {
-        preparation
-            .steps
-            .push(super::preparation::PreparationStep::ParseBody { force: false });
+        preparation.push_parse_body(false);
     }
 
     Ok(PaperCommitResult {

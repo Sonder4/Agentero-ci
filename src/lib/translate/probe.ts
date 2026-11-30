@@ -3,6 +3,7 @@
  * Used by Settings → Translate when the default-service Select opens or on Confirm.
  */
 
+import { errorText } from "@/lib/core/error";
 import { hasSecret, isSecretMask } from "@/lib/core/secret-mask";
 import { isTauri } from "@/lib/core/tauri";
 import { invokeTranslateText } from "@/lib/translate/api";
@@ -101,6 +102,48 @@ export async function probeFreeMtProviders(
 		map[id] = ok;
 	}
 	return map;
+}
+
+export type TranslateConnectionResult =
+	| { ok: true }
+	| { ok: false; error: string };
+
+/**
+ * Explicit "Test connection" for the default service: one request with the
+ * fixed synthetic sample (never paper text). Unlike the probes it keeps the
+ * Host error, so the user can see whether DNS, TLS, a timeout or the service
+ * itself failed before switching engines.
+ */
+export async function testTranslateConnection(
+	id: FreeTranslateProviderId | CommercialTranslateProviderId,
+	config?: TranslateProviderConfig,
+): Promise<TranslateConnectionResult> {
+	if (!isTauri()) return { ok: false, error: "desktop only" };
+	const rawKey = config?.apiKey.trim() ?? "";
+	try {
+		const text = await invokeTranslateText({
+			text: PROBE_TEXT,
+			sourceLang: PROBE_SOURCE,
+			targetLang: PROBE_TARGET,
+			provider: id,
+			...(config
+				? {
+						// Mask → Host resolves the saved key; never echo it back.
+						apiKey: rawKey && !isSecretMask(rawKey) ? rawKey : undefined,
+						baseUrl: config.baseUrl,
+						region: config.region,
+						model: config.model,
+						extraRequestBody: config.extraRequestBody,
+					}
+				: {}),
+			timeoutMs: TRANSLATE_PROBE_TIMEOUT_MS,
+		});
+		return text.trim()
+			? { ok: true }
+			: { ok: false, error: "empty translation" };
+	} catch (error) {
+		return { ok: false, error: errorText(error) };
+	}
 }
 
 export async function probeCommercialMtProvider(

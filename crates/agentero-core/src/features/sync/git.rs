@@ -215,6 +215,94 @@ pub(super) async fn sync_vault(
     git.finish(vault, outcome).await
 }
 
+/// Validate a mirror's remote without applying the primary's rules.
+///
+/// A mirror branch is only a push target: the vault's local branch and its
+/// `origin` do not have to match it, so the probe is "the remote answers".
+pub(super) async fn test_mirror_connection(
+    vault: &Path,
+    cfg: &SyncBackendConfig,
+) -> Result<(), AppError> {
+    cfg.validate()?;
+    let git = Git::new(vault, cfg)?;
+    let pattern = format!("refs/heads/{}", cfg.git_branch.trim());
+    checked(
+        git.run(
+            ["ls-remote", cfg.git_remote.trim(), &pattern],
+            NETWORK_TIMEOUT,
+        )
+        .await?,
+        "git ls-remote",
+    )?;
+    Ok(())
+}
+
+/// Publish-only Git mirror: commit the local tree and push it, never pull.
+///
+/// A mirror branch is assumed to be written only by this vault, so a rejected
+/// push is recorded as a failure instead of merging foreign commits into the
+/// vault. The primary stays the only side that pulls and merges.
+pub(super) async fn publish_mirror(
+    vault: &Path,
+    cfg: &SyncBackendConfig,
+    progress: Progress<'_>,
+) -> Result<SyncOutcome, AppError> {
+    cfg.validate()?;
+    let git = Git::new(vault, cfg)?;
+
+    let projection_root = vault.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        crate::features::paper::catalog::sidecar::flush_pending(&projection_root)
+    })
+    .await
+    .map_err(|e| AppError::message(format!("sidecar projection task: {e}")))??;
+    engine::refresh_catalog_if_needed(vault)?;
+
+    progress("scan", 0, 0);
+    git.ensure_mirror_work_tree(cfg).await?;
+    let committed = git.commit_local(&cfg.scope).await?;
+    let mut outcome = SyncOutcome::default();
+    if let Some(counts) = &committed {
+        outcome.uploaded = counts.changed;
+        outcome.removed_remote = counts.deleted;
+    }
+
+    progress("finalize", 0, 0);
+    let local_head = git
+        .head()
+        .await?
+        .ok_or_else(|| AppError::message("mirror commit did not produce a HEAD"))?;
+    let remote = cfg.git_remote.trim();
+    let branch = cfg.git_branch.trim();
+    let remote_tip = git.ls_remote_any(remote, branch).await?;
+    if remote_tip.as_deref() != Some(local_head.as_str()) {
+        match git.push_to(remote, branch).await? {
+            PushOutcome::Pushed => {}
+            PushOutcome::Rejected => {
+                return Err(AppError::domain(
+                    "git_push_failed",
+                    "the mirror branch moved outside this vault; point the mirror at an empty branch",
+                ));
+            }
+        }
+    }
+
+    let store_id = crate::features::sync::config::backend_identity(cfg);
+    let version = git.commit_count().await?;
+    local::write_meta_at(
+        &local::mirror_dir(vault, &store_id),
+        &SyncMeta {
+            last_sync_at: Some(now()),
+            last_version: version,
+            store_id: Some(store_id),
+            ..SyncMeta::default()
+        },
+    )?;
+    engine::refresh_catalog_if_needed(vault)?;
+    outcome.version = version;
+    Ok(outcome)
+}
+
 impl Git {
     fn new(vault: &Path, cfg: &SyncBackendConfig) -> Result<Self, AppError> {
         let exe = crate::process::resolve_command("git").ok_or_else(|| {
@@ -366,6 +454,61 @@ impl Git {
         } else {
             Ok(0)
         }
+    }
+
+    /// Local work tree for a mirror pass.
+    ///
+    /// The vault is committed and pushed to the mirror remote, but that remote
+    /// is not `origin`: neither the local branch name nor the origin check of
+    /// [`Self::ensure_repo`] applies, and the mirror branch only has to be the
+    /// push target.
+    async fn ensure_mirror_work_tree(&self, cfg: &SyncBackendConfig) -> Result<(), AppError> {
+        if self.inspect_repo().await?.is_none() {
+            checked(self.run(["init"], LOCAL_TIMEOUT).await?, "git init")?;
+            let head_ref = format!("refs/heads/{}", cfg.git_branch);
+            checked(
+                self.run(["symbolic-ref", "HEAD", &head_ref], LOCAL_TIMEOUT)
+                    .await?,
+                "git symbolic-ref",
+            )?;
+        }
+        self.ensure_no_operation().await?;
+        self.ensure_exclude().await?;
+        self.ensure_agentero_untracked().await?;
+        Ok(())
+    }
+
+    /// Push `HEAD` to an explicit remote (the mirror is not `origin`).
+    async fn push_to(&self, remote: &str, branch: &str) -> Result<PushOutcome, AppError> {
+        let refspec = format!("HEAD:refs/heads/{branch}");
+        let out = self
+            .run(
+                ["-c", "core.autocrlf=false", "push", remote, &refspec],
+                NETWORK_TIMEOUT,
+            )
+            .await?;
+        if out.status.success() {
+            return Ok(PushOutcome::Pushed);
+        }
+        let text = stderr_text(&out);
+        if is_push_race(&text) {
+            return Ok(PushOutcome::Rejected);
+        }
+        Err(git_error("git push", &out))
+    }
+
+    /// Tip of `branch` on an explicit remote, or `None` when it does not exist.
+    async fn ls_remote_any(&self, remote: &str, branch: &str) -> Result<Option<String>, AppError> {
+        let pattern = format!("refs/heads/{branch}");
+        let out = checked(
+            self.run(["ls-remote", remote, &pattern], NETWORK_TIMEOUT)
+                .await?,
+            "git ls-remote",
+        )?;
+        Ok(stdout_text(&out)
+            .split_whitespace()
+            .next()
+            .map(str::to_string))
     }
 
     async fn ensure_repo(&self, cfg: &SyncBackendConfig) -> Result<(), AppError> {
@@ -625,6 +768,25 @@ impl Git {
             Some(1) => {}
             _ => return Err(git_error("git diff --cached", &staged)),
         }
+        // Only what this commit adds or changes: a name another device already
+        // published and this one carries untouched keeps syncing.
+        let changed = checked(
+            self.run(
+                [
+                    "-c",
+                    "core.autocrlf=false",
+                    "diff",
+                    "--cached",
+                    "--name-only",
+                    "-z",
+                    "--diff-filter=ACMR",
+                ],
+                LOCAL_TIMEOUT,
+            )
+            .await?,
+            "git diff --cached",
+        )?;
+        check_staged_names(listed_paths(&changed.stdout))?;
         let before = self.head().await?;
         let mut args = self.identity_args().await?;
         args.extend([
@@ -882,8 +1044,58 @@ impl Git {
         local::mark_catalog_dirty(&self.vault)
     }
 
+    /// Paths of every file in the tree `rev` points at.
+    async fn tree_paths(&self, rev: &str) -> Result<BTreeSet<String>, AppError> {
+        let out = checked(
+            self.run(["ls-tree", "-rz", "--name-only", rev], LOCAL_TIMEOUT)
+                .await?,
+            "git ls-tree",
+        )?;
+        Ok(listed_paths(&out.stdout).map(str::to_owned).collect())
+    }
+
+    /// The common ancestor of HEAD and `refname`; `None` for unrelated histories.
+    async fn merge_base(&self, refname: &str) -> Result<Option<String>, AppError> {
+        let out = self
+            .run(["merge-base", "HEAD", refname], LOCAL_TIMEOUT)
+            .await?;
+        match out.status.code() {
+            Some(0) => Ok(Some(stdout_text(&out))),
+            Some(1) => Ok(None),
+            _ => Err(git_error("git merge-base", &out)),
+        }
+    }
+
+    /// Refuse, before the work tree is touched, a remote tree this device
+    /// cannot check out faithfully: names it cannot create (Windows), or two
+    /// paths its file system would store as one file. Git would write both
+    /// twins and let the second overwrite the first; the next `git add -A`
+    /// would then publish that overwrite as an edit of the other file.
+    async fn check_incoming_names(&self, refname: &str, merging: bool) -> Result<(), AppError> {
+        let remote = self.tree_paths(refname).await?;
+        let resulting = if merging {
+            let base = match self.merge_base(refname).await? {
+                Some(base) => self.tree_paths(&base).await?,
+                None => BTreeSet::new(),
+            };
+            merged_paths(&base, &self.tree_paths("HEAD").await?, &remote)
+        } else {
+            remote.clone()
+        };
+        let mut folding = local::name_folding(&self.vault)?;
+        if self
+            .config_value("core.ignorecase")
+            .await?
+            .eq_ignore_ascii_case("true")
+        {
+            folding.case = true;
+        }
+        check_incoming(&remote, &resulting, folding, cfg!(windows))
+    }
+
     async fn merge_remote(&self, cfg: &SyncBackendConfig) -> Result<DiffCounts, AppError> {
         let refname = format!("refs/remotes/origin/{}", cfg.git_branch);
+        self.check_incoming_names(&refname, true).await?;
         self.prepare_checkout(&refname).await?;
         let before = self.head().await?;
         let mut args = self.identity_args().await?;
@@ -956,6 +1168,7 @@ impl Git {
 
     async fn adopt_remote(&self, cfg: &SyncBackendConfig) -> Result<usize, AppError> {
         let refname = format!("refs/remotes/origin/{}", cfg.git_branch);
+        self.check_incoming_names(&refname, false).await?;
         self.prepare_checkout(&refname).await?;
         checked(
             self.run(
@@ -1030,6 +1243,58 @@ fn listed_paths(output: &[u8]) -> impl Iterator<Item = &str> {
         .split(|byte| *byte == 0)
         .filter(|field| !field.is_empty())
         .filter_map(|field| std::str::from_utf8(field).ok())
+}
+
+/// Refuse to commit a name some supported device cannot create.
+fn check_staged_names<'a>(paths: impl IntoIterator<Item = &'a str>) -> Result<(), AppError> {
+    for path in paths {
+        if let Some(segment) = engine::unportable_segment(path) {
+            return Err(engine::unportable_name_error(path, segment));
+        }
+    }
+    Ok(())
+}
+
+/// The files a clean merge of `local` and `remote` leaves: everything either
+/// side has, minus what one side deleted since `base`.
+fn merged_paths(
+    base: &BTreeSet<String>,
+    local: &BTreeSet<String>,
+    remote: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    local
+        .union(remote)
+        .filter(|path| !base.contains(*path) || (local.contains(*path) && remote.contains(*path)))
+        .cloned()
+        .collect()
+}
+
+/// `windows`: this device cannot create the names `portable_segment` rejects,
+/// so a remote file with one would fail checkout with an unclassified
+/// "invalid path". `folding`: two resulting paths with one collision key
+/// would be written over each other.
+fn check_incoming(
+    remote: &BTreeSet<String>,
+    resulting: &BTreeSet<String>,
+    folding: local::NameFolding,
+    windows: bool,
+) -> Result<(), AppError> {
+    if windows {
+        for path in remote.intersection(resulting) {
+            if let Some(segment) = engine::unportable_segment(path) {
+                return Err(engine::unportable_name_error(path, segment));
+            }
+        }
+    }
+    if folding.case || folding.unicode {
+        let mut keys = std::collections::HashMap::<String, &str>::with_capacity(resulting.len());
+        for path in resulting {
+            if let Some(other) = keys.insert(engine::collision_key(path, folding), path) {
+                return Err(engine::name_collision_error(other, path));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn scope_ignore_patterns(scope: &SyncScope, paths: &[&str]) -> BTreeSet<String> {
@@ -1602,5 +1867,250 @@ mod tests {
         let vault = tmp.path().join("vault");
         fs::create_dir_all(&vault).unwrap();
         test_connection(&vault, &git_cfg(&remote)).await.unwrap();
+    }
+
+    fn paths(list: &[&str]) -> BTreeSet<String> {
+        list.iter().map(|path| (*path).to_owned()).collect()
+    }
+
+    /// Push a commit holding `entries` to `remote`'s `main`, on top of what is
+    /// there. Entries go straight into the index, so names this file system
+    /// cannot hold (twins on Windows, `CON.md`) still reach the remote.
+    fn push_tree(root: &Path, remote: &Path, entries: &[(&str, &str)]) {
+        let seed = root.join("seed");
+        let url = url::Url::from_directory_path(remote).unwrap().to_string();
+        if !seed.exists() {
+            run_git_ok(root, &["clone", "-q", &url, "seed"]);
+            run_git_ok(&seed, &["checkout", "-q", "-B", "main"]);
+        }
+        let _ = run_git(&seed, &["pull", "-q", "origin", "main"]);
+        for (index, (path, body)) in entries.iter().enumerate() {
+            let blob = root.join(format!("blob-{index}"));
+            fs::write(&blob, body).unwrap();
+            let sha = run_git_ok(&seed, &["hash-object", "-w", blob.to_str().unwrap()]);
+            let info = format!("100644,{sha},{path}");
+            // Git for Windows refuses `CON.md` and folds twins unless told
+            // this index belongs to some other device.
+            run_git_ok(
+                &seed,
+                &[
+                    "-c",
+                    "core.protectNTFS=false",
+                    "-c",
+                    "core.ignorecase=false",
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    &info,
+                ],
+            );
+        }
+        run_git_ok(
+            &seed,
+            &[
+                "-c",
+                "core.protectNTFS=false",
+                "-c",
+                "user.name=Seed",
+                "-c",
+                "user.email=seed@example.com",
+                "commit",
+                "-q",
+                "-m",
+                "seed",
+            ],
+        );
+        run_git_ok(&seed, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
+    }
+
+    #[test]
+    fn incoming_twins_are_refused_only_where_names_fold() {
+        let none = local::NameFolding::default();
+        let case = local::NameFolding {
+            case: true,
+            unicode: false,
+        };
+        let twins = paths(&["notes/A.md", "notes/a.md"]);
+        let error = check_incoming(&twins, &twins, case, false).unwrap_err();
+        assert_eq!(error.code(), "sync_name_collision");
+        assert!(
+            error.to_string().starts_with("sync paths notes/"),
+            "{error}"
+        );
+        // A case-sensitive file system keeps both; nothing to refuse.
+        check_incoming(&twins, &twins, none, false).unwrap();
+        let unicode = local::NameFolding {
+            case: false,
+            unicode: true,
+        };
+        let forms = paths(&["notes/\u{e9}.md", "notes/e\u{301}.md"]);
+        assert_eq!(
+            check_incoming(&forms, &forms, unicode, false)
+                .unwrap_err()
+                .code(),
+            "sync_name_collision"
+        );
+    }
+
+    #[test]
+    fn a_clean_merge_drops_what_one_side_deleted() {
+        let base = paths(&["a.md", "gone-local.md", "gone-remote.md"]);
+        let local = paths(&["a.md", "gone-remote.md", "new-local.md"]);
+        let remote = paths(&["a.md", "gone-local.md", "new-remote.md"]);
+        assert_eq!(
+            merged_paths(&base, &local, &remote),
+            paths(&["a.md", "new-local.md", "new-remote.md"])
+        );
+        // Renaming `Notes.md` to `notes.md` on one side is no collision.
+        let base = paths(&["Notes.md"]);
+        let remote = paths(&["notes.md"]);
+        let resulting = merged_paths(&base, &base, &remote);
+        let case = local::NameFolding {
+            case: true,
+            unicode: false,
+        };
+        check_incoming(&remote, &resulting, case, false).unwrap();
+    }
+
+    #[test]
+    fn unportable_remote_names_are_refused_only_on_windows() {
+        let none = local::NameFolding::default();
+        for name in ["notes/CON.md", "notes/a?b.md", "notes/end.", "notes/end "] {
+            let remote = paths(&[name]);
+            let error = check_incoming(&remote, &remote, none, true).unwrap_err();
+            assert_eq!(error.code(), "sync_unportable_name", "{name:?}");
+            assert!(
+                error
+                    .to_string()
+                    .starts_with(&format!("sync path {name} cannot be stored")),
+                "{error}"
+            );
+            check_incoming(&remote, &remote, none, false).unwrap();
+        }
+        // A remote name the merge deletes is never written here.
+        let remote = paths(&["notes/CON.md"]);
+        check_incoming(&remote, &BTreeSet::new(), none, true).unwrap();
+    }
+
+    #[test]
+    fn unportable_staged_names_are_refused() {
+        check_staged_names(["notes/a.md", "papers/x/NOTES.md"]).unwrap();
+        for name in ["CON.md", "notes/nul.txt", "a?b.md", "dir./x.md", "x.md "] {
+            let error = check_staged_names([name]).unwrap_err();
+            assert_eq!(error.code(), "sync_unportable_name", "{name:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn git_merge_refuses_case_twins_without_touching_the_work_tree() {
+        if git_exe().is_none() {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let remote = init_bare(tmp.path());
+        let cfg = git_cfg(&remote);
+        let vault = tmp.path().join("vault");
+        write_paper(&vault, "local\n");
+        sync_vault(&vault, &cfg, noop_progress()).await.unwrap();
+        // Simulate a case-insensitive vault wherever the test runs.
+        run_git_ok(&vault, &["config", "core.ignorecase", "true"]);
+        let head = run_git_ok(&vault, &["rev-parse", "HEAD"]);
+
+        push_tree(
+            tmp.path(),
+            &remote,
+            &[("notes/a.md", "lower\n"), ("notes/A.md", "UPPER\n")],
+        );
+        let err = sync_vault(&vault, &cfg, noop_progress()).await.unwrap_err();
+        assert_eq!(err.code(), "sync_name_collision", "{err}");
+        assert!(err.to_string().starts_with("sync paths notes/"), "{err}");
+        assert!(!vault.join("notes").exists());
+        assert_eq!(run_git_ok(&vault, &["rev-parse", "HEAD"]), head);
+        assert_eq!(
+            run_git_ok(&vault, &["status", "--porcelain"]),
+            "",
+            "work tree untouched"
+        );
+    }
+
+    #[tokio::test]
+    async fn git_adopt_refuses_case_twins_on_a_folding_file_system() {
+        if git_exe().is_none() {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let remote = init_bare(tmp.path());
+        let vault = tmp.path().join("vault");
+        fs::create_dir_all(&vault).unwrap();
+        if !local::name_folding(&vault).unwrap().case {
+            return;
+        }
+        push_tree(
+            tmp.path(),
+            &remote,
+            &[("notes/a.md", "lower\n"), ("notes/A.md", "UPPER\n")],
+        );
+        let err = sync_vault(&vault, &git_cfg(&remote), noop_progress())
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "sync_name_collision", "{err}");
+        assert!(!vault.join("notes").exists());
+    }
+
+    #[tokio::test]
+    async fn git_windows_refuses_a_reserved_remote_name_by_path() {
+        if git_exe().is_none() || !cfg!(windows) {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let remote = init_bare(tmp.path());
+        push_tree(
+            tmp.path(),
+            &remote,
+            &[("notes/ok.md", "ok\n"), ("notes/CON.md", "device\n")],
+        );
+        let vault = tmp.path().join("vault");
+        fs::create_dir_all(&vault).unwrap();
+        let err = sync_vault(&vault, &git_cfg(&remote), noop_progress())
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "sync_unportable_name", "{err}");
+        assert!(
+            err.to_string()
+                .starts_with("sync path notes/CON.md cannot be stored"),
+            "{err}"
+        );
+        assert!(!vault.join("notes").exists());
+    }
+
+    #[tokio::test]
+    async fn git_refuses_to_publish_a_new_unportable_name() {
+        // Windows cannot create such a file; the pure test above covers it.
+        if git_exe().is_none() || cfg!(windows) {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let remote = init_bare(tmp.path());
+        let vault = tmp.path().join("vault");
+        write_paper(&vault, "local\n");
+        fs::create_dir_all(vault.join("notes")).unwrap();
+        fs::write(vault.join("notes/a?b.md"), "x").unwrap();
+        let err = sync_vault(&vault, &git_cfg(&remote), noop_progress())
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "sync_unportable_name", "{err}");
+        assert!(
+            err.to_string()
+                .starts_with("sync path notes/a?b.md cannot be stored"),
+            "{err}"
+        );
+        let listed = run_git_ok(
+            tmp.path(),
+            &[
+                "ls-remote",
+                url::Url::from_directory_path(&remote).unwrap().as_str(),
+            ],
+        );
+        assert_eq!(listed, "", "nothing was published");
     }
 }

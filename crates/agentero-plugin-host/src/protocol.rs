@@ -6,6 +6,11 @@ use std::io::{BufRead, Write};
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Invocation {
     pub source: String,
+    /// Installation-time snapshot, never a path the worker can read itself.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub modules: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entrypoint: Option<String>,
     pub command: String,
     pub context: Value,
 }
@@ -18,6 +23,13 @@ pub struct Request {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RpcError {
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Frame {
     /// Host handshake written after engine limits are installed and before user JS.
@@ -27,6 +39,23 @@ pub enum Frame {
     },
     Call {
         request: Request,
+    },
+    /// V2 request. A matching response must carry the same id.
+    Request {
+        id: u64,
+        method: String,
+        params: Value,
+    },
+    Response {
+        id: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        result: Option<Value>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<RpcError>,
+    },
+    Notify {
+        method: String,
+        params: Value,
     },
     Done {
         value: Value,
@@ -126,6 +155,8 @@ mod tests {
     fn escaped_quotes_can_exceed_max_frame_within_invocation_budget() {
         let input = Invocation {
             source: "\"".repeat(128 * 1024),
+            modules: Default::default(),
+            entrypoint: None,
             command: "inspect".into(),
             context: json!({"paperRef": "papers/demo"}),
         };
@@ -139,6 +170,8 @@ mod tests {
     fn invocation_over_two_mib_is_rejected() {
         let input = Invocation {
             source: "a".repeat(crate::MAX_INVOCATION),
+            modules: Default::default(),
+            entrypoint: None,
             command: "inspect".into(),
             context: json!(null),
         };

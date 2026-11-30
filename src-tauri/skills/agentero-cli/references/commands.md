@@ -104,6 +104,44 @@ Introspect curated machine ops (agent schema). Omit id for the full index
 
 Paper catalog operations
 
+### `agentero paper semantic`
+
+Index prepared paper bodies and search them with a local embedding model
+
+#### `agentero paper semantic status`
+
+Count stored document identities and passages
+
+`agentero paper semantic status`
+
+#### `agentero paper semantic rebuild`
+
+Index a bounded range of prepared Catalog documents
+
+`agentero paper semantic rebuild --runtime-dir <RUNTIME_DIR> --model <MODEL>`
+
+- `--runtime-dir <RUNTIME_DIR>`
+- `--model <MODEL>`
+- `--projector <PROJECTOR>`
+- `--gpu`
+- `--prefix <PREFIX>` — [default: papers]
+- `--offset <OFFSET>` — [default: 0]
+- `--limit <LIMIT>` — [default: 10]
+- `--force`
+
+#### `agentero paper semantic query`
+
+Search passages using the same local model and output dimension
+
+`agentero paper semantic query --runtime-dir <RUNTIME_DIR> --model <MODEL> <QUERY>`
+
+- `<QUERY>`
+- `--runtime-dir <RUNTIME_DIR>`
+- `--model <MODEL>`
+- `--projector <PROJECTOR>`
+- `--gpu`
+- `--top-k <TOP_K>` — [default: 10]
+
 ### `agentero paper list`
 
 List papers from catalog (L1 index)
@@ -261,6 +299,102 @@ Fetch the Cool Papers (papers.cool) Kimi analysis and append it to NOTES.md
 `agentero paper notes fetch <REF>`
 
 - `<REF>` — Vault-relative path or paper id
+
+## `agentero plugin`
+
+Install, authorize and invoke isolated plugins
+
+### `agentero plugin install`
+
+Install an immutable snapshot of a plugin directory
+
+`agentero plugin install <DIRECTORY>`
+
+- `<DIRECTORY>`
+
+### `agentero plugin list`
+
+List installed plugins
+
+`agentero plugin list`
+
+### `agentero plugin inspect`
+
+Inspect a plugin directory without installing it
+
+`agentero plugin inspect <DIRECTORY>`
+
+- `<DIRECTORY>`
+
+### `agentero plugin info`
+
+Show an installed plugin's manifest
+
+`agentero plugin info <ID>`
+
+- `<ID>`
+
+### `agentero plugin enable`
+
+Enable a plugin for the current Vault without granting new permissions
+
+`agentero plugin enable <ID>`
+
+- `<ID>`
+
+### `agentero plugin disable`
+
+Disable a plugin for the current Vault
+
+`agentero plugin disable <ID>`
+
+- `<ID>`
+
+### `agentero plugin grant`
+
+Enable a plugin for the current Vault and grant declared permissions
+
+`agentero plugin grant --permission <PERMISSIONS> <ID>`
+
+- `<ID>`
+- `--permission <PERMISSIONS>`
+
+### `agentero plugin revoke`
+
+Revoke permissions from the current Vault
+
+`agentero plugin revoke --permission <PERMISSIONS> <ID>`
+
+- `<ID>`
+- `--permission <PERMISSIONS>`
+
+### `agentero plugin remove`
+
+Remove a plugin; its private data is retained
+
+`agentero plugin remove <ID>`
+
+- `<ID>`
+
+### `agentero plugin logs`
+
+Show this plugin's desktop execution records
+
+`agentero plugin logs <ID>`
+
+- `<ID>`
+- `-n, --lines <LINES>` — [default: 200]
+- `--log-dir <LOG_DIR>` — [env: AGENTERO_LOG_DIR=]
+
+### `agentero plugin run`
+
+Run a declared headless command with JSON arguments
+
+`agentero plugin run <ID> <COMMAND>`
+
+- `<ID>`
+- `<COMMAND>`
+- `--args <ARGUMENTS>` — [default: {}]
 
 ## `agentero import`
 
@@ -651,6 +785,10 @@ List actionable controls in a running Agentero window
 `agentero ui actions`
 
 - `--window <WINDOW>` — [default: main]
+- `--include <INCLUDE>` — Sections to return, comma-separated. Without any shaping flag all sections are returned unchanged; with one, only `controls` [possible values: controls, commands, shortcuts]
+- `--match <PATTERN>` — Keep entries whose action id or name matches; `*` is a wildcard, matching is case-sensitive. Repeatable
+- `--fields <FIELDS>` — Keep only these keys of each control (comma-separated) [possible values: id, label, role, state, occurrence, visible, disabled]
+- `--compact` — Drop `occurrence` 1, empty `state`, and the name when an id is present
 
 ### `agentero ui shortcut`
 
@@ -718,8 +856,32 @@ Wait until a control (action id or label) is present or gone, or the app is idle
 - `[TARGET]` — Action id or label; omit with --idle
 - `--gone` — Wait until no visible control matches instead
 - `--idle` — Wait until no background job (import, parse, layout, translate, sync, download, compile) has been queued or running for 0.75 s
+- `--state <KEY=VALUE>` — State the control must report, e.g. `checked=true` or `value=Dark`. Repeatable. Unreported checked / selected / expanded / pressed / focused / disabled read as `false`
+- `--text <TEXT>` — The control's name or value must contain this text
+- `--count <COUNT>` — Exact number of controls that must satisfy the conditions
+- `--occurrence <OCCURRENCE>` — Judge only the Nth control matching the target (1-based)
+- `--in-viewport` — Only controls inside the visible area count
 - `--timeout <TIMEOUT>` — Seconds before giving up (at most 120) [default: 10]
 - `--window <WINDOW>` — [default: main]
+- `--fields <FIELDS>` — Keep only these keys of each control (comma-separated) [possible values: id, label, role, state, occurrence, visible, disabled]
+- `--compact` — Drop `occurrence` 1, empty `state`, and the name when an id is present
+
+### `agentero ui assert`
+
+Check controls once without waiting: presence, state, text or count. Exits 1 with `assert_failed` when the condition does not hold
+
+`agentero ui assert <TARGET>`
+
+- `<TARGET>` — Action id or label, matched like `ui click`
+- `--gone` — Pass only when no control matches the target and predicates
+- `--state <KEY=VALUE>` — State the control must report, e.g. `checked=true` or `value=Dark`. Repeatable. Unreported checked / selected / expanded / pressed / focused / disabled read as `false`
+- `--text <TEXT>` — The control's name or value must contain this text
+- `--count <COUNT>` — Exact number of controls that must satisfy the conditions
+- `--occurrence <OCCURRENCE>` — Judge only the Nth control matching the target (1-based)
+- `--in-viewport` — Only controls inside the visible area count
+- `--window <WINDOW>` — [default: main]
+- `--fields <FIELDS>` — Keep only these keys of each control (comma-separated) [possible values: id, label, role, state, occurrence, visible, disabled]
+- `--compact` — Drop `occurrence` 1, empty `state`, and the name when an id is present
 
 ### `agentero ui slide`
 
@@ -741,6 +903,18 @@ Save a PNG of a running Agentero window (Linux: page content only)
 - `--window <WINDOW>` — [default: main]
 - `-o, --out <FILE>` — Output PNG (default: agentero-<window>-<time>.png in the current directory)
 - `--overwrite` — Replace an existing output file
+- `--no-restore` — Fail with window_minimized instead of restoring a minimized window first
+
+### `agentero ui pdf-export`
+
+Save a ready translated or bilingual PDF to a new file in the open local Vault
+
+`agentero ui pdf-export --out <OUT> <FORMAT>`
+
+- `<FORMAT>` — [possible values: translated, bilingual]
+- `-o, --out <OUT>` — Vault-relative PDF path with an existing parent directory
+- `--occurrence <OCCURRENCE>`
+- `--window <WINDOW>` — [default: main]
 
 ### `agentero ui chatgpt`
 

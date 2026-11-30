@@ -529,8 +529,12 @@ fn emit_batch_progress(
     );
 }
 
-/// Host scratch directory for path-less OS drops: `<home>/.agentero/import-tmp`.
+/// Host scratch directory for path-less OS drops.
 fn import_staging_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    return Some(crate::paths::agentero_cache_dir().join("import-tmp"));
+
+    #[cfg(not(target_os = "android"))]
     dirs::home_dir().map(|home| home.join(".agentero").join("import-tmp"))
 }
 

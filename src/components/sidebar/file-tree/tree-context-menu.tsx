@@ -15,6 +15,7 @@ import {
 	FloatingMenuShortcut,
 } from "@/components/ui/floating-menu";
 import { cn } from "@/lib/core/utils";
+import { isDriveVirtualPath } from "@/lib/google-drive/tree";
 import { TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
 import {
 	PLAZA_VIRTUAL_PATH,
@@ -83,6 +84,9 @@ export type TreeContextMenuPortalProps = {
 	onEditMeta?: () => void;
 	/** Add the right-clicked file/paper to the Agent chat as a context chip. */
 	onAddToChat?: () => void;
+	onDriveDownload?: () => void;
+	onDriveImport?: () => void;
+	onDriveRefresh?: () => void;
 	onNewFile?: () => void;
 	onNewTable?: () => void;
 	onNewExperiment?: () => void;
@@ -122,6 +126,9 @@ export function TreeContextMenuPortal({
 	onOpenTexPdf,
 	onEditMeta,
 	onAddToChat,
+	onDriveDownload,
+	onDriveImport,
+	onDriveRefresh,
 	onNewFile,
 	onNewTable,
 	onNewExperiment,
@@ -135,7 +142,7 @@ export function TreeContextMenuPortal({
 	onRename,
 	onDelete,
 }: TreeContextMenuPortalProps) {
-	const { t } = useTranslation("sidebar");
+	const { t } = useTranslation(["sidebar", "settings"]);
 
 	// Re-register only when the menu opens/changes (matches original deps).
 	// biome-ignore lint/correctness/useExhaustiveDependencies: intentional
@@ -170,16 +177,18 @@ export function TreeContextMenuPortal({
 	// Recycle / Plaza roots are different menus. Contributions attach only to
 	// the item menu that already has path-based actions.
 	const isItemMenu = !isTrashMenu && !isPlazaMenu;
-	const itemContributions = isItemMenu
-		? visibleMenuContributions(
-				"fileTree.item",
-				fileTreeItemContext(
-					vaultPath,
-					menu.path,
-					isPaperMenu ? paperId : undefined,
-				),
-			)
-		: [];
+	const isDriveMenu = isDriveVirtualPath(menu.path);
+	const itemContributions =
+		isItemMenu && !isDriveMenu
+			? visibleMenuContributions(
+					"fileTree.item",
+					fileTreeItemContext(
+						vaultPath,
+						menu.path,
+						isPaperMenu ? paperId : undefined,
+					),
+				)
+			: [];
 
 	const revealLabel = t(revealInOsLabelKey());
 	const revealShortcut = formatShortcutById("revealInFinder");
@@ -313,9 +322,38 @@ export function TreeContextMenuPortal({
 							<span>{t("papersLibrary.rowEditMeta")}</span>
 						</FloatingMenuItem>
 					) : null}
-					{menuCount === 1 && onAddToChat ? (
-						<FloatingMenuItem onClick={onAddToChat}>
+					{(menuCount === 1 || isDriveMenu) && onAddToChat ? (
+						<FloatingMenuItem
+							onClick={onAddToChat}
+							data-ui-action={
+								isDriveMenu ? "vault.drive.files.attach" : undefined
+							}
+						>
 							<span>{t("fileTree.addToChat")}</span>
+						</FloatingMenuItem>
+					) : null}
+					{onDriveRefresh ? (
+						<FloatingMenuItem
+							onClick={onDriveRefresh}
+							data-ui-action="vault.drive.folder.refresh"
+						>
+							{t("fileTree.driveRefresh")}
+						</FloatingMenuItem>
+					) : null}
+					{onDriveDownload ? (
+						<FloatingMenuItem
+							onClick={onDriveDownload}
+							data-ui-action="vault.drive.files.download"
+						>
+							{t("fileTree.driveDownload")}
+						</FloatingMenuItem>
+					) : null}
+					{onDriveImport ? (
+						<FloatingMenuItem
+							onClick={onDriveImport}
+							data-ui-action="vault.drive.files.import"
+						>
+							{t("settings:googleDrive.import")}
 						</FloatingMenuItem>
 					) : null}
 					{menuCount === 1 && onNewTable ? (

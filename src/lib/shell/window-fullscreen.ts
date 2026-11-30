@@ -5,7 +5,7 @@
 import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
-import { isTauri, isWindows } from "@/lib/core/tauri";
+import { isMobileApp, isTauri, isWindows } from "@/lib/core/tauri";
 
 // Each webview runs in its own window. Only restore decorations we removed.
 let restoreDecorations = false;
@@ -19,7 +19,7 @@ export async function toggleBorderlessFullscreen(): Promise<void> {
 
 /** Current window fullscreen flag. False outside the desktop shell. */
 export async function readBorderlessFullscreen(): Promise<boolean> {
-	if (!isTauri()) return false;
+	if (!isTauri() || isMobileApp()) return false;
 	try {
 		const { getCurrentWindow } = await import("@tauri-apps/api/window");
 		return await getCurrentWindow().isFullscreen();
@@ -34,9 +34,13 @@ export async function readBorderlessFullscreen(): Promise<boolean> {
 /**
  * Set window fullscreen on every desktop platform. Immersive reading uses
  * this; F11 stays Windows-only via {@link toggleBorderlessFullscreen}.
+ *
+ * Mobile shells have no window fullscreen API (Tauri rejects the call); the
+ * tablet hides system bars through `use-android-tablet-window` instead, so
+ * this is a successful no-op there.
  */
 export async function setBorderlessFullscreen(next: boolean): Promise<boolean> {
-	if (!isTauri()) return true;
+	if (!isTauri() || isMobileApp()) return true;
 	try {
 		const { getCurrentWindow } = await import("@tauri-apps/api/window");
 		const win = getCurrentWindow();

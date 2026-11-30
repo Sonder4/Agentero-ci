@@ -8,6 +8,7 @@
 use crate::error::AppError;
 use crate::features::pdf_locate::{LocateMatch, NormRect};
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -50,29 +51,126 @@ pub fn load(paper_dir: &Path) -> Vec<Value> {
     }
 }
 
-/// Append `items`, dropping ids that already exist, then write atomically so a
-/// concurrently reading viewer never sees a half-written array.
-pub fn append(paper_dir: &Path, items: Vec<Value>) -> Result<usize, AppError> {
-    if items.is_empty() {
-        return Ok(0);
-    }
-    let mut existing = load(paper_dir);
-    let mut seen: Vec<String> = existing.iter().filter_map(annotation_id).collect();
-    let mut added = 0;
-    for item in items {
-        match annotation_id(&item) {
-            Some(id) if seen.contains(&id) => continue,
-            Some(id) => seen.push(id),
-            None => continue,
+/// One transfer item to append, plus older ids the same annotation may already
+/// be stored under (for Zotero: `zotero-{itemID}` written before stable
+/// fallback ids). An alias is only trusted when the stored item under it is
+/// the same mark (same `pageIndex` and quote): itemIDs are reused across data
+/// directories, so an alias alone can name an unrelated annotation.
+#[derive(Debug, Clone)]
+pub struct AppendItem {
+    pub item: Value,
+    pub aliases: Vec<String>,
+}
+
+impl From<Value> for AppendItem {
+    fn from(item: Value) -> Self {
+        Self {
+            item,
+            aliases: Vec::new(),
         }
-        existing.push(item);
-        added += 1;
     }
-    if added == 0 {
-        return Ok(0);
+}
+
+/// What [`append_items`] did with each incoming and stored item.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AppendReport {
+    pub added: usize,
+    /// Incoming items whose id, or an alias naming the same mark, is already
+    /// stored (or repeated in the batch).
+    pub already_present: usize,
+    /// Incoming items added although an alias was stored, because the stored
+    /// item under it is a different mark (other page or quote).
+    pub alias_mismatches: usize,
+    /// Incoming items without `annotation.id`; never written.
+    pub dropped_without_id: usize,
+    /// Repeated ids that were already in the file, collapsed to their first copy.
+    pub collapsed_duplicates: usize,
+}
+
+/// Append `items`, dropping ids that already exist, then write atomically so a
+/// concurrently reading viewer never sees a half-written array. Returns the
+/// number added; items without an id are logged.
+pub fn append(paper_dir: &Path, items: Vec<Value>) -> Result<usize, AppError> {
+    let report = append_items(paper_dir, items.into_iter().map(AppendItem::from).collect())?;
+    if report.dropped_without_id > 0 {
+        log::warn!(
+            "annotations: dropped {} item(s) without annotation.id in {}",
+            report.dropped_without_id,
+            paper_dir.display()
+        );
     }
-    write_all(paper_dir, &existing)?;
-    Ok(added)
+    if report.collapsed_duplicates > 0 {
+        log::info!(
+            "annotations: collapsed {} repeated stored id(s) in {}",
+            report.collapsed_duplicates,
+            paper_dir.display()
+        );
+    }
+    Ok(report.added)
+}
+
+/// [`append`] with aliases and a per-reason count.
+///
+/// Repeated ids already in the file are collapsed to their first copy (the
+/// viewer keeps the first too), and the file is rewritten for that even when
+/// nothing new is added. Stored items without an id are left as they are.
+pub fn append_items(paper_dir: &Path, items: Vec<AppendItem>) -> Result<AppendReport, AppError> {
+    let mut report = AppendReport::default();
+    if items.is_empty() {
+        return Ok(report);
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    // What each kept id holds, to check an alias hit is really the same mark.
+    let mut marks: HashMap<String, MarkFingerprint> = HashMap::new();
+    let mut kept = Vec::new();
+    for item in load(paper_dir) {
+        if let Some(id) = annotation_id(&item) {
+            if !seen.insert(id.clone()) {
+                report.collapsed_duplicates += 1;
+                continue;
+            }
+            marks.insert(id, mark_fingerprint(&item));
+        }
+        kept.push(item);
+    }
+    for AppendItem { item, aliases } in items {
+        let Some(id) = annotation_id(&item) else {
+            report.dropped_without_id += 1;
+            continue;
+        };
+        if seen.contains(&id) {
+            report.already_present += 1;
+            continue;
+        }
+        let fingerprint = mark_fingerprint(&item);
+        // An empty quote (a note without selected text, or a future ink /
+        // image mark) cannot tell two marks on one page apart, so an alias
+        // is not trusted for it and the item is imported.
+        let trust_alias = fingerprint.1.as_deref() != Some("");
+        let mut alias_stored = false;
+        let mut same_mark = false;
+        for alias in &aliases {
+            if let Some(stored) = marks.get(alias) {
+                alias_stored = true;
+                same_mark |= trust_alias && *stored == fingerprint;
+            }
+        }
+        if same_mark {
+            report.already_present += 1;
+            continue;
+        }
+        if alias_stored {
+            report.alias_mismatches += 1;
+        }
+        seen.insert(id.clone());
+        marks.insert(id, fingerprint);
+        kept.push(item);
+        report.added += 1;
+    }
+    if report.added > 0 || report.collapsed_duplicates > 0 {
+        write_all(paper_dir, &kept)?;
+    }
+    Ok(report)
 }
 
 /// Patch one annotation in place. Returns false when the id is unknown.
@@ -129,6 +227,22 @@ pub fn remove(paper_dir: &Path, id: &str) -> Result<bool, AppError> {
     }
     write_all(paper_dir, &kept)?;
     Ok(true)
+}
+
+/// Page and whitespace-collapsed quote of a transfer item; `None` where absent.
+type MarkFingerprint = (Option<u64>, Option<String>);
+
+fn mark_fingerprint(item: &Value) -> MarkFingerprint {
+    let anno = item.get("annotation");
+    let page = anno
+        .and_then(|a| a.get("pageIndex"))
+        .and_then(Value::as_u64);
+    let quote = anno
+        .and_then(|a| a.get("custom"))
+        .and_then(|c| c.get("quote"))
+        .and_then(Value::as_str)
+        .map(|q| q.split_whitespace().collect::<Vec<_>>().join(" "));
+    (page, quote)
 }
 
 fn annotation_id(item: &Value) -> Option<String> {
@@ -394,5 +508,133 @@ mod tests {
         assert!(!update(paper, "missing", Some("x"), None).expect("miss"));
         assert!(remove(paper, "id1").expect("remove"));
         assert!(load(paper).is_empty());
+    }
+
+    fn item_with_id(id: &str) -> Value {
+        highlight_item(id, &hit(), "q", "yellow", None, "x").expect("item")
+    }
+
+    #[test]
+    fn append_counts_items_without_an_id() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let paper = dir.path();
+        let no_id = json!({ "annotation": { "type": 9 } });
+        let report = append_items(
+            paper,
+            vec![item_with_id("a").into(), no_id.clone().into(), no_id.into()],
+        )
+        .expect("append");
+        assert_eq!(
+            report,
+            AppendReport {
+                added: 1,
+                dropped_without_id: 2,
+                ..Default::default()
+            }
+        );
+        assert_eq!(load(paper).len(), 1);
+    }
+
+    #[test]
+    fn append_skips_an_item_whose_alias_is_stored() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let paper = dir.path();
+        append(paper, vec![item_with_id("zotero-13")]).expect("old import");
+        let again = AppendItem {
+            item: item_with_id("zotero-ATT1-0123456789abcdef"),
+            aliases: vec!["zotero-13".into()],
+        };
+        let report = append_items(paper, vec![again]).expect("append");
+        assert_eq!(report.added, 0);
+        assert_eq!(report.already_present, 1);
+        let items = load(paper);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["annotation"]["id"], "zotero-13");
+    }
+
+    fn quoted_item(id: &str, page: u32, quote: &str) -> Value {
+        json!({ "annotation": { "id": id, "pageIndex": page, "custom": { "quote": quote } } })
+    }
+
+    #[test]
+    fn append_trusts_an_alias_only_for_the_same_mark() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let paper = dir.path();
+        append(paper, vec![quoted_item("zotero-13", 2, "Old  highlight")]).expect("old import");
+        let incoming = |id: &str, page: u32, quote: &str| AppendItem {
+            item: quoted_item(id, page, quote),
+            aliases: vec!["zotero-13".into()],
+        };
+        // Same page and quote (whitespace aside): the old import of this mark.
+        let report =
+            append_items(paper, vec![incoming("zotero-KEY1", 2, "Old highlight")]).expect("same");
+        assert_eq!((report.added, report.already_present), (0, 1));
+        // Another library reused itemID 13 for a different annotation.
+        let report = append_items(
+            paper,
+            vec![
+                incoming("zotero-KEY2", 2, "Other text"),
+                incoming("zotero-KEY3", 5, "Old highlight"),
+            ],
+        )
+        .expect("different");
+        assert_eq!(report.added, 2);
+        assert_eq!(report.alias_mismatches, 2);
+        assert_eq!(report.already_present, 0);
+        assert_eq!(load(paper).len(), 3);
+    }
+
+    #[test]
+    fn append_does_not_trust_an_alias_for_an_empty_quote() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let paper = dir.path();
+        // A note without selected text, stored under the old itemID id.
+        append(paper, vec![quoted_item("zotero-13", 2, "")]).expect("old import");
+        // Another library reused itemID 13 for its own empty-quote note on the
+        // same page: nothing shows it is the same mark, so it is imported.
+        let report = append_items(
+            paper,
+            vec![AppendItem {
+                item: quoted_item("zotero-KEY4", 2, "  "),
+                aliases: vec!["zotero-13".into()],
+            }],
+        )
+        .expect("append");
+        assert_eq!(report.added, 1);
+        assert_eq!(report.already_present, 0);
+        assert_eq!(report.alias_mismatches, 1);
+        assert_eq!(load(paper).len(), 2);
+    }
+
+    #[test]
+    fn append_collapses_ids_already_repeated_in_the_file() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let paper = dir.path();
+        let mut first = item_with_id("dup");
+        first["annotation"]["contents"] = json!("first");
+        write_all(paper, &[first, item_with_id("dup"), item_with_id("other")]).expect("seed");
+        let report = append_items(paper, vec![item_with_id("other").into()]).expect("append");
+        assert_eq!(report.added, 0);
+        assert_eq!(report.already_present, 1);
+        assert_eq!(report.collapsed_duplicates, 1);
+        let items = load(paper);
+        assert_eq!(items.len(), 2);
+        // The first copy wins, like the viewer.
+        assert_eq!(items[0]["annotation"]["contents"], "first");
+        assert_eq!(items[1]["annotation"]["id"], "other");
+    }
+
+    #[test]
+    fn append_dedupes_repeats_within_one_batch() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let paper = dir.path();
+        let report = append_items(
+            paper,
+            vec![item_with_id("x").into(), item_with_id("x").into()],
+        )
+        .expect("append");
+        assert_eq!(report.added, 1);
+        assert_eq!(report.already_present, 1);
+        assert_eq!(load(paper).len(), 1);
     }
 }

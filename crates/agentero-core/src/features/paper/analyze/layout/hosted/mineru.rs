@@ -31,11 +31,14 @@ use std::io::Read;
 use std::time::{Duration, Instant};
 
 mod extract;
+mod split;
 
 const MINERU_BASE_URL: &str = "https://mineru.net";
 const MINERU_POLL_INTERVAL: Duration = Duration::from_secs(3);
 const MINERU_JOB_DEADLINE: Duration = Duration::from_secs(600);
 const MINERU_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+// A bounded IPC payload still permits larger PDFs to be split before upload.
+const MAX_MINERU_PDF_BASE64_CHARS: usize = 512 * 1024 * 1024;
 /// Document language sent when the user has not picked one. `ch` is also
 /// MinerU's own default and covers Chinese (Simplified / Traditional) plus
 /// English, which fits mixed-language papers.
@@ -65,6 +68,21 @@ pub struct MineruMarkdownBundle {
 pub struct MineruMarkdownAsset {
     pub relative_path: String,
     pub bytes: Vec<u8>,
+}
+
+/// One result archive, in document order, and its expected page count.
+#[derive(Debug, Clone)]
+pub struct MineruExtractPart {
+    pub zip: Vec<u8>,
+    pub page_count: Option<usize>,
+}
+
+struct CancelSplitOnDrop(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for CancelSplitOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 pub struct MineruEngine;
@@ -713,6 +731,130 @@ pub fn read_mineru_markdown_bundle(bytes: &[u8]) -> Result<MineruMarkdownBundle,
     Ok(MineruMarkdownBundle { markdown, assets })
 }
 
+/// Combine ordered extract parts, keeping image references distinct across parts.
+pub fn read_mineru_markdown_parts(
+    parts: &[MineruExtractPart],
+) -> Result<MineruMarkdownBundle, AppError> {
+    let mut markdown = Vec::with_capacity(parts.len());
+    let mut assets: Vec<MineruMarkdownAsset> = Vec::new();
+    let mut paths = std::collections::HashMap::<String, usize>::new();
+    let mut total_bytes = 0u64;
+    for (index, part) in parts.iter().enumerate() {
+        // A successful ZIP can still contain an incomplete extraction. Never
+        // publish a partial PAPER.md as a complete long-document result.
+        if part.page_count.is_some() {
+            let layout = parse_result_zip(&part.zip)?;
+            validate_part_pages(part, &layout, index)?;
+        }
+        let mut bundle = read_mineru_markdown_bundle(&part.zip)?;
+        // Longer names first so replacing one reference cannot alter another.
+        bundle
+            .assets
+            .sort_by_key(|asset| std::cmp::Reverse(asset.relative_path.len()));
+        for mut asset in bundle.assets {
+            if let Some(&existing) = paths.get(&asset.relative_path) {
+                if assets[existing].bytes == asset.bytes {
+                    continue;
+                }
+                let original = asset.relative_path.clone();
+                let suffix = original.strip_prefix("images/").unwrap_or(&original);
+                let mut sequence = 0usize;
+                loop {
+                    let candidate =
+                        format!("images/agentero-part-{}-{sequence}/{suffix}", index + 1);
+                    if !paths.contains_key(&candidate) {
+                        asset.relative_path = candidate;
+                        break;
+                    }
+                    sequence += 1;
+                }
+                bundle.markdown =
+                    replace_image_path(&bundle.markdown, &original, &asset.relative_path);
+            }
+            total_bytes = total_bytes
+                .checked_add(asset.bytes.len() as u64)
+                .ok_or_else(|| AppError::message("MinerU result images are too large"))?;
+            if total_bytes > MAX_BODY_IMAGE_BYTES {
+                return Err(AppError::message("MinerU result images are too large"));
+            }
+            paths.insert(asset.relative_path.clone(), assets.len());
+            assets.push(asset);
+        }
+        markdown.push(bundle.markdown);
+    }
+    Ok(MineruMarkdownBundle {
+        markdown: markdown.join("\n\n"),
+        assets,
+    })
+}
+
+/// Rewrite `old` only where it is a whole image reference: a Markdown link
+/// target `](old)` / `](<old>)` (optionally followed by a title) or an
+/// `<img src="old">` attribute. Prose and longer paths such as
+/// `foo/images/a.png` keep their text.
+fn replace_image_path(markdown: &str, old: &str, new: &str) -> String {
+    let mut result = String::with_capacity(markdown.len());
+    let mut copied = 0;
+    for (start, _) in markdown.match_indices(old) {
+        let end = start + old.len();
+        if !is_image_reference(markdown, start, end) {
+            continue;
+        }
+        result.push_str(&markdown[copied..start]);
+        result.push_str(new);
+        copied = end;
+    }
+    result.push_str(&markdown[copied..]);
+    result
+}
+
+fn is_image_reference(markdown: &str, start: usize, end: usize) -> bool {
+    let before = &markdown[..start];
+    let after = &markdown[end..];
+    if before.ends_with("](<") {
+        return after.starts_with('>');
+    }
+    if before.ends_with("](") {
+        return after.starts_with([')', ' ', '\t']);
+    }
+    for quote in ['"', '\''] {
+        let Some(attribute) = before.strip_suffix(quote) else {
+            continue;
+        };
+        if !after.starts_with(quote) {
+            return false;
+        }
+        let Some(name) = attribute.trim_end().strip_suffix('=') else {
+            return false;
+        };
+        let name = name.trim_end();
+        let Some(prefix) = name
+            .len()
+            .checked_sub(3)
+            .and_then(|at| name.get(..at).zip(name.get(at..)))
+            .filter(|(_, attr)| attr.eq_ignore_ascii_case("src"))
+            .map(|(prefix, _)| prefix)
+        else {
+            return false;
+        };
+        // `data-src=` and similar attributes are not the image source.
+        if !prefix.ends_with(char::is_whitespace) {
+            return false;
+        }
+        // The attribute must sit inside an open `<img …` tag.
+        let Some(open) = prefix.rfind('<') else {
+            return false;
+        };
+        let tag = &prefix[open + 1..];
+        return !tag.contains('>')
+            && tag
+                .get(..3)
+                .is_some_and(|name| name.eq_ignore_ascii_case("img"))
+            && tag[3..].starts_with(char::is_whitespace);
+    }
+    false
+}
+
 /// Intermediate-result entry names: `*_middle.json` / `middle.json` in older
 /// zips, `layout.json` in cloud v4 (same `pdf_info[].page_size` schema).
 const MIDDLE_CANDIDATES: &[&str] = &["middle.json", "layout.json"];
@@ -897,6 +1039,39 @@ fn parse_result_zip(bytes: &[u8]) -> Result<LayoutRemoteAnalyzePdfResult, AppErr
     })
 }
 
+fn parse_result_parts(
+    parts: &[MineruExtractPart],
+) -> Result<LayoutRemoteAnalyzePdfResult, AppError> {
+    let mut combined = LayoutRemoteAnalyzePdfResult {
+        pages: Vec::new(),
+        rendered_pages: Vec::new(),
+    };
+    for (index, part) in parts.iter().enumerate() {
+        let result = parse_result_zip(&part.zip)?;
+        validate_part_pages(part, &result, index)?;
+        combined.pages.extend(result.pages);
+        combined.rendered_pages.extend(result.rendered_pages);
+    }
+    Ok(combined)
+}
+
+fn validate_part_pages(
+    part: &MineruExtractPart,
+    result: &LayoutRemoteAnalyzePdfResult,
+    index: usize,
+) -> Result<(), AppError> {
+    if let Some(expected) = part.page_count {
+        if result.pages.len() != expected {
+            return Err(AppError::message(format!(
+                "MinerU part {} returned {} pages; expected {expected}",
+                index + 1,
+                result.pages.len()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Request one presigned upload URL; returns `(batch_id, upload_url)`.
 /// `language` selects the OCR language pack; `is_ocr` forces OCR even when
 /// the PDF carries a text layer (scanned-document option).
@@ -958,22 +1133,24 @@ async fn analyze_pdf(ctx: LayoutAnalyzeContext) -> Result<LayoutRemoteAnalyzePdf
         credentials,
         args,
     } = ctx;
-    let (pdf_bytes, file_name) =
-        super::prepare_pdf_upload(&args.pdf_base64, args.file_name.as_deref())?;
+    let (pdf_bytes, file_name) = super::prepare_pdf_upload_with_limit(
+        &args.pdf_base64,
+        args.file_name.as_deref(),
+        MAX_MINERU_PDF_BASE64_CHARS,
+    )?;
 
     let request_id = args.request_id.clone();
     let emit_progress = move |phase: &str, extracted: Option<u64>, total: Option<u64>| {
         emit_cloud_progress(&app, phase, extracted, total, request_id.clone());
     };
 
-    let zip_bytes =
+    let parts =
         run_mineru_extract_unshared(&credentials, pdf_bytes, &file_name, &emit_progress, &|| {
             false
         })
         .await?;
 
-    // Extract content_list.json + middle.json and map to page boxes.
-    let result = parse_result_zip(&zip_bytes)?;
+    let result = parse_result_parts(&parts)?;
     log::info!(
         target: "agentero::layout::hosted",
         "mineru result: pages={} boxes={}",
@@ -996,11 +1173,89 @@ pub async fn run_mineru_extract(
     file_name: &str,
     progress: super::ProgressFn<'_>,
     cancel: super::CancelFn<'_>,
-) -> Result<std::sync::Arc<Vec<u8>>, AppError> {
+) -> Result<std::sync::Arc<Vec<MineruExtractPart>>, AppError> {
     extract::run(credentials, pdf_bytes, file_name, progress, cancel).await
 }
 
 async fn run_mineru_extract_unshared(
+    credentials: &HostedProviderCredentials,
+    pdf_bytes: Vec<u8>,
+    file_name: &str,
+    progress: super::ProgressFn<'_>,
+    cancel: super::CancelFn<'_>,
+) -> Result<Vec<MineruExtractPart>, AppError> {
+    if cancel() {
+        return Err(AppError::message(CANCELLED_MESSAGE));
+    }
+    if credentials.self_hosted {
+        let zip = run_mineru_single(credentials, pdf_bytes, file_name, progress, cancel).await?;
+        return Ok(vec![MineruExtractPart {
+            zip,
+            page_count: None,
+        }]);
+    }
+    let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let _cancel_split = CancelSplitOnDrop(cancelled.clone());
+    let parts = tokio::task::spawn_blocking(move || split::split(pdf_bytes, &cancelled))
+        .await
+        .map_err(|error| AppError::message(format!("MinerU PDF split failed: {error}")))??;
+    if cancel() {
+        return Err(AppError::message(CANCELLED_MESSAGE));
+    }
+    if parts.len() == 1 && parts[0].page_count.is_none() {
+        let part = parts
+            .into_iter()
+            .next()
+            .ok_or_else(|| AppError::message("MinerU PDF split produced no parts"))?;
+        let zip = run_mineru_single(credentials, part.bytes, file_name, progress, cancel).await?;
+        return Ok(vec![MineruExtractPart {
+            zip,
+            page_count: None,
+        }]);
+    }
+    let total: usize = parts.iter().filter_map(|part| part.page_count).sum();
+    let mut completed = 0usize;
+    let mut results = Vec::with_capacity(parts.len());
+    for part in parts {
+        if cancel() {
+            return Err(AppError::message(CANCELLED_MESSAGE));
+        }
+        let count = part
+            .page_count
+            .ok_or_else(|| AppError::message("MinerU PDF part has no page count"))?;
+        let offset = completed;
+        let report = |phase: &str, extracted: Option<u64>, _total: Option<u64>| {
+            let part_progress = match phase {
+                "done" | "downloading" => count as u64,
+                _ => extracted.unwrap_or(0).min(count as u64),
+            };
+            let phase = if matches!(phase, "done" | "downloading")
+                || (phase == "uploading" && offset > 0)
+            {
+                "running"
+            } else {
+                phase
+            };
+            progress(
+                phase,
+                Some(offset as u64 + part_progress),
+                Some(total as u64),
+            );
+        };
+        let part_name = format!("part-{}-{}.pdf", offset + 1, offset + count);
+        let zip = run_mineru_single(credentials, part.bytes, &part_name, &report, cancel).await?;
+        results.push(MineruExtractPart {
+            zip,
+            page_count: Some(count),
+        });
+        completed += count;
+        progress("running", Some(completed as u64), Some(total as u64));
+    }
+    progress("done", Some(total as u64), Some(total as u64));
+    Ok(results)
+}
+
+async fn run_mineru_single(
     credentials: &HostedProviderCredentials,
     pdf_bytes: Vec<u8>,
     file_name: &str,
@@ -1950,6 +2205,100 @@ mod tests {
             writer.finish().unwrap();
         }
         cursor.into_inner()
+    }
+
+    #[test]
+    fn merges_layout_parts_in_page_order_and_rejects_missing_pages() {
+        let first = result_zip_fixture(
+            &json!([{"type":"text", "page_idx":0, "bbox":[0,0,500,500], "text":"first"}]),
+            &json!({"pdf_info":[{"page_size":[600,800]}]}),
+        );
+        let second = result_zip_fixture(
+            &json!([{"type":"text", "page_idx":0, "bbox":[0,0,500,500], "text":"second"}]),
+            &json!({"pdf_info":[{"page_size":[700,900]}]}),
+        );
+        let mut parts = vec![
+            MineruExtractPart {
+                zip: first,
+                page_count: Some(1),
+            },
+            MineruExtractPart {
+                zip: second,
+                page_count: Some(1),
+            },
+        ];
+        let result = parse_result_parts(&parts).unwrap();
+        assert_eq!(result.pages[0].boxes[0].text.as_deref(), Some("first"));
+        assert_eq!(result.pages[1].boxes[0].text.as_deref(), Some("second"));
+        assert_eq!(result.rendered_pages, vec![(600, 800), (700, 900)]);
+        parts[1].page_count = Some(2);
+        assert!(parse_result_parts(&parts)
+            .unwrap_err()
+            .to_string()
+            .contains("expected 2"));
+    }
+
+    #[test]
+    fn merges_markdown_and_keeps_colliding_images_distinct() {
+        let mut parts = vec![
+            MineruExtractPart {
+                zip: zip_fixture(&[
+                    ("full.md", b"First ![](images/a.png)"),
+                    ("images/a.png", b"first"),
+                    ("content_list.json", b"[]"),
+                    ("layout.json", br#"{"pdf_info":[{"page_size":[600,800]}]}"#),
+                ]),
+                page_count: Some(1),
+            },
+            MineruExtractPart {
+                zip: zip_fixture(&[
+                    ("full.md", b"Second ![](images/a.png) ![](images/a.png2)"),
+                    ("images/a.png", b"second"),
+                    ("images/a.png2", b"third"),
+                    ("content_list.json", b"[]"),
+                    ("layout.json", br#"{"pdf_info":[{"page_size":[600,800]}]}"#),
+                ]),
+                page_count: Some(1),
+            },
+        ];
+        let bundle = read_mineru_markdown_parts(&parts).unwrap();
+        assert!(bundle.markdown.contains("First ![](images/a.png)"));
+        assert!(bundle
+            .markdown
+            .contains("Second ![](images/agentero-part-2-0/a.png)"));
+        assert!(bundle.markdown.contains("![](images/a.png2)"));
+        assert_eq!(bundle.assets.len(), 3);
+        assert!(bundle.assets.iter().any(|asset| asset.relative_path
+            == "images/agentero-part-2-0/a.png"
+            && asset.bytes == b"second"));
+        parts[1].page_count = Some(2);
+        assert!(read_mineru_markdown_parts(&parts)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("expected 2"));
+    }
+
+    #[test]
+    fn image_path_rewrite_only_touches_whole_image_references() {
+        let new = "images/agentero-part-2-0/a.png";
+        let markdown = concat!(
+            "![](images/a.png) ![t](images/a.png \"title\") ![](<images/a.png>)\n",
+            "<img src=\"images/a.png\"> <IMG alt=\"x\" SRC='images/a.png'/>\n",
+            "![](foo/images/a.png) ![](images/a.png2) ![](./images/a.png)\n",
+            "<img data-src=\"images/a.png\"> <a src=\"images/a.png\"> see images/a.png\n",
+            "[link](https://x.test/images/a.png)"
+        );
+        let expected = concat!(
+            "![](images/agentero-part-2-0/a.png) ![t](images/agentero-part-2-0/a.png \"title\") ",
+            "![](<images/agentero-part-2-0/a.png>)\n",
+            "<img src=\"images/agentero-part-2-0/a.png\"> ",
+            "<IMG alt=\"x\" SRC='images/agentero-part-2-0/a.png'/>\n",
+            "![](foo/images/a.png) ![](images/a.png2) ![](./images/a.png)\n",
+            "<img data-src=\"images/a.png\"> <a src=\"images/a.png\"> see images/a.png\n",
+            "[link](https://x.test/images/a.png)"
+        );
+        assert_eq!(replace_image_path(markdown, "images/a.png", new), expected);
     }
 
     #[test]

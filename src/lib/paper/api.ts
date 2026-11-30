@@ -5,6 +5,7 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import i18n from "@/i18n";
+import { isBridgeVaultPath } from "@/lib/bridge/vault-scope";
 import {
 	commands,
 	type PaperMetaPatch as PaperMetaPatchWire,
@@ -129,7 +130,7 @@ export async function listPapers(
 	return perfOp("paper_list", async () => {
 		const { isRemoteVaultHandle, remotePaperList, remoteSessionIdFromHandle } =
 			await import("@/lib/vault/remote/remote-vault");
-		if (isRemoteVaultHandle(vaultPath)) {
+		if (isRemoteVaultHandle(vaultPath) && !isBridgeVaultPath(vaultPath)) {
 			const sessionId = remoteSessionIdFromHandle(vaultPath);
 			if (!sessionId) return [];
 			// Remote listings are bare records: nothing probes the remote host for
@@ -190,7 +191,8 @@ export async function listPaperPageCounts(
 	const { isRemoteVaultHandle } = await import(
 		"@/lib/vault/remote/remote-vault"
 	);
-	if (isRemoteVaultHandle(vaultPath)) return new Map();
+	if (isRemoteVaultHandle(vaultPath) && !isBridgeVaultPath(vaultPath))
+		return new Map();
 	try {
 		const counts = await callApi(
 			() => commands.paperPageCounts({ vaultPath }),
@@ -335,7 +337,8 @@ export async function copyPaperFolder(
 
 /**
  * Mark paper as read / unread after paper-reader workflow (catalog authority).
- */ export async function setPaperIsRead(
+ */
+export async function setPaperIsRead(
 	vaultPath: string,
 	path: string,
 	isRead: boolean,
@@ -346,7 +349,7 @@ export async function copyPaperFolder(
 	const { isRemoteVaultHandle, remoteSessionIdFromHandle } = await import(
 		"@/lib/vault/remote/remote-vault"
 	);
-	if (isRemoteVaultHandle(vaultPath)) {
+	if (isRemoteVaultHandle(vaultPath) && !isBridgeVaultPath(vaultPath)) {
 		const sessionId = remoteSessionIdFromHandle(vaultPath);
 		if (!sessionId) {
 			throw new Error(i18n.t("sidebar:fileTree.readMarkFailed"));
@@ -392,7 +395,7 @@ export async function setPaperTags(
 			? { name: tag, color: null }
 			: { name: tag.name, color: tag.color ?? null },
 	);
-	if (isRemoteVaultHandle(vaultPath)) {
+	if (isRemoteVaultHandle(vaultPath) && !isBridgeVaultPath(vaultPath)) {
 		const sessionId = remoteSessionIdFromHandle(vaultPath);
 		if (!sessionId) {
 			throw new Error(i18n.t("sidebar:paperInfo.tagsSaveFailed"));

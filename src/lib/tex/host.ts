@@ -1,6 +1,14 @@
 /** Typed desktop LaTeX operations shared by build, editor and PDF surfaces. */
 import { invoke } from "@tauri-apps/api/core";
+import {
+	bridgeRelativePath,
+	currentBridgeVault,
+	invokeVaultRpc,
+	isBridgeVaultPath,
+} from "@/lib/bridge/vault-scope";
 import type { ApiResult, JobLane, JobSnapshot } from "@/lib/core/bindings";
+import { joinPath } from "@/lib/core/path";
+import { invoke as invokeWorkspace } from "@/lib/core/workspace-transport";
 
 export type LatexTool = {
 	command: string;
@@ -65,7 +73,7 @@ async function call<T>(
 	command: string,
 	args: Record<string, unknown>,
 ): Promise<T> {
-	const result = await invoke<ApiResult<T>>(command, args);
+	const result = await invokeWorkspace<ApiResult<T>>(command, args);
 	if (!result.ok) throw new Error(result.error?.message ?? command);
 	return result.data as T;
 }
@@ -83,20 +91,63 @@ export function enqueueLatexBuild(args: {
 export const getLatexArtifacts = (
 	rootPath: string,
 	build?: LatexBuildOptions | null,
-): Promise<LatexArtifacts> =>
-	call("latex_build_artifacts", { rootPath, build: build ?? null });
+): Promise<LatexArtifacts> => {
+	if (!isBridgeVaultPath(rootPath))
+		return call("latex_build_artifacts", { rootPath, build: build ?? null });
+	const vault = currentBridgeVault(rootPath);
+	return invokeVaultRpc<Record<keyof LatexArtifacts, string | null>>(
+		rootPath,
+		"writing_build_artifacts",
+		{
+			rootPath: bridgeRelativePath(rootPath, vault),
+		},
+	).then(({ pdfPath, logPath, synctexPath, flsPath, outDir, auxDir }) => {
+		const resolve = (path: string | null) =>
+			path === null
+				? ""
+				: joinPath(vault.handle, bridgeRelativePath(path, vault));
+		return {
+			pdfPath: resolve(pdfPath),
+			logPath: resolve(logPath),
+			synctexPath: resolve(synctexPath),
+			flsPath: resolve(flsPath),
+			outDir: resolve(outDir),
+			auxDir: resolve(auxDir),
+		};
+	});
+};
 export const inspectLatexProject = (
 	texPath: string,
 	vaultPath: string,
 	rootPath?: string | null,
 	build?: LatexBuildOptions | null,
-): Promise<LatexProjectInfo> =>
-	call("latex_project_inspect", {
+): Promise<LatexProjectInfo> => {
+	if (isBridgeVaultPath(vaultPath)) {
+		const vault = currentBridgeVault(vaultPath);
+		return invokeVaultRpc<
+			Omit<LatexProjectInfo, "rootPath"> & { rootPath: string | null }
+		>(vaultPath, "writing_project_inspect", {
+			texPath: bridgeRelativePath(texPath, vault),
+			rootPath: rootPath ? bridgeRelativePath(rootPath, vault) : null,
+		}).then((info) => {
+			const resolve = (path: string) =>
+				joinPath(vaultPath, bridgeRelativePath(path, vault));
+			return {
+				rootPath: info.rootPath ? resolve(info.rootPath) : texPath,
+				candidates: info.candidates.map(resolve),
+				texFiles: info.texFiles.map(resolve),
+				bibFiles: info.bibFiles.map(resolve),
+				dependencies: info.dependencies.map(resolve),
+			};
+		});
+	}
+	return call("latex_project_inspect", {
 		texPath,
 		vaultPath,
 		rootPath: rootPath ?? null,
 		build: build ?? null,
 	});
+};
 export const syncTexForward = (
 	pdfPath: string,
 	texPath: string,

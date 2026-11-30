@@ -11,6 +11,8 @@ pub mod lifecycle;
 pub mod managed_mcp;
 pub mod managed_skills;
 pub mod markdown;
+/// Host-owned OAuth 2.0 browser sign-in (desktop loopback + PKCE + keychain).
+pub mod oauth;
 pub mod open_request;
 pub mod paper;
 pub mod pdf;

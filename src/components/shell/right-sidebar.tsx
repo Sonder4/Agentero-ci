@@ -21,7 +21,9 @@ import {
 	useVaultStore,
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
+import { isTabletWorkspace } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { settingsSectionOnThisDevice } from "@/lib/shell/settings-sections";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import {
 	setAgentPanelMounted,
@@ -55,11 +57,17 @@ function handleAgentOpenSource(source: string): void {
 	openCitation(source);
 }
 
-export function RightSidebar() {
+export function RightSidebar({
+	forceOpen = false,
+}: {
+	forceOpen?: boolean;
+} = {}) {
 	const { t } = useTranslation(["app"]);
 	const captionInRail = useWindowCaptionInRail();
-	const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen);
-	const rightSidebarTab = useUiStore((s) => s.rightSidebarTab);
+	const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen) || forceOpen;
+	const preferredTab = useUiStore((s) => s.rightSidebarTab);
+	const tablet = isTabletWorkspace();
+	const rightSidebarTab = tablet ? "agent" : preferredTab;
 	const agentPanelMounted = useUiStore((s) => s.agentPanelMounted);
 	const chatgptPanelMounted = useUiStore((s) => s.chatgptPanelMounted);
 	const featurePoppedOut = useUiStore((s) => s.featurePoppedOut);
@@ -98,42 +106,45 @@ export function RightSidebar() {
 
 	return (
 		<Tabs
+			data-tablet-bottom-safe
 			value={rightSidebarTab === "chatgpt" ? "chatgpt" : "agent"}
 			onValueChange={(mode) => {
 				selectAiSidebarMode(mode === "chatgpt" ? "chat" : "codex");
 			}}
 			className={cn("h-full min-h-0 gap-0", !rightSidebarOpen && "hidden")}
 		>
-			<div
-				className={cn(
-					"flex h-10 shrink-0 items-center border-b pl-2",
-					!captionInRail && "pr-2",
-				)}
-			>
-				<TabsList aria-label={t("labels.aiMode")} className="h-7!">
-					<TabsTrigger
-						value="chatgpt"
-						data-ui-action="ai.sidebar.mode.chat"
-						className="gap-1.5 px-2 text-xs motion-reduce:transition-none"
-					>
-						<ChatGPTIcon className="size-3.5" />
-						Chat
-					</TabsTrigger>
-					<TabsTrigger
-						value="agent"
-						data-ui-action="ai.sidebar.mode.codex"
-						className="gap-1.5 px-2 text-xs motion-reduce:transition-none"
-					>
-						<AgentLogo template="codex-acp" className="size-3.5" plain />
-						Codex
-					</TabsTrigger>
-				</TabsList>
+			{!tablet && (
 				<div
-					className="min-w-0 flex-1 self-stretch"
-					data-tauri-drag-region={captionInRail ? "" : undefined}
-				/>
-				{captionInRail && <WindowCaptionButtons className="[&>button]:w-8" />}
-			</div>
+					className={cn(
+						"flex h-10 shrink-0 items-center border-b pl-2",
+						!captionInRail && "pr-2",
+					)}
+				>
+					<TabsList aria-label={t("labels.aiMode")} className="h-7!">
+						<TabsTrigger
+							value="chatgpt"
+							data-ui-action="ai.sidebar.mode.chat"
+							className="gap-1.5 px-2 text-xs motion-reduce:transition-none"
+						>
+							<ChatGPTIcon className="size-3.5" />
+							Chat
+						</TabsTrigger>
+						<TabsTrigger
+							value="agent"
+							data-ui-action="ai.sidebar.mode.codex"
+							className="gap-1.5 px-2 text-xs motion-reduce:transition-none"
+						>
+							<AgentLogo template="codex-acp" className="size-3.5" plain />
+							Codex
+						</TabsTrigger>
+					</TabsList>
+					<div
+						className="min-w-0 flex-1 self-stretch"
+						data-tauri-drag-region={captionInRail ? "" : undefined}
+					/>
+					{captionInRail && <WindowCaptionButtons className="[&>button]:w-8" />}
+				</div>
+			)}
 			{/* Keep AgentPanel alive when switching rail tabs, but never while
 			    the agent singleton window is open. */}
 			{!agentInWindow &&
@@ -161,7 +172,11 @@ export function RightSidebar() {
 									className="min-h-0 h-full"
 									title={t("labels.agent")}
 									autoFocus={rightSidebarOpen && rightSidebarTab === "agent"}
-									onOpenAgentSettings={onOpenAgentSettings}
+									onOpenAgentSettings={
+										settingsSectionOnThisDevice("agent")
+											? onOpenAgentSettings
+											: undefined
+									}
 									onOpenSource={handleAgentOpenSource}
 								/>
 							</WindowCaptionInRailContext.Provider>

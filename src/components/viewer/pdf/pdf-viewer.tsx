@@ -47,6 +47,7 @@ import {
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
+import { PageSkeleton } from "@/components/ui/skeleton";
 import { PdfBottomBar } from "@/components/viewer/pdf/chrome/pdf-bottom-bar";
 import { PdfCardStack } from "@/components/viewer/pdf/chrome/pdf-card-stack";
 import { PdfFiguresPanel } from "@/components/viewer/pdf/chrome/pdf-figures-panel";
@@ -63,6 +64,8 @@ import {
 	selectionBoundsOnScreen,
 } from "@/components/viewer/pdf/coords";
 import { usePdfEngineContext } from "@/components/viewer/pdf/engine-provider";
+import { EPHEMERAL_PREVIEW_OPEN_MS } from "@/components/viewer/pdf/floating-hover";
+import { useHoverIntent } from "@/components/viewer/pdf/hooks/use-hover-intent";
 import { usePdfActiveAnchors } from "@/components/viewer/pdf/hooks/use-pdf-active-anchors";
 import { usePdfAskThreads } from "@/components/viewer/pdf/hooks/use-pdf-ask-threads";
 import { usePdfBookmarkEditor } from "@/components/viewer/pdf/hooks/use-pdf-bookmark-editor";
@@ -71,11 +74,11 @@ import { usePdfChromeVisibility } from "@/components/viewer/pdf/hooks/use-pdf-ch
 import { usePdfCitations } from "@/components/viewer/pdf/hooks/use-pdf-citations";
 import { usePdfCrossrefPreview } from "@/components/viewer/pdf/hooks/use-pdf-crossref-preview";
 import { usePdfFind } from "@/components/viewer/pdf/hooks/use-pdf-find";
-import { usePdfFindSelection } from "@/components/viewer/pdf/hooks/use-pdf-find-selection";
 import { usePdfHighlights } from "@/components/viewer/pdf/hooks/use-pdf-highlights";
 import { usePdfImmersivePosition } from "@/components/viewer/pdf/hooks/use-pdf-immersive-position";
 import { usePdfJumpBack } from "@/components/viewer/pdf/hooks/use-pdf-jump-back";
 import { usePdfLayoutCluster } from "@/components/viewer/pdf/hooks/use-pdf-layout-cluster";
+import { usePdfLeftPanels } from "@/components/viewer/pdf/hooks/use-pdf-left-panels";
 import { usePdfLinkInk } from "@/components/viewer/pdf/hooks/use-pdf-link-ink";
 import { usePdfLinkUrlTip } from "@/components/viewer/pdf/hooks/use-pdf-link-url-tip";
 import { usePdfMarkActions } from "@/components/viewer/pdf/hooks/use-pdf-mark-actions";
@@ -94,7 +97,6 @@ import { usePdfScrollSync } from "@/components/viewer/pdf/hooks/use-pdf-scroll-s
 import { usePdfSelectionActions } from "@/components/viewer/pdf/hooks/use-pdf-selection-actions";
 import { usePdfSelectionTranslate } from "@/components/viewer/pdf/hooks/use-pdf-selection-translate";
 import { useSentenceGlyphRects } from "@/components/viewer/pdf/hooks/use-pdf-sentence-glyph-rects";
-import { usePdfSidebarPanels } from "@/components/viewer/pdf/hooks/use-pdf-sidebar-panels";
 import { usePdfSmartHighlights } from "@/components/viewer/pdf/hooks/use-pdf-smart-highlights";
 import { usePdfSyncTex } from "@/components/viewer/pdf/hooks/use-pdf-synctex";
 import { usePdfTextSelection } from "@/components/viewer/pdf/hooks/use-pdf-text-selection";
@@ -103,7 +105,10 @@ import { usePdfViewerHandle } from "@/components/viewer/pdf/hooks/use-pdf-viewer
 import { usePdfVisualMarks } from "@/components/viewer/pdf/hooks/use-pdf-visual-marks";
 import { usePdfZoomControls } from "@/components/viewer/pdf/hooks/use-pdf-zoom-controls";
 import { useReflowDisplayDocument } from "@/components/viewer/pdf/hooks/use-reflow-display-document";
+import { useSelectPdfReadingView } from "@/components/viewer/pdf/hooks/use-select-pdf-reading-view";
 import { useStableDerived } from "@/components/viewer/pdf/hooks/use-stable-derived";
+import { useTabletInk } from "@/components/viewer/pdf/hooks/use-tablet-ink";
+import { PdfPageBitmapCacheLifecycle } from "@/components/viewer/pdf/layers/agentero-render-layer";
 import {
 	excludeOverlappingPdfTextLinks,
 	type PdfTextLink,
@@ -129,6 +134,7 @@ import {
 	suppressLayoutSentenceHover,
 } from "@/components/viewer/pdf/layout-sentence-hover";
 import { usePdfSentenceInteraction } from "@/components/viewer/pdf/layout-sentence-pairing";
+import { reportLayoutSourcePeekPress } from "@/components/viewer/pdf/layout-source-peek";
 import { buildMarksIndex } from "@/components/viewer/pdf/marks-index";
 import { PdfTranslationViewerInner } from "@/components/viewer/pdf/pdf-translation-viewer-inner";
 import { renderPdfRegionPromptImage } from "@/components/viewer/pdf/region-crop";
@@ -155,7 +161,6 @@ import {
 	useSettings,
 	useUiStore,
 } from "@/hooks/use-app-stores";
-import { useAutoHideChrome } from "@/hooks/use-auto-hide-chrome";
 import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import { setPendingAgentComposerPrompt } from "@/lib/agent/composer-seed";
 import {
@@ -167,6 +172,7 @@ import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { markOnce } from "@/lib/core/perf";
+import { isTabletWorkspace } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { isPdfViewerSource } from "@/lib/paper";
 import { arxivUrls } from "@/lib/paper/arxiv";
@@ -191,10 +197,17 @@ import {
 	layoutAnalysisStore,
 	layoutDocumentKey,
 	layoutSentenceScope,
+	type PdfLayoutRegion,
 	setFocusedLayoutRegion,
 } from "@/lib/pdf/layout";
-import { isLayoutElementTextKind } from "@/lib/pdf/layout/labels";
-import { splitLayoutSentences } from "@/lib/pdf/layout/layout-sentences";
+import {
+	splitLayoutSentences,
+	withHoverSentences,
+} from "@/lib/pdf/layout/layout-sentences";
+import {
+	isInsideVisualLayoutRegion,
+	sentenceHoverTextRegions,
+} from "@/lib/pdf/layout/translatable";
 import {
 	clearTranslatedLinkSource,
 	publishTranslatedLinkSource,
@@ -208,20 +221,30 @@ import type { PdfReloadPosition } from "@/lib/pdf/reload-position";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
 import {
 	type ActiveSelectionCard,
+	pinFromRects,
 	selectionAnchorKey,
 } from "@/lib/pdf/selection";
 import { isSelectionInsertionRegion } from "@/lib/pdf/selection-appearance";
+import { resolveSupplementFigureUrl } from "@/lib/pdf/supplement-figure-url";
+import { startTouchWordSelection } from "@/lib/pdf/touch-selection";
 import {
 	tintedTranslateRecords,
 	translateHighlightsByPage as translateHighlightsByPageOf,
 	translateHighlightsFingerprint,
 } from "@/lib/pdf/translate/highlights";
+import {
+	type PdfViewMode,
+	readPdfViewMode,
+	readPdfViewModeWithDefault,
+	writePdfViewMode,
+} from "@/lib/pdf/view-mode";
 import { PDF_ZOOM_MAX, PDF_ZOOM_MIN } from "@/lib/pdf/zoom";
 import { loadSettings } from "@/lib/settings";
 import type { MenuContext } from "@/lib/shell/commands/menu-contributions";
 import { layout } from "@/lib/shell/ui-store";
-import { basenameOf, vaultRelativePath } from "@/lib/vault/path";
-import { openLatexTranslationTab } from "@/lib/workspace/actions-latex-translation";
+import { isTouchMouseEvent, watchTouchHold } from "@/lib/ui/touch-hold";
+import { normalizePathKey, vaultRelativePath } from "@/lib/vault/path";
+import { workspaceStore } from "@/lib/workspace/store";
 
 export type {
 	PdfViewerHandle,
@@ -330,8 +353,8 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 				// Skip PNG encoding for opaque page rasters; crops explicitly use PNG.
 				defaultImageType: "image/bmp",
 			}),
-			// Bound each non-preemptible PDFium render without lowering pixel density.
-			// Measured tradeoff: docs/test/pdf-tiling-performance.md.
+			// Smaller tiles bound non-preemptible PDFium renders on heavy pages
+			// without lowering pixel density.
 			createPluginRegistration(TilingPluginPackage, { tileSize: 512 }),
 			createPluginRegistration(ZoomPluginPackage, {
 				defaultZoomLevel: ZoomMode.FitWidth,
@@ -408,9 +431,7 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 	if (engineLoading || !engine || !plugins) {
 		return (
 			<div id="agentero-pdf-host" className={hostClass}>
-				<p className="p-6 text-center text-muted-foreground text-sm">
-					{t("pdf.loading")}
-				</p>
+				<PageSkeleton label={t("pdf.loading")} />
 			</div>
 		);
 	}
@@ -422,6 +443,7 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 				engine={engine}
 				plugins={plugins}
 			>
+				<PdfPageBitmapCacheLifecycle />
 				<DocumentContent documentId={docId}>
 					{({ isLoaded, isLoading, isError, documentState }) => {
 						if (isError) {
@@ -441,9 +463,11 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 							);
 						}
 						if (!isLoaded) {
-							return (
+							return isLoading ? (
+								<PageSkeleton label={t("pdf.loading")} />
+							) : (
 								<p className="p-6 text-center text-muted-foreground text-sm">
-									{isLoading ? t("pdf.loading") : t("pdf.empty")}
+									{t("pdf.empty")}
 								</p>
 							);
 						}
@@ -476,6 +500,12 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 		</div>
 	);
 });
+
+/**
+ * How long the rail stays revealed after a note is confirmed in place, so the
+ * reader sees which card the note became before the column tucks away again.
+ */
+const RAIL_LANDING_MS = 1200;
 
 /** Identity of the selected text. Screen position is not part of it, so scrolling does not look like a new selection. */
 function selectionCommentKey(menu: SelectionMenuState | null): string {
@@ -548,6 +578,7 @@ function PdfViewerInner({
 	texRootPath = null,
 	pdfPath = null,
 	syncTexScope,
+	cloudSyncBackward,
 	reloadPositionRef,
 	importIdentifier,
 	onOpenSettings,
@@ -556,8 +587,16 @@ function PdfViewerInner({
 	onAsksChange,
 	onVisualTracesChange,
 	onOpenTranslationTab,
+	onCloseTranslationTab,
 }: PdfViewerInnerProps) {
 	const { t } = useTranslation("viewer");
+	// Writing previews own the hover affordance via SyncTeX. The reading
+	// setting turns the sentence wash off without replacing that line hint.
+	// `readingSentenceLayer` stays on in the reader so the element layer does
+	// not start its own sentence tracking when the wash is disabled.
+	const pdfSentenceHover = useSettings((s) => s.pdfSentenceHover);
+	const commentDisplay = useSettings((s) => s.pdfCommentDisplay);
+	const readingSentenceLayer = syncTexScope !== "writing";
 	const [importBusy, setImportBusy] = useState(false);
 	// Parent often passes inline lambdas; keep latest in refs so data effects
 	// do not re-fire every parent render (was Maximum update depth exceeded).
@@ -658,9 +697,65 @@ function PdfViewerInner({
 	const autoTranslateSelection = useSettings(
 		(s) => s.translate.autoTranslateSelection,
 	);
-	const displayMode = useSettings((s) => s.translate.displayMode);
-	const dualPaneSource = useSettings((s) => s.translate.dualPaneSource);
-	const dualPaneTranslate = displayMode === "dualPane";
+	// Reading view: 原文 / 译文 / 对照. Only the two single-pane choices persist;
+	// 对照 is derived from the translation tab being open. While it is open the
+	// single-pane underlay is pinned to 原文, so closing the tab falls back to
+	// 原文 — never to a stale 译文.
+	const [singleViewMode, setSingleViewMode] = useState<
+		"original" | "translated"
+	>(() => readPdfViewMode(paperKey));
+	/**
+	 * 对照 as the migrated default: the pane must be opened once for a paper that
+	 * has no per-paper record, otherwise the standing default only ever shows
+	 * 原文. Guarded per paper so closing the pane is not undone.
+	 */
+	const restoredDualDoneRef = useRef(false);
+	const restoredEnsureDoneRef = useRef(false);
+	/** 对照 → 译文 closes the pane but keeps the running translation. */
+	const paneCloseKeepsJobRef = useRef(false);
+	const paneWasOpenRef = useRef(false);
+	const isWorkspaceDoc = useStore(workspaceStore, (s) =>
+		s.tabs.some((tab) => tab.id === baseDocId),
+	);
+	// Tab paths are absolute paper directories; paperRelPath is vault-relative,
+	// so the pane lookup must use paperAbsPath when it is available.
+	const translationPaneKey = paperAbsPath
+		? normalizePathKey(paperAbsPath)
+		: paperKey
+			? normalizePathKey(paperKey)
+			: null;
+	const translationPaneOpen = useStore(workspaceStore, (s) => {
+		if (!translationPaneKey || !isWorkspaceDoc) return false;
+		return s.tabs.some(
+			(tab) =>
+				tab.pane === "translation" &&
+				normalizePathKey(tab.path) === translationPaneKey,
+		);
+	});
+	const viewMode: PdfViewMode = translationPaneOpen ? "dual" : singleViewMode;
+	const showTranslatedPages = translationPane || viewMode === "translated";
+	// 对照 is a comparison view: the left pane is the original, not 译文. Keep the
+	// stored single-pane view at 原文 while the pane is open so closing the pane
+	// (tab ×, ⇧⌘T cleanup, etc.) lands back on 原文 rather than a stale 译文.
+	useEffect(() => {
+		if (!isWorkspaceDoc || !translationPaneOpen) return;
+		if (singleViewMode === "original") return;
+		setSingleViewMode("original");
+		writePdfViewMode(paperKey, "original");
+	}, [isWorkspaceDoc, translationPaneOpen, singleViewMode, paperKey]);
+	// Re-seed the persisted view and the ensure guards when this mounted viewer
+	// is reused for another paper, and re-arm the one-shot restore when the PDF
+	// is reloaded in place (same paper, new docId / wiped translation job).
+	const viewModePaperRef = useRef<string | null>(null);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: docId is not read here; it re-arms the guards when the same PDF reloads in place.
+	useEffect(() => {
+		if (viewModePaperRef.current !== paperKey) {
+			viewModePaperRef.current = paperKey;
+			setSingleViewMode(readPdfViewMode(paperKey));
+		}
+		restoredEnsureDoneRef.current = false;
+		restoredDualDoneRef.current = false;
+	}, [paperKey, docId]);
 	const smartHighlightEnabled = useSettings((s) => s.decision.smartHighlight);
 	const paperMeta = useMemo(() => {
 		if (paperMetaProp) return paperMetaProp;
@@ -702,6 +797,36 @@ function PdfViewerInner({
 			undefined
 		);
 	}, [paperMeta]);
+	/**
+	 * Figure supplements often live on the web, not in the PDF. Link text may
+	 * still name a main figure ("Figure 5—figure supplement 1", "Fig. S1"), so
+	 * resolve the supplement to a publisher permalink/image when the DOI maps
+	 * stably; otherwise the crossref hook suppresses the main-figure crop.
+	 */
+	const supplementFigureUrl = useMemo(() => {
+		if (!paperMeta) return undefined;
+		const identity = {
+			doi: paperMeta.doi,
+			source_url: paperMeta.source_url,
+			html_url: paperMeta.html_url,
+		};
+		return (figure: number, supplement: number) =>
+			resolveSupplementFigureUrl(identity, figure, supplement);
+	}, [paperMeta]);
+	/**
+	 * The supplement URL is shown through the shared external-link preview card;
+	 * its hook is created below the cross-reference preview, so route through a
+	 * ref (same pattern as the sibling `clear*Ref` callbacks).
+	 */
+	const showSupplementUrlRef = useRef<
+		(url: string, clientPoint?: ScreenPoint | null) => void
+	>(() => {});
+	const showSupplementUrl = useCallback(
+		(url: string, clientPoint?: ScreenPoint | null) => {
+			showSupplementUrlRef.current(url, clientPoint ?? null);
+		},
+		[],
+	);
 
 	const handleImportToLibrary = useCallback(async () => {
 		if (!importIdentifier || importBusy) return;
@@ -769,6 +894,7 @@ function PdfViewerInner({
 		docCap,
 		docId,
 		paperAbsPath,
+		vaultPath,
 		paperKey,
 		totalPages,
 		onHighlightsChangeRef,
@@ -865,19 +991,122 @@ function PdfViewerInner({
 	}, [pageTextLinkMap, nativeCitationLinks]);
 
 	const hostRef = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const host = hostRef.current;
+		if (!host || !isTabletWorkspace()) return;
+		let suppressClick = false;
+		let selecting = false;
+		const textPage = (target: EventTarget | null) => {
+			if (
+				!(target instanceof Element) ||
+				target.closest("button, a, input, textarea, [contenteditable=true]")
+			)
+				return;
+			return target.closest<HTMLElement>("[data-pdf-page-pointer]");
+		};
+		const unbindHold = watchTouchHold(host, (event) => {
+			suppressClick = false;
+			const page = textPage(event.target);
+			const target = event.target;
+			if (!page || !(target instanceof Element)) return;
+			// EmbedPDF starts its text and marquee handlers on pointerdown. Keep the
+			// native scroll gesture; after a hold, select the word and let the same
+			// finger extend it.
+			return () => {
+				if (!page.isConnected) return;
+				suppressClick = true;
+				selecting = true;
+				const drag = startTouchWordSelection({
+					host,
+					page,
+					target,
+					x: event.clientX,
+					y: event.clientY,
+				});
+				return {
+					move: drag.move,
+					end: () => {
+						selecting = false;
+						drag.end();
+					},
+				};
+			};
+		});
+		// A finger that moves after the hold extends the selection, so it must not
+		// scroll. A finger that moves earlier cancels the hold and scrolls.
+		const holdScroll = (event: Event) => {
+			if (selecting && event.cancelable) event.preventDefault();
+		};
+		const suppressTouchSelection = (event: PointerEvent) => {
+			if (event.pointerType === "touch" && textPage(event.target)) {
+				event.stopPropagation();
+			}
+		};
+		const suppressTouchActivation = (event: MouseEvent) => {
+			if (!isTouchMouseEvent(event) || !textPage(event.target)) return;
+			if (event.type === "click" && !suppressClick) return;
+			event.preventDefault();
+			event.stopPropagation();
+		};
+		host.addEventListener("touchmove", holdScroll, { passive: false });
+		host.addEventListener("dragstart", holdScroll, true);
+		host.addEventListener("pointerdown", suppressTouchSelection, true);
+		host.addEventListener("contextmenu", suppressTouchActivation, true);
+		host.addEventListener("click", suppressTouchActivation, true);
+		return () => {
+			unbindHold();
+			host.removeEventListener("touchmove", holdScroll);
+			host.removeEventListener("dragstart", holdScroll, true);
+			host.removeEventListener("pointerdown", suppressTouchSelection, true);
+			host.removeEventListener("contextmenu", suppressTouchActivation, true);
+			host.removeEventListener("click", suppressTouchActivation, true);
+		};
+	}, []);
 	const immersiveReading = useUiStore((s) => s.immersiveReading);
-	const immersiveChrome = useAutoHideChrome(
-		immersiveReading,
-		hostRef,
-		"[data-pdf-chrome]",
-	);
+	const [immersiveChrome, setImmersiveChrome] = useState(true);
 	usePdfImmersivePosition(docId, hostRef, zoomCapRef);
+
+	useEffect(() => {
+		if (!immersiveReading) {
+			setImmersiveChrome(true);
+			return;
+		}
+		const root = hostRef.current;
+		if (!root) return;
+		setImmersiveChrome(true);
+		const hide = () => {
+			if (
+				!root.querySelector(
+					"[data-pdf-chrome]:hover, [data-pdf-chrome]:focus-within",
+				)
+			)
+				setImmersiveChrome(false);
+		};
+		let timer = window.setTimeout(hide, 1800);
+		const show = () => {
+			setImmersiveChrome(true);
+			window.clearTimeout(timer);
+			timer = window.setTimeout(hide, 1800);
+		};
+		root.addEventListener("pointermove", show);
+		root.addEventListener("pointerdown", show);
+		root.addEventListener("focusin", show);
+		root.addEventListener("focusout", show);
+		return () => {
+			window.clearTimeout(timer);
+			root.removeEventListener("pointermove", show);
+			root.removeEventListener("pointerdown", show);
+			root.removeEventListener("focusin", show);
+			root.removeEventListener("focusout", show);
+		};
+	}, [immersiveReading]);
 	const syncToSource = usePdfSyncTex({
 		docId,
 		tabId: baseDocId,
 		rootPath: texRootPath,
 		pdfPath,
 		scope: syncTexScope,
+		cloudSyncBackward,
 		isActive,
 		hostRef,
 		navigate: goToRegion,
@@ -905,10 +1134,20 @@ function PdfViewerInner({
 		hostRef,
 		zoomRef,
 		isActive,
-		sideBySide: dualPaneTranslate && !translationPane,
+		sideBySide: viewMode === "dual" && !translationPane,
 		paperRelPath,
 		paperAbsPath,
 		isCommentDraftActive: () => selectionCommentEngagedRef.current,
+		// A double-click in element selection opens the element action card; the
+		// instant word/line selection of that same gesture must not open a second
+		// toolbar underneath it (#1175).
+		suppressSelectionMenu: () => {
+			const action = layoutElementActionStore.getState().action;
+			return (
+				action != null &&
+				layoutSentenceScope(action.docId) === layoutSentenceScope(docId)
+			);
+		},
 	});
 
 	useEffect(() => {
@@ -1057,8 +1296,7 @@ function PdfViewerInner({
 	clearAskErrorRef.current = clearAskError;
 	closeAskChromeRef.current = closeAskChrome;
 
-	const { outline, outlineReady, showOutline, toggleOutline } = usePdfOutline({
-		pdfPath,
+	const { outline, outlineReady } = usePdfOutline({
 		bookmarkCap,
 		docId,
 		totalPages,
@@ -1073,15 +1311,14 @@ function PdfViewerInner({
 		ready: outlineReady,
 	});
 
-	const {
-		showReferences,
-		showFigures,
-		hoveredCommentId,
-		setHoveredCommentId,
-		handleToggleOutline,
-		handleToggleReferences,
-		handleToggleFigures,
-	} = usePdfSidebarPanels({ showOutline, toggleOutline });
+	// Outline / references / figures own one left rail. The slot key is the PDF
+	// path (embed id for loose PDFs), so the viewer remount caused by a bookmark
+	// write keeps the panel the reader had open.
+	const { activePanel, openPanel, togglePanel, closePanel } = usePdfLeftPanels(
+		pdfPath ?? docId,
+	);
+	const showOutline = activePanel === "outline";
+	const [hoveredCommentId, setHoveredCommentId] = useState<string | null>(null);
 
 	const bookmarkedPages = useMemo(() => {
 		const pages = new Set<number>();
@@ -1241,6 +1478,8 @@ function PdfViewerInner({
 			clearLinkUrlTipRef.current();
 		},
 		hasCitationMatch,
+		supplementImageUrl: supplementFigureUrl,
+		onSupplementPreview: showSupplementUrl,
 	});
 
 	const {
@@ -1254,6 +1493,51 @@ function PdfViewerInner({
 	clearCitationPreviewRef.current = clearCitationPreview;
 	clearCrossrefPreviewRef.current = clearCrossrefPreview;
 	clearLinkUrlTipRef.current = clearLinkUrlTip;
+	showSupplementUrlRef.current = hoverLinkUrl;
+
+	// Hover intent (#1213): a card opens only after the pointer has rested on a
+	// link. Crossing dense citation / figure links on the way somewhere else
+	// must not flash a card or start the async crop behind it; leaving cancels
+	// the pending open. Hiding stays with the cards' sticky-hover timers.
+	const showLinkPreview = useCallback(
+		(payload: {
+			link: PdfLinkAnnoObject;
+			clientPoint?: ScreenPoint | null;
+		}) => {
+			handleCitationLinkHover(payload.link, payload.clientPoint);
+			handleCrossrefLinkHover(payload.link, payload.clientPoint);
+		},
+		[handleCitationLinkHover, handleCrossrefLinkHover],
+	);
+	const hideLinkPreview = useCallback(() => {
+		handleCitationLinkHover(null);
+		handleCrossrefLinkHover(null);
+	}, [handleCitationLinkHover, handleCrossrefLinkHover]);
+	const linkHoverIntent = useHoverIntent({
+		delayMs: EPHEMERAL_PREVIEW_OPEN_MS,
+		onOpen: showLinkPreview,
+		onLeave: hideLinkPreview,
+	});
+	const showUrlTip = useCallback(
+		(payload: { url: string; clientPoint: ScreenPoint }) => {
+			hoverLinkUrl(payload.url, payload.clientPoint);
+		},
+		[hoverLinkUrl],
+	);
+	const hideUrlTip = useCallback(() => {
+		hoverLinkUrl(null);
+	}, [hoverLinkUrl]);
+	const urlHoverIntent = useHoverIntent({
+		delayMs: EPHEMERAL_PREVIEW_OPEN_MS,
+		onOpen: showUrlTip,
+		onLeave: hideUrlTip,
+	});
+	// A pending open belongs to the document it was started on.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: docId is the effect trigger.
+	useEffect(() => {
+		linkHoverIntent.cancel();
+		urlHoverIntent.cancel();
+	}, [docId]);
 
 	const { askPinAnchors } = usePdfPinAnchors({ threads });
 	// Fingerprint computed only when `translates` changes identity: streamed
@@ -1283,6 +1567,7 @@ function PdfViewerInner({
 	 * placement walks the page's whole text-rect list, so doing it inside
 	 * renderPage cost that walk for every mounted page on every scroll frame.
 	 */
+	const commentPins = commentDisplay === "gutter";
 	const { pinsByPage, commentsByPage: commentsByPageBase } = useMemo(
 		() =>
 			buildMarksIndex({
@@ -1293,6 +1578,7 @@ function PdfViewerInner({
 				visualTraces,
 				pageTextMap,
 				paperTitle,
+				commentPins,
 			}),
 		[
 			highlights,
@@ -1302,6 +1588,7 @@ function PdfViewerInner({
 			visualTraces,
 			pageTextMap,
 			paperTitle,
+			commentPins,
 		],
 	);
 
@@ -1330,16 +1617,17 @@ function PdfViewerInner({
 		exportTranslatedPdf,
 		layoutTranslateItemsByPage,
 		layoutTranslatePageStateByPage,
+		layoutTranslateActive,
 		layoutTranslateRunning,
 		layoutTranslatePreparing,
 		layoutTranslateWaiting,
 		layoutTranslateQueued,
-		layoutTranslateActive,
-		layoutTranslateLabel,
 		layoutTranslatePartial,
 		layoutTranslateProgress,
 		layoutTranslatePageCounts,
-		toggleLayoutTranslate,
+		ensureLayoutTranslate,
+		showLayoutTranslate,
+		cancelLayoutTranslate,
 		togglePageLayoutTranslate,
 		retryPageLayoutTranslate,
 	} = usePdfLayoutCluster({
@@ -1362,14 +1650,23 @@ function PdfViewerInner({
 		plainViewer,
 	});
 
+	const hoverRegions =
+		readingSentenceLayer && pdfSentenceHover ? layoutRawRegions : null;
 	useEffect(() => {
-		const translated = [...layoutTranslateItemsByPage.values()].flat();
-		const translatedIds = new Set(translated.map((item) => item.id));
-		const source = (layoutRawRegions ?? [])
-			.filter(
-				(region) =>
-					isLayoutElementTextKind(region.kind) && !translatedIds.has(region.id),
-			)
+		if (!hoverRegions) {
+			publishLayoutSentenceCatalog(docId, []);
+			return;
+		}
+		const allTranslated = [...layoutTranslateItemsByPage.values()].flat();
+		const translatedIds = new Set(allTranslated.map((item) => item.id));
+		// The model also detects the text inside vector figures / tables as prose
+		// blocks. Those runs are part of the graphic, so they never hover as
+		// sentences; the whole element is the hover target instead.
+		const translated = allTranslated
+			.filter((item) => !isInsideVisualLayoutRegion(item, hoverRegions))
+			.map((item) => withHoverSentences(item));
+		const source = sentenceHoverTextRegions(hoverRegions)
+			.filter((region) => !translatedIds.has(region.id))
 			.map((region) => ({
 				id: region.id,
 				pageIndex: region.pageIndex,
@@ -1381,12 +1678,14 @@ function PdfViewerInner({
 				})),
 			}));
 		publishLayoutSentenceCatalog(docId, [...source, ...translated]);
-	}, [docId, layoutTranslateItemsByPage, layoutRawRegions]);
+	}, [docId, layoutTranslateItemsByPage, hoverRegions]);
 	// Clear only when the document changes. Declared after the publish effect so
 	// its cleanup runs first and the next publish restores the new document's
 	// pairs. An items-only update must not flash an empty catalog.
 	useEffect(() => {
-		return () => publishLayoutSentenceCatalog(docId, []);
+		return () => {
+			publishLayoutSentenceCatalog(docId, []);
+		};
 	}, [docId]);
 
 	const reflowDisplayDocument = useReflowDisplayDocument(
@@ -1395,8 +1694,7 @@ function PdfViewerInner({
 		docId,
 	);
 	const translationShown =
-		(translationPane || !dualPaneTranslate) &&
-		layoutTranslatePageStateByPage.size > 0;
+		showTranslatedPages && layoutTranslatePageStateByPage.size > 0;
 	const searchDocumentId = pickPdfSearchDocumentId({
 		sourceDocumentId: docId,
 		translatedDocumentId: reflowDisplayDocument?.id,
@@ -1434,22 +1732,13 @@ function PdfViewerInner({
 	const handleCloseFind = useCallback(() => {
 		closeFindRef.current();
 	}, []);
-	const handleSelectFindMatch = usePdfFindSelection({
-		docId,
-		searchDocumentId,
-		searchState,
-		scroll,
-		docCapRef,
-		hostRef,
-		selectionCap,
-		setSelectionMenu,
-		closeFind,
-		paperRelPath,
-		paperAbsPath,
-	});
 
 	usePdfTranslationSelection({
-		enabled: layoutTranslateActive && !translationOnly && !plainViewer,
+		enabled:
+			showTranslatedPages &&
+			layoutTranslateActive &&
+			!translationOnly &&
+			!plainViewer,
 		hostRef,
 		zoomRef,
 		engineRef,
@@ -1461,46 +1750,108 @@ function PdfViewerInner({
 		closeSelectionMenu,
 		paperRelPath,
 		paperAbsPath,
+		sentenceSelection: pdfSentenceHover,
 	});
 
-	const handleToggleLayoutTranslateWithDualPane = useCallback(() => {
-		if (plainViewer) return;
-		if (displayMode !== "dualPane") {
-			toggleLayoutTranslate();
-			return;
-		}
-		// In dual-pane mode the source pane only opens the right-hand
-		// translation panel. The translation pane itself owns the single
-		// layout-translation job so only one task runs at a time. The receiver
-		// resolves this back to a workspace tab, so pass the revision-stripped
-		// base id (`docId` carries a `::r<n>` buffer suffix).
-		if (dualPaneSource === "pdf") {
-			onOpenTranslationTab?.(
-				baseDocId,
-				paperAbsPath ?? null,
-				paperTitle ?? null,
-			);
-			return;
-		}
-		if (!paperAbsPath) {
-			notifyError(t("pdf.latexTranslation.missingPaperPath"));
-			return;
-		}
-		void openLatexTranslationTab(
-			baseDocId,
-			paperAbsPath,
-			basenameOf(paperAbsPath),
-		);
-	}, [
-		plainViewer,
-		displayMode,
-		dualPaneSource,
-		toggleLayoutTranslate,
-		onOpenTranslationTab,
+	// The meter's stop square ends the whole visible run: a live Host job, a
+	// queued wait, and — once the job has settled — the local page generation
+	// that is still producing the corrected pages.
+	const stopLayoutTranslateWithTypeset = useCallback(() => {
+		cancelLayoutTranslate({ stopTypeset: true });
+	}, [cancelLayoutTranslate]);
+
+	// The view switch owns the single-pane / compare choice. The toolbar's task
+	// surface (the expanding meter) only stops or cancels, never toggles views.
+	const handleSelectViewMode = useSelectPdfReadingView({
+		disabled: translationOnly || plainViewer || isRemotePaper,
+		translationPaneOpen,
+		paperAbsPath,
+		paperKey,
+		paperTitle,
 		baseDocId,
+		paneCloseKeepsJobRef,
+		setSingleViewMode,
+		onOpenTranslationTab,
+		onCloseTranslationTab,
+		ensureLayoutTranslate,
+		showLayoutTranslate,
+		cancelLayoutTranslate,
+	});
+
+	// Closing the 对照 pane by hand (tab ×, re-open cleanup) means the reader is
+	// back on 原文; that mode has no translation task, so cancel it. The one
+	// exception is 对照 → 译文, which closes the pane but keeps translating.
+	useEffect(() => {
+		const wasOpen = paneWasOpenRef.current;
+		paneWasOpenRef.current = translationPaneOpen;
+		if (!isWorkspaceDoc || !wasOpen || translationPaneOpen) return;
+		const keepJob = paneCloseKeepsJobRef.current;
+		paneCloseKeepsJobRef.current = false;
+		if (keepJob) return;
+		setSingleViewMode("original");
+		writePdfViewMode(paperKey, "original");
+		cancelLayoutTranslate();
+	}, [translationPaneOpen, isWorkspaceDoc, paperKey, cancelLayoutTranslate]);
+
+	// ⌥A toggles the reading view: 原文 ↔ 译文 (leaving 对照 closes its pane).
+	// Stopping a run stays on the meter.
+	const handleToggleTranslationView = useCallback(() => {
+		handleSelectViewMode(viewMode === "original" ? "translated" : "original");
+	}, [handleSelectViewMode, viewMode]);
+
+	// A paper reopened in 译文 has no in-memory translation blocks yet: attach to
+	// the cache-first job once so the switch does not land on a blank layer.
+	useEffect(() => {
+		if (restoredEnsureDoneRef.current) return;
+		if (translationPane || translationOnly || plainViewer || isRemotePaper)
+			return;
+		// Only the active workspace reader auto-attaches: inline wiki embeds and
+		// inactive keep-alive tabs must not start full-document jobs by themselves.
+		if (!isWorkspaceDoc || !isActive) return;
+		if (viewMode !== "translated") return;
+		restoredEnsureDoneRef.current = true;
+		// Reopened in 译文 without a gesture: show the cache, follow a live job,
+		// but send nothing new. The partial entry offers to continue.
+		ensureLayoutTranslate({ restore: true });
+	}, [
+		translationPane,
+		translationOnly,
+		plainViewer,
+		isRemotePaper,
+		isWorkspaceDoc,
+		isActive,
+		viewMode,
+		ensureLayoutTranslate,
+	]);
+
+	// A paper that follows the migrated default of 对照 has no pane open yet:
+	// open it once, the same way picking 对照 in the switch does. Papers with a
+	// per-paper record, and papers whose reader already closed the pane, are
+	// left alone.
+	useEffect(() => {
+		if (restoredDualDoneRef.current) return;
+		if (translationPane || translationOnly || plainViewer || isRemotePaper)
+			return;
+		if (!isWorkspaceDoc || !isActive) return;
+		if (translationPaneOpen) return;
+		if (readPdfViewModeWithDefault(paperKey) !== "dual") return;
+		if (!paperAbsPath || !onOpenTranslationTab) return;
+		restoredDualDoneRef.current = true;
+		setSingleViewMode("original");
+		onOpenTranslationTab(baseDocId, paperAbsPath, paperTitle ?? null);
+	}, [
+		translationPane,
+		translationOnly,
+		plainViewer,
+		isRemotePaper,
+		isWorkspaceDoc,
+		isActive,
+		translationPaneOpen,
+		paperKey,
 		paperAbsPath,
 		paperTitle,
-		t,
+		baseDocId,
+		onOpenTranslationTab,
 	]);
 
 	const { smartHighlightBusy, handleSmartHighlight } = usePdfSmartHighlights({
@@ -1509,55 +1860,6 @@ function PdfViewerInner({
 		createHighlights,
 		t,
 	});
-
-	// Translation pane: wait for the sidecar hydrate in usePdfLayoutTranslate
-	// before deciding whether to start a job. Starting immediately races the
-	// cache read and can kick off a duplicate full-document translate while the
-	// second EmbedPDF instance is still parsing the PDF.
-	const translationAutoStartedRef = useRef(false);
-	const hadLayoutRegionsRef = useRef(false);
-	const layoutTranslateActiveRef = useRef(layoutTranslateActive);
-	layoutTranslateActiveRef.current = layoutTranslateActive;
-	const layoutTranslateRunningRef = useRef(layoutTranslateRunning);
-	layoutTranslateRunningRef.current = layoutTranslateRunning;
-	useEffect(() => {
-		if (!translationPane) return;
-		const hasRegions = (layoutRawRegions?.length ?? 0) > 0;
-		if (hasRegions) {
-			hadLayoutRegionsRef.current = true;
-		} else if (hadLayoutRegionsRef.current) {
-			// Layout result was dropped (pane switched documents); allow retry.
-			translationAutoStartedRef.current = false;
-			hadLayoutRegionsRef.current = false;
-		}
-		if (!hasRegions) return;
-		if (translationAutoStartedRef.current) return;
-		// Hydrate already painted cached translations (or a running job).
-		if (layoutTranslateActive || layoutTranslateRunning) {
-			translationAutoStartedRef.current = true;
-			return;
-		}
-		// Give the sidecar read time to land before starting network work.
-		const timer = window.setTimeout(() => {
-			if (translationAutoStartedRef.current) return;
-			if (
-				layoutTranslateActiveRef.current ||
-				layoutTranslateRunningRef.current
-			) {
-				translationAutoStartedRef.current = true;
-				return;
-			}
-			translationAutoStartedRef.current = true;
-			toggleLayoutTranslate();
-		}, 250);
-		return () => window.clearTimeout(timer);
-	}, [
-		translationPane,
-		layoutRawRegions,
-		layoutTranslateActive,
-		layoutTranslateRunning,
-		toggleLayoutTranslate,
-	]);
 
 	// Drag-select and pin cards suppress ephemeral link previews so the pointer
 	// cannot stack cards while sweeping across citation / crossref hit targets
@@ -1571,19 +1873,31 @@ function PdfViewerInner({
 
 	useEffect(() => {
 		return subscribeLinkPreviewDrag(() => {
+			linkHoverIntent.cancel();
+			urlHoverIntent.cancel();
 			clearCitationPreview();
 			clearCrossrefPreview();
 			clearLinkUrlTip();
 		});
-	}, [clearCitationPreview, clearCrossrefPreview, clearLinkUrlTip]);
+	}, [
+		linkHoverIntent,
+		urlHoverIntent,
+		clearCitationPreview,
+		clearCrossrefPreview,
+		clearLinkUrlTip,
+	]);
 
 	useEffect(() => {
 		if (!suppressLinkPreviews) return;
+		linkHoverIntent.cancel();
+		urlHoverIntent.cancel();
 		clearCitationPreview();
 		clearCrossrefPreview();
 		clearLinkUrlTip();
 	}, [
 		suppressLinkPreviews,
+		linkHoverIntent,
+		urlHoverIntent,
 		clearCitationPreview,
 		clearCrossrefPreview,
 		clearLinkUrlTip,
@@ -1592,33 +1906,44 @@ function PdfViewerInner({
 	const handleLinkHover = useCallback(
 		(link: PdfLinkAnnoObject | null, clientPoint?: ScreenPoint | null) => {
 			if (suppressLinkPreviews || linkPreviewDragActive()) {
+				linkHoverIntent.cancel();
+				urlHoverIntent.cancel();
 				clearCitationPreview();
 				clearCrossrefPreview();
 				clearLinkUrlTip();
 				return;
 			}
-			handleCitationLinkHover(link, clientPoint);
-			handleCrossrefLinkHover(link, clientPoint);
+			if (!link) {
+				linkHoverIntent.leave();
+				return;
+			}
+			linkHoverIntent.enter({ link, clientPoint });
 		},
 		[
 			suppressLinkPreviews,
+			linkHoverIntent,
+			urlHoverIntent,
 			clearCitationPreview,
 			clearCrossrefPreview,
 			clearLinkUrlTip,
-			handleCitationLinkHover,
-			handleCrossrefLinkHover,
 		],
 	);
 
 	const handleLinkUrlHover = useCallback(
 		(url: string | null, clientPoint?: ScreenPoint | null) => {
 			if (suppressLinkPreviews || linkPreviewDragActive()) {
+				urlHoverIntent.cancel();
 				clearLinkUrlTip();
 				return;
 			}
-			hoverLinkUrl(url, clientPoint);
+			const trimmed = url?.trim() ?? "";
+			if (!trimmed || !clientPoint) {
+				urlHoverIntent.leave();
+				return;
+			}
+			urlHoverIntent.enter({ url: trimmed, clientPoint });
 		},
-		[suppressLinkPreviews, clearLinkUrlTip, hoverLinkUrl],
+		[suppressLinkPreviews, urlHoverIntent, clearLinkUrlTip],
 	);
 
 	// ---- Visual marks ----
@@ -1739,6 +2064,7 @@ function PdfViewerInner({
 		openCard,
 		openEditorForAnnotation,
 		beginRailEdit,
+		previewComment: setHoveredCommentId,
 		annotationCap,
 		docId,
 		deleteHighlightAnnotation,
@@ -1793,75 +2119,80 @@ function PdfViewerInner({
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [docId, elementSelecting, closeSelectionMenu]);
 
-	usePdfSentenceInteraction(docId, hostRef, (sentence, event) => {
-		const doc = docCapRef.current?.getDocument(docId);
-		// The document manager can still be opening. Fall back to the rendered
-		// page box so the source pane's double-click is not a no-op.
-		const zoom = zoomRef.current > 0 ? zoomRef.current : 1;
-		const sizeFor = (pageIndex: number) => {
-			const size = doc?.pages[pageIndex]?.size;
-			if (size) return size;
-			const box = pageElByIndex(
-				hostRef.current,
-				pageIndex,
-			)?.getBoundingClientRect();
-			return box && box.width > 0 && box.height > 0
-				? { width: box.width / zoom, height: box.height / zoom }
-				: null;
-		};
-		const pages = [
-			...new Set(sentence.members.map((member) => member.pageIndex)),
-		].flatMap((pageIndex) => {
-			const size = sizeFor(pageIndex);
-			if (!size) return [];
-			return formattedSelectionPage(
-				pageIndex,
-				sentence.members
-					.filter((member) => member.pageIndex === pageIndex)
-					.flatMap((member) => member.rects),
-				size,
+	usePdfSentenceInteraction(
+		docId,
+		hostRef,
+		(sentence, event) => {
+			const doc = docCapRef.current?.getDocument(docId);
+			// The document manager can still be opening. Fall back to the rendered
+			// page box so the source pane's double-click is not a no-op.
+			const zoom = zoomRef.current > 0 ? zoomRef.current : 1;
+			const sizeFor = (pageIndex: number) => {
+				const size = doc?.pages[pageIndex]?.size;
+				if (size) return size;
+				const box = pageElByIndex(
+					hostRef.current,
+					pageIndex,
+				)?.getBoundingClientRect();
+				return box && box.width > 0 && box.height > 0
+					? { width: box.width / zoom, height: box.height / zoom }
+					: null;
+			};
+			const pages = [
+				...new Set(sentence.members.map((member) => member.pageIndex)),
+			].flatMap((pageIndex) => {
+				const size = sizeFor(pageIndex);
+				if (!size) return [];
+				return formattedSelectionPage(
+					pageIndex,
+					sentence.members
+						.filter((member) => member.pageIndex === pageIndex)
+						.flatMap((member) => member.rects),
+					size,
+				);
+			});
+			const rects = sentence.members
+				.filter((member) => member.pageIndex === sentence.pageIndex)
+				.flatMap((member) => member.rects);
+			// Page-fraction rects are enough for the toolbar anchor, so a missing
+			// document size only disables highlight creation, not the menu.
+			const anchor =
+				anchorFromEmbedSelection(
+					pages,
+					sentence.quote,
+					sizeFor,
+					"selection",
+					sentence.pageIndex,
+				) ??
+				(rects.length
+					? {
+							page: sentence.pageIndex + 1,
+							rects,
+							quote: sentence.quote,
+							trigger: "selection" as const,
+						}
+					: null);
+			const bounds = selectionBoundsOnScreen(
+				pageElByIndex(hostRef.current, sentence.pageIndex),
+				rects,
 			);
-		});
-		const rects = sentence.members
-			.filter((member) => member.pageIndex === sentence.pageIndex)
-			.flatMap((member) => member.rects);
-		// Page-fraction rects are enough for the toolbar anchor, so a missing
-		// document size only disables highlight creation, not the menu.
-		const anchor =
-			anchorFromEmbedSelection(
+			if (!anchor || !bounds) return;
+			selectionCap?.clear(docId);
+			holdLayoutSentenceHover(docId);
+			setSelectionMenu({
+				anchor,
 				pages,
-				sentence.quote,
-				sizeFor,
-				"selection",
-				sentence.pageIndex,
-			) ??
-			(rects.length
-				? {
-						page: sentence.pageIndex + 1,
-						rects,
-						quote: sentence.quote,
-						trigger: "selection" as const,
-					}
-				: null);
-		const bounds = selectionBoundsOnScreen(
-			pageElByIndex(hostRef.current, sentence.pageIndex),
-			rects,
-		);
-		if (!anchor || !bounds) return;
-		selectionCap?.clear(docId);
-		holdLayoutSentenceHover(docId);
-		setSelectionMenu({
-			anchor,
-			pages,
-			screen: {
-				x: (bounds.left + bounds.right) / 2,
-				y: bounds.top,
-				top: bounds.top,
-				bottom: bounds.bottom,
-				cursorX: event.clientX,
-			},
-		});
-	});
+				screen: {
+					x: (bounds.left + bounds.right) / 2,
+					y: bounds.top,
+					top: bounds.top,
+					bottom: bounds.bottom,
+					cursorX: event.clientX,
+				},
+			});
+		},
+		{ enabled: hoverRegions !== null },
+	);
 
 	// ---- Selection action menu ----
 
@@ -1932,6 +2263,27 @@ function PdfViewerInner({
 	]);
 
 	// Keep the clicked selection while focusing the comment editor clears it.
+	// After a note is confirmed, the rail shows where it landed for a moment.
+	const [railLanding, setRailLanding] = useState<{
+		page: number;
+	} | null>(null);
+	useEffect(() => {
+		if (!railLanding) return;
+		// A press or a scroll is reading intent elsewhere: tuck the rail away.
+		const leave = (event: Event) => {
+			if ((event.target as Element | null)?.closest?.("[data-pdf-chrome]"))
+				return;
+			setRailLanding(null);
+		};
+		const timer = setTimeout(() => setRailLanding(null), RAIL_LANDING_MS);
+		document.addEventListener("pointerdown", leave, true);
+		document.addEventListener("wheel", leave, { capture: true, passive: true });
+		return () => {
+			clearTimeout(timer);
+			document.removeEventListener("pointerdown", leave, true);
+			document.removeEventListener("wheel", leave, true);
+		};
+	}, [railLanding]);
 	const [selectionCommentDraft, setSelectionCommentDraft] =
 		useState<SelectionCommentDraft | null>(null);
 	const selectionCommentDraftRef = useRef(selectionCommentDraft);
@@ -1947,16 +2299,34 @@ function PdfViewerInner({
 		}
 	}, [isRemotePaper, plainViewer, selectionCommentKeyValue]);
 
-	const beginSelectionComment = useCallback((draft: SelectionCommentDraft) => {
-		selectionCommentEngagedRef.current = true;
-		setSelectionCommentDraft(draft);
-	}, []);
+	const beginSelectionComment = useCallback(
+		(draft: SelectionCommentDraft) => {
+			selectionCommentEngagedRef.current = true;
+			setRailLanding(null);
+			// The editor opens where the saved note's gutter pin will sit, so
+			// it follows the same placement rule (and the same page text).
+			setSelectionCommentDraft(
+				draft.rects?.length
+					? {
+							...draft,
+							pin: pinFromRects(
+								draft.rects,
+								pageTextMapRef.current.get(draft.page - 1),
+							),
+						}
+					: draft,
+			);
+		},
+		[pageTextMapRef],
+	);
 
 	const handleMenuNote = useCallback(
 		(shape: PdfTextMarkupKind = "highlight") => {
 			const menu = selectionMenuRef.current;
 			if (!menu?.pages.length || isRemotePaper || plainViewer) return;
 			const visible = selectionAnchorFromVisible(menu.visiblePages ?? []);
+			// A translation-overlay selection is visible through its own boxes.
+			const shown = menu.visiblePages?.at(-1);
 			beginSelectionComment({
 				page: visible?.page ?? menu.anchor.page,
 				anchorY: visible?.anchorY ?? menu.anchor.rects[0]?.y ?? 0,
@@ -1964,6 +2334,7 @@ function PdfViewerInner({
 				shape,
 				pages: menu.pages,
 				visiblePages: menu.visiblePages,
+				rects: shown?.rects.length ? shown.rects : menu.anchor.rects,
 			});
 			closeSelectionMenu();
 		},
@@ -1977,6 +2348,7 @@ function PdfViewerInner({
 	const handleDismissSelectionComment = useCallback(() => {
 		selectionCommentEngagedRef.current = false;
 		setSelectionCommentDraft(null);
+		setRailLanding(null);
 		closeSelectionMenu();
 	}, [closeSelectionMenu]);
 
@@ -1988,6 +2360,10 @@ function PdfViewerInner({
 			setSelectionCommentDraft(null);
 			closeSelectionMenu();
 			if (!draft) return;
+			// Only the rail has a landing spot to show; a gutter note is its pin.
+			if (commentDisplay === "rail") {
+				setRailLanding({ page: draft.page });
+			}
 			if (draft.visualRegion) {
 				const region = draft.visualRegion;
 				void captureRegion(draft.page - 1, region).then(
@@ -2010,6 +2386,7 @@ function PdfViewerInner({
 			);
 		},
 		[
+			commentDisplay,
 			captureRegion,
 			saveVisualNote,
 			handleCommitSelectionNote,
@@ -2081,8 +2458,8 @@ function PdfViewerInner({
 		deleteVisualTraceById,
 		deleteHighlightAnnotation,
 		toggleElementSelection,
-		// Dual-pane aware — ⌥A and the toolbar Languages button share this path.
-		toggleLayoutTranslate: handleToggleLayoutTranslateWithDualPane,
+		// ⌥A toggles 原文 / 译文; 对照 is entered from the toolbar switch.
+		toggleLayoutTranslate: handleToggleTranslationView,
 	});
 
 	const {
@@ -2198,14 +2575,12 @@ function PdfViewerInner({
 			selectableRegionsByPage,
 			rawRegionsByPage,
 			layoutOverlayVisible,
-			layoutTranslateItemsByPage:
-				translationPane || !dualPaneTranslate
-					? layoutTranslateItemsByPage
-					: new Map(),
-			layoutTranslatePageStateByPage:
-				translationPane || !dualPaneTranslate
-					? layoutTranslatePageStateByPage
-					: new Map(),
+			layoutTranslateItemsByPage: showTranslatedPages
+				? layoutTranslateItemsByPage
+				: new Map(),
+			layoutTranslatePageStateByPage: showTranslatedPages
+				? layoutTranslatePageStateByPage
+				: new Map(),
 			sentenceRectsByItemId,
 			linkInkByKey,
 			glyphRunsByPage,
@@ -2219,8 +2594,7 @@ function PdfViewerInner({
 			selectionStartPageIndex,
 			layoutTranslateItemsByPage,
 			layoutTranslatePageStateByPage,
-			translationPane,
-			dualPaneTranslate,
+			showTranslatedPages,
 			sentenceRectsByItemId,
 			linkInkByKey,
 			glyphRunsByPage,
@@ -2231,11 +2605,19 @@ function PdfViewerInner({
 		() => ({
 			elementSelecting,
 			insetCommentCards,
+			commentDisplay,
 			translationOnly,
 			plainViewer,
-			sentencePairing: true,
+			sentencePairing: readingSentenceLayer,
 		}),
-		[elementSelecting, translationOnly, plainViewer, insetCommentCards],
+		[
+			elementSelecting,
+			translationOnly,
+			plainViewer,
+			insetCommentCards,
+			commentDisplay,
+			readingSentenceLayer,
+		],
 	);
 
 	const handleCopyCommentLink = useCallback(
@@ -2292,6 +2674,39 @@ function PdfViewerInner({
 		[handleVisualAddToChatById, paperAbsPath, paperRelPath],
 	);
 
+	// Page tags stay available in every view, but they must not toggle a hidden
+	// overlay that is not painted. 原文 first reveals 译文; 对照's source pane has
+	// no overlay at all, so its tags defer to the translation pane.
+	const handleTogglePageTranslate = useCallback(
+		(pageIndex: number) => {
+			if (viewMode === "dual") return;
+			if (viewMode === "original") {
+				setSingleViewMode("translated");
+				writePdfViewMode(paperKey, "translated");
+				showLayoutTranslate();
+				const pageHasTranslation = (
+					layoutTranslateItemsByPage.get(pageIndex) ?? []
+				).some((item) => Boolean(item.translated?.trim()));
+				// The tag is entering 译文. A page that already has text reveals
+				// the view and fills the other missing blocks; an untranslated
+				// page still starts that page only.
+				if (pageHasTranslation) {
+					ensureLayoutTranslate({ completePending: true });
+					return;
+				}
+			}
+			togglePageLayoutTranslate(pageIndex);
+		},
+		[
+			viewMode,
+			paperKey,
+			showLayoutTranslate,
+			layoutTranslateItemsByPage,
+			ensureLayoutTranslate,
+			togglePageLayoutTranslate,
+		],
+	);
+
 	const pageHandlers = useMemo<PdfPageHandlers>(
 		() => ({
 			onOpenPin: handleOpenPin,
@@ -2301,7 +2716,7 @@ function PdfViewerInner({
 			onTextLinkActivate: openExternalUrl,
 			onCitationHover: handleLinkHover,
 			onLinkUrlHover: handleLinkUrlHover,
-			onTogglePageLayoutTranslate: togglePageLayoutTranslate,
+			onTogglePageLayoutTranslate: handleTogglePageTranslate,
 			onRetryPageLayoutTranslate: retryPageLayoutTranslate,
 			onDeleteHighlightAnnotation: handleDeleteHighlightAnnotation,
 			onEditHighlightAnnotation: handleEditHighlightAnnotation,
@@ -2315,6 +2730,12 @@ function PdfViewerInner({
 			onAddCommentToChat: handleAddCommentToChat,
 			onHoverComment: (comment) => setHoveredCommentId(comment.id),
 			onLeaveComment: () => setHoveredCommentId(null),
+			onLeavePin: (pin) => {
+				// A note pin previews a comment card on top of the shared
+				// hover surface, which every pin releases the same way.
+				if (pin.kind === "annotate") setHoveredCommentId(null);
+				scheduleHoverHide();
+			},
 			onCommitSelectionComment: handleCommitSelectionComment,
 			onSelectionCommentActiveChange: handleSelectionCommentActiveChange,
 			onDismissSelectionComment: handleDismissSelectionComment,
@@ -2326,7 +2747,7 @@ function PdfViewerInner({
 			handleCitationLinkActivate,
 			handleLinkHover,
 			handleLinkUrlHover,
-			togglePageLayoutTranslate,
+			handleTogglePageTranslate,
 			retryPageLayoutTranslate,
 			handleDeleteHighlightAnnotation,
 			handleEditHighlightAnnotation,
@@ -2338,7 +2759,6 @@ function PdfViewerInner({
 			handleCopyCommentLink,
 			handleCopyCommentEmbed,
 			handleAddCommentToChat,
-			setHoveredCommentId,
 			handleCommitSelectionComment,
 			handleSelectionCommentActiveChange,
 			handleDismissSelectionComment,
@@ -2350,6 +2770,10 @@ function PdfViewerInner({
 	 * scroller-layout-only re-render (which calls this for every mounted page)
 	 * can bail out instead of rebuilding ten page subtrees.
 	 */
+	const tabletInk = useTabletInk(
+		paperAbsPath,
+		!translationOnly && !plainViewer,
+	);
 	const renderPage = useCallback(
 		({ pageIndex, width, height, rotatedWidth, rotatedHeight }: PageLayout) => (
 			<PdfPageLayers
@@ -2357,6 +2781,7 @@ function PdfViewerInner({
 				onBookmarkPage={bookmarkEditor.canEdit ? handleBookmarkPage : undefined}
 				pageBookmarked={bookmarkedPages.has(pageIndex)}
 				annotationSource={paperRelPath ?? paperAbsPath ?? undefined}
+				tabletInk={tabletInk.path && !elementSelecting ? tabletInk : undefined}
 				docId={docId}
 				pageIndex={pageIndex}
 				reflowDocumentId={reflowDisplayDocument?.id}
@@ -2381,6 +2806,8 @@ function PdfViewerInner({
 		),
 		[
 			docId,
+			tabletInk,
+			elementSelecting,
 			paperRelPath,
 			paperAbsPath,
 			searchDocumentId,
@@ -2407,7 +2834,7 @@ function PdfViewerInner({
 		hostRef,
 		scrollRef,
 		scrollReady,
-		sticky: showOutline || showReferences || showFigures || findOpen,
+		sticky: activePanel !== null || findOpen,
 	});
 
 	// ---- Floating card stack props ----
@@ -2452,9 +2879,9 @@ function PdfViewerInner({
 					children: [],
 				},
 			]);
-			if (!showOutline) handleToggleOutline();
+			if (!showOutline) openPanel("outline");
 		},
-		[t, canBookmark, bookmarkEditor, showOutline, handleToggleOutline],
+		[t, canBookmark, bookmarkEditor, showOutline, openPanel],
 	);
 	const handleBookmarkSelection = useCallback(() => {
 		if (!selectionMenu?.pages.length) return;
@@ -2464,6 +2891,9 @@ function PdfViewerInner({
 		);
 		closeSelectionMenu();
 	}, [selectionMenu, bookmarkSelection, closeSelectionMenu]);
+	const contributionPaperId = paperMeta?.id?.trim() || undefined;
+	const canMarkSelection =
+		!isRemotePaper && !plainViewer && Boolean(selectionMenu?.pages.length);
 	// Writing PDFs: jump from the selection to its LaTeX, or hand it to the
 	// Agent with a rewrite request.
 	const writingSelection = syncTexScope === "writing" && Boolean(texRootPath);
@@ -2493,9 +2923,6 @@ function PdfViewerInner({
 		pageSize: magicPageSize,
 		closeSelectionMenu,
 	});
-	const contributionPaperId = paperMeta?.id?.trim() || undefined;
-	const canMarkSelection =
-		!isRemotePaper && !plainViewer && Boolean(selectionMenu?.pages.length);
 	const cardSelectionMenu = useMemo(
 		() => ({
 			state: selectionMenu,
@@ -2630,7 +3057,8 @@ function PdfViewerInner({
 			onModeChange: handleTranslateModeChange,
 			streaming: translateStreaming,
 			error: translateError,
-			onOpenSettings: openTranslateSettings,
+			// The phone reader passes no opener: show no settings button there.
+			onOpenSettings: onOpenSettings ? openTranslateSettings : undefined,
 			onTogglePin:
 				paperAbsPath && activeTranslate?.rects.length
 					? handleToggleTranslatePin
@@ -2642,6 +3070,7 @@ function PdfViewerInner({
 			activeTranslate,
 			translateStreaming,
 			translateError,
+			onOpenSettings,
 			openTranslateSettings,
 			paperAbsPath,
 			handleToggleTranslatePin,
@@ -2712,58 +3141,44 @@ function PdfViewerInner({
 		requestFitWidth();
 	}, [pdfScrollStrategy]);
 
+	// A thumbnail jumps to its page and closes the rail: the panel overlays the
+	// reading surface, so leaving it open would cover the figure just jumped to.
+	const handleFiguresJump = useCallback(
+		(region: PdfLayoutRegion) => {
+			handleJumpToLayoutRegion(region);
+			closePanel();
+		},
+		[handleJumpToLayoutRegion, closePanel],
+	);
+
 	return (
 		<div
 			ref={hostRef}
 			data-pdf-root
-			className="relative flex h-full min-h-0 w-full select-none flex-col"
+			data-sentence-hover={pdfSentenceHover ? undefined : "off"}
+			className="content-arrive relative flex h-full min-h-0 w-full select-none flex-col"
 		>
 			{!translationOnly && !immersiveReading && (
 				<PdfLeftToolbar
 					canEditBookmarks={bookmarkEditor.canEdit}
 					outline={outline}
-					showOutline={showOutline}
-					onToggleOutline={handleToggleOutline}
+					activePanel={activePanel}
+					onTogglePanel={togglePanel}
 					paperPath={paperRelPath}
-					showReferences={showReferences}
-					onToggleReferences={handleToggleReferences}
-					showFigures={showFigures}
-					onToggleFigures={handleToggleFigures}
 					visible={leftChromeVisible}
+					registerCommands={isActive && !insetCommentCards}
+					onToggleEraser={
+						tabletInk.path
+							? () => tabletInk.setEraser((current) => !current)
+							: undefined
+					}
+					eraser={tabletInk.eraser}
 					isRemotePaper={isRemotePaper}
 					plainViewer={plainViewer}
 				/>
 			)}
 			{!translationOnly && !immersiveReading && jumpBackTarget && (
 				<PdfJumpBackChip onGoBack={goBackToJumpOrigin} />
-			)}
-			{!translationOnly && !immersiveReading && (
-				<PdfOutlinePanel
-					editor={bookmarkEditor}
-					currentPage={currentPage}
-					outline={outline}
-					showOutline={showOutline}
-					onGoToPage={handleGoToPage}
-				/>
-			)}
-			{!translationOnly && !immersiveReading && (
-				<PdfReferencesPanel
-					vaultPath={vaultPath}
-					paperPath={paperRelPath}
-					showReferences={showReferences}
-				/>
-			)}
-			{!translationOnly && !plainViewer && !immersiveReading && (
-				<PdfFiguresPanel
-					documentId={docId}
-					paperAbsPath={paperAbsPath}
-					paperRelPath={paperRelPath}
-					showFigures={showFigures}
-					isRemotePaper={isRemotePaper}
-					onAnalyze={handleAnalyzeLayout}
-					onJump={handleJumpToLayoutRegion}
-					onRenderThumb={handleRenderLayoutThumb}
-				/>
 			)}
 			{!translationOnly && (
 				<PdfFindBar
@@ -2775,28 +3190,28 @@ function PdfViewerInner({
 					activeResultIndex={findActiveIndex}
 					onFindNext={handleFindNext}
 					onFindPrev={handleFindPrev}
-					onSelectMatch={handleSelectFindMatch}
 					onClose={handleCloseFind}
 				/>
 			)}
-			{!translationOnly && !plainViewer && (
+			{!translationOnly && !plainViewer && !immersiveReading && (
 				<PdfToolbar
-					presented={!immersiveReading || immersiveChrome || elementSelecting}
 					onExportTranslatedPdf={reflowReady ? exportTranslatedPdf : undefined}
-					elementSelecting={elementSelecting}
-					elementSelectionAvailable={selectableRegionsByPage.size > 0}
 					engine={engine}
-					onToggleElementSelection={toggleElementSelection}
 					layoutTranslateRunning={layoutTranslateRunning}
 					layoutTranslatePreparing={layoutTranslatePreparing}
 					layoutTranslateWaiting={layoutTranslateWaiting}
 					layoutTranslateQueued={layoutTranslateQueued}
-					layoutTranslateActive={layoutTranslateActive}
-					layoutTranslateLabel={layoutTranslateLabel}
+					viewMode={viewMode}
+					onSelectViewMode={handleSelectViewMode}
+					canCompare={
+						Boolean(onOpenTranslationTab) &&
+						Boolean(paperAbsPath) &&
+						isWorkspaceDoc
+					}
 					layoutTranslatePartial={layoutTranslatePartial}
 					layoutTranslateProgress={layoutTranslateProgress}
 					layoutTranslatePageCounts={layoutTranslatePageCounts}
-					onToggleLayoutTranslate={handleToggleLayoutTranslateWithDualPane}
+					onToggleLayoutTranslate={stopLayoutTranslateWithTypeset}
 					isRemotePaper={isRemotePaper}
 					onImportToLibrary={handleImportToLibrary}
 					importBusy={importBusy}
@@ -2810,18 +3225,20 @@ function PdfViewerInner({
 			<DockviewViewport
 				documentId={docId}
 				hostRef={hostRef}
-				className="agentero-scroll-both min-h-0 min-w-0 flex-1"
+				className="min-h-0 min-w-0 flex-1"
 				onClickCapture={(event) => {
 					const target = event.target;
-					// Observe the reading surface without swallowing its click. Portaled
-					// menus and page controls keep their own interaction unchanged.
+					// Observe the reading surface without swallowing its click. A
+					// click on the pages dismisses whichever left rail is open (same
+					// for outline / references / figures); portaled menus, cards and
+					// page controls keep their own interaction unchanged.
 					if (
-						showOutline &&
+						activePanel &&
 						target instanceof Element &&
 						event.currentTarget.contains(target) &&
 						!target.closest("[data-pdf-chrome]")
 					)
-						toggleOutline();
+						closePanel();
 				}}
 			>
 				<WheelZoomHandler docId={docId} />
@@ -2847,18 +3264,27 @@ function PdfViewerInner({
 					active={isActive}
 					hostRef={hostRef}
 					allowLeftDrag={!translationOnly}
+					onMiddleClick={(target, point) =>
+						reportLayoutSourcePeekPress(docId, target, point)
+					}
 				/>
-				{!translationOnly && !plainViewer && !immersiveReading ? (
+				{!translationOnly &&
+				!plainViewer &&
+				!immersiveReading &&
+				commentDisplay === "rail" ? (
 					<RailPeek
 						hostRef={hostRef}
 						railWidth={COMMENT_RAIL_WIDTH_PX}
 						hasCommentsOnPage={hasCommentsOnPage}
 						hoveredCommentId={hoveredCommentId}
+						// A confirmed note reveals the rail once its card exists: the
+						// highlight lands in the same batch, a visual crop a moment later.
 						revealPage={
-							selectionCommentDraft?.page ??
-							(railEdit ? railEdit.pageIndex + 1 : null)
+							(railLanding && hasCommentsOnPage(railLanding.page)
+								? railLanding.page
+								: null) ?? (railEdit ? railEdit.pageIndex + 1 : null)
 						}
-						holdOpen={Boolean(railEdit || selectionCommentDraft)}
+						holdOpen={Boolean(railEdit || railLanding)}
 					/>
 				) : null}
 				<ActiveCardScrollSync
@@ -2871,13 +3297,13 @@ function PdfViewerInner({
 				    the zoom on a single mouse notch, and its enablePinch only covers
 				    touch devices. */}
 				<ZoomGestureWrapper documentId={docId} enableWheel={false}>
-					<GlobalPointerProvider documentId={docId}>
+					<GlobalPointerProvider documentId={docId} data-pdf-global-pointer>
 						<PdfScroller documentId={docId} renderPage={renderPage} />
 					</GlobalPointerProvider>
 				</ZoomGestureWrapper>
 			</DockviewViewport>
 
-			{!translationOnly && elementSelecting ? (
+			{!translationOnly && !immersiveReading && elementSelecting ? (
 				<LayoutElementActions
 					docId={docId}
 					docCap={docCap}
@@ -2894,28 +3320,15 @@ function PdfViewerInner({
 				/>
 			) : null}
 
-			{!translationOnly && (
+			{!translationOnly && !immersiveReading && (
 				<PdfCardStack
 					selectionMenu={cardSelectionMenu}
-					citationPreview={
-						immersiveReading
-							? { ...cardCitationPreview, state: null }
-							: cardCitationPreview
-					}
-					crossrefPreview={
-						immersiveReading
-							? { ...cardCrossrefPreview, state: null }
-							: cardCrossrefPreview
-					}
-					linkUrlTip={
-						immersiveReading
-							? { ...cardLinkUrlTip, state: null }
-							: cardLinkUrlTip
-					}
+					citationPreview={cardCitationPreview}
+					crossrefPreview={cardCrossrefPreview}
+					linkUrlTip={cardLinkUrlTip}
 					cardScreen={cardScreen}
 					onCardHoverEnter={markCardHoverEnter}
 					onCardHoverLeave={scheduleHoverHide}
-					paperPath={paperRelPath ?? undefined}
 					ask={cardAsk}
 					translate={cardTranslate}
 					visual={cardVisual}
@@ -2936,11 +3349,50 @@ function PdfViewerInner({
 					zoomLevel={zoomLevel}
 					onZoomChange={handleZoomSliderChange}
 					onFitWidth={handleFitWidth}
+					elementSelecting={elementSelecting}
+					elementSelectionAvailable={selectableRegionsByPage.size > 0}
+					elementSelectionDisabled={!engine}
+					onToggleElementSelection={
+						plainViewer || immersiveReading || isRemotePaper
+							? undefined
+							: toggleElementSelection
+					}
 					isRemotePaper={isRemotePaper}
 					presented={!immersiveReading || immersiveChrome}
 					onExitImmersive={immersiveReading ? exitImmersiveReading : undefined}
 				/>
 			)}
+
+			{/* Left rails paint last: they are full-height overlays, so they cover
+			    the bottom page / zoom bar and the jump-back chip instead of
+			    reserving a lane for them. One slot, so at most one is mounted. */}
+			{!translationOnly && !immersiveReading && activePanel === "outline" && (
+				<PdfOutlinePanel
+					editor={bookmarkEditor}
+					currentPage={currentPage}
+					outline={outline}
+					onGoToPage={handleGoToPage}
+				/>
+			)}
+			{!translationOnly &&
+				!immersiveReading &&
+				activePanel === "references" && (
+					<PdfReferencesPanel vaultPath={vaultPath} paperPath={paperRelPath} />
+				)}
+			{!translationOnly &&
+				!plainViewer &&
+				!immersiveReading &&
+				activePanel === "figures" && (
+					<PdfFiguresPanel
+						documentId={docId}
+						paperAbsPath={paperAbsPath}
+						paperRelPath={paperRelPath}
+						isRemotePaper={isRemotePaper}
+						onAnalyze={handleAnalyzeLayout}
+						onJump={handleFiguresJump}
+						onRenderThumb={handleRenderLayoutThumb}
+					/>
+				)}
 		</div>
 	);
 }

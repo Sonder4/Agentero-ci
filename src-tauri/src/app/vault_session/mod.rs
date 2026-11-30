@@ -33,6 +33,7 @@ impl VaultHolders {
         Self::default()
     }
 
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pub fn holder_count(&self, key: &str) -> usize {
         self.lock().get(key).map_or(0, |labels| labels.len())
     }
@@ -42,6 +43,7 @@ impl VaultHolders {
         self.lock().keys().cloned().collect()
     }
 
+    #[cfg(not(target_os = "ios"))]
     pub fn holds(&self, key: &str, label: &str) -> bool {
         self.lock()
             .get(key)

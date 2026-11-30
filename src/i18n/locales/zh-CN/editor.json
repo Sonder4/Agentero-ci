@@ -366,5 +366,11 @@
 		"preview": "HTML 预览",
 		"closePreview": "关闭预览",
 		"placeholder": "<div align=\"center\">…</div>"
+	},
+	"openWith": {
+		"openWith": "打开方式",
+		"more": "更多打开方式",
+		"reveal": "在文件管理器中显示",
+		"fileManager": "文件管理器"
 	}
 }

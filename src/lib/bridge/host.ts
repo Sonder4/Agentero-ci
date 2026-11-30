@@ -1,3 +1,4 @@
+import { type BridgeConnectionPath, connectionPath } from "@/lib/bridge/path";
 import {
 	type BridgeDevice as BridgeDeviceWire,
 	type BridgeStatus as BridgeStatusWire,
@@ -14,9 +15,13 @@ export type BridgeStatus = {
 	hostName?: string;
 	vaultPath?: string;
 	activeConnections: number;
+	connections: BridgeConnectionPath[];
 	pendingPairings: PairingRequest[];
 	lastError?: string;
 };
+
+/** Relay the desktop Host registers with when mobile access starts. */
+export const DEFAULT_BRIDGE_RELAY = "de.rune.ing:2054";
 
 export type BridgeOfferResult = { url: string };
 
@@ -45,6 +50,9 @@ function statusFromWire(status: BridgeStatusWire): BridgeStatus {
 		hostName: status.hostName ?? undefined,
 		vaultPath: status.vaultPath ?? undefined,
 		activeConnections: status.activeConnections,
+		connections: status.connections.map((c) =>
+			connectionPath(c.path, c.rttMs, c.id),
+		),
 		pendingPairings: status.pendingPairings,
 		lastError: status.lastError ?? undefined,
 	};

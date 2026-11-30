@@ -92,6 +92,7 @@ jobs:
           - platform: ubuntu-24.04-arm
           - platform: windows-latest
             msvc_arch: x64
+            tauri_args: --config src-tauri/tauri.embedding.windows-x64.json
           # Native ARM64 runner; NSIS is the only bundle target Tauri supports
           # for aarch64 Windows (MSI requires WiX x86/x64). The installer itself
           # stays x86 and runs under Windows 11 emulation; the app is ARM64.
@@ -201,6 +202,10 @@ jobs:
           if [[ -n "$TEAM" && ${#TEAM} -ge 3 ]]; then
             echo "APPLE_TEAM_ID=${TEAM}" >> "$GITHUB_ENV"
           fi
+
+      - name: Stage Windows x64 embedding runtime
+        if: matrix.msvc_arch == 'x64'
+        run: node scripts/prepare-embedding-runtime.mjs
 
       - name: Build Tauri installers
         uses: tauri-apps/tauri-action@v1
@@ -318,88 +323,17 @@ jobs:
 
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
-      - name: Setup Java
-        if: steps.signing-config.outputs.ready == 'true'
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Install Android NDK
-        if: steps.signing-config.outputs.ready == 'true'
-        env:
-          NDK_VERSION: ${{ matrix.ndk }}
-        run: |
-          set -euo pipefail
-          # `yes` dies with SIGPIPE (141) once sdkmanager stops reading; under
-          # pipefail that would fail the step even when the install succeeded.
-          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" > /dev/null
-          echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
-
-      - name: Setup pnpm
-        if: steps.signing-config.outputs.ready == 'true'
-        uses: pnpm/action-setup@v4
-        with:
-          run_install: false
-
-      - name: Setup Node.js
-        if: steps.signing-config.outputs.ready == 'true'
-        uses: actions/setup-node@v5
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: Setup Rust
-        if: steps.signing-config.outputs.ready == 'true'
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}-linux-android
-
-      - name: Install frontend dependencies
-        if: steps.signing-config.outputs.ready == 'true'
-        run: pnpm install --frozen-lockfile
-
-      - name: Install release keystore
-        if: steps.signing-config.outputs.ready == 'true'
-        env:
-          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
-          echo "$ANDROID_KEYSTORE" | base64 --decode > "$KEYSTORE_PATH"
-          cat > src-tauri/gen/android/app/keystore.properties <<EOF
-          keyAlias=${ANDROID_KEY_ALIAS}
-          keyPassword=${ANDROID_KEY_PASSWORD}
-          storeFile=${KEYSTORE_PATH}
-          storePassword=${ANDROID_KEYSTORE_PASSWORD}
-          EOF
-
       - name: Build signed APK
         if: steps.signing-config.outputs.ready == 'true'
-        run: pnpm tauri android build --apk --target ${{ matrix.target }}
-
-      - name: Package APK
-        if: steps.signing-config.outputs.ready == 'true'
-        env:
-          TARGET: ${{ matrix.target }}
-        run: |
-          set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
-          SRC="src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk"
-          if [[ ! -f "$SRC" ]]; then
-            echo "::error::APK not found at ${SRC}"
-            exit 1
-          fi
-          OUT_DIR="dist-android"
-          mkdir -p "$OUT_DIR"
-          ASSET="Agentero_${VERSION}_${TARGET}.apk"
-          mv "$SRC" "${OUT_DIR}/${ASSET}"
-          (cd "$OUT_DIR" && sha256sum "$ASSET" > "${ASSET}.sha256")
-          echo "APK_ASSET=${OUT_DIR}/${ASSET}" >> "$GITHUB_ENV"
-          ls -la "$OUT_DIR"
+        uses: ./.github/actions/android-apk
+        with:
+          target: ${{ matrix.target }}
+          ndk: ${{ matrix.ndk }}
+          asset-version: ${{ github.ref_name }}
+          keystore: ${{ secrets.ANDROID_KEYSTORE }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
       - name: Upload APK to GitHub Release
         if: steps.signing-config.outputs.ready == 'true'

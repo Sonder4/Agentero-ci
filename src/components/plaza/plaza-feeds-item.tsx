@@ -140,7 +140,8 @@ export function PlazaFeedItemRow({
 										type="button"
 										variant="ghost"
 										size="icon-sm"
-										className="opacity-0 transition-opacity duration-150 ease-out group-hover:opacity-100 focus-visible:opacity-100"
+										className="opacity-0 transition-opacity duration-150 ease-out group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+										data-ui-action="plaza.feeds.item.openOriginal"
 										aria-label={t("plaza.feeds.openOriginal")}
 										onClick={(event) => {
 											event.stopPropagation();

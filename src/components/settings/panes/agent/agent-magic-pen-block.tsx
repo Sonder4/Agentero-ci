@@ -93,8 +93,10 @@ export function AgentMagicPenBlock() {
 				{t("agent.magicPen.hint")}
 			</p>
 			<SettingsGroup>
-				<div className="flex flex-col gap-4 px-3.5 py-3 sm:flex-row sm:items-start">
-					<div className="flex justify-center sm:order-last">
+				{/* Wheel preview sits above the list so the list keeps the full row
+				    width (side by side it squeezed the textareas to ~250px). */}
+				<div className="flex flex-col gap-3 px-3.5 py-3">
+					<div className="flex justify-center">
 						<MagicRingPreview
 							notes={shown}
 							highlight={
@@ -102,7 +104,7 @@ export function AgentMagicPenBlock() {
 							}
 						/>
 					</div>
-					<ol className="flex min-w-0 flex-1 flex-col gap-2">
+					<ol className="flex w-full min-w-0 flex-col gap-2">
 						{notes.map((note, index) => (
 							<MagicNoteRow
 								key={note.id}
@@ -167,7 +169,7 @@ function MagicNoteRow({
 			<Popover open={picking} onOpenChange={setPicking}>
 				<PopoverTrigger asChild>
 					<QuietIconButton
-						className="mt-0.5 size-7"
+						className="size-7 shrink-0"
 						aria-label={t("agent.magicPen.icon")}
 						title={t("agent.magicPen.icon")}
 						data-ui-action={`settings.quickNotes.iconPicker.${note.id}`}
@@ -208,18 +210,21 @@ function MagicNoteRow({
 				/>
 				<Textarea
 					value={note.instruction}
-					rows={2}
+					rows={1}
 					maxLength={1000}
 					aria-label={t("agent.magicPen.instruction")}
 					placeholder={t("agent.magicPen.instruction")}
 					data-ui-action={`settings.quickNotes.instruction.${note.id}`}
-					className="min-h-0 resize-y text-xs"
+					// Grows with its content (field-sizing-content from the base
+					// Textarea); no drag handle.
+					className="min-h-0 resize-none text-xs"
 					onChange={(event) => onChange({ instruction: event.target.value })}
 				/>
 			</div>
 			<QuietIconButton
 				tone="destructive"
-				className="mt-0.5 size-7"
+				// Same h-7 as the name input with no top offset: centers line up.
+				className="size-7 shrink-0"
 				aria-label={t("agent.magicPen.remove")}
 				title={t("agent.magicPen.remove")}
 				data-ui-action={`settings.quickNotes.remove.${note.id}`}

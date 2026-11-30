@@ -388,11 +388,26 @@ fn rewrite_html(html: &str) -> String {
     }
 }
 
+/// The bundled pdf.js viewer only reads cross-origin files (arXiv PDFs) when it
+/// runs on papers.cool or an opaque origin. Windows and Android serve this proxy
+/// from `http://agentero-coolpapers.localhost`, so the viewer stayed empty.
+fn rewrite_script(path: &str, script: &str) -> String {
+    if !path.ends_with("/pdf.js/web/viewer.mjs") {
+        return script.to_string();
+    }
+    script.replacen(
+        r#"const HOSTED_VIEWER_ORIGINS = ["null", "https://papers.cool"];"#,
+        r#"const HOSTED_VIEWER_ORIGINS = ["null", "https://papers.cool", "http://agentero-coolpapers.localhost", "https://agentero-coolpapers.localhost", "agentero-coolpapers://localhost"];"#,
+        1,
+    )
+}
+
 static SITE: SiteProxy = SiteProxy {
     label: "Cool Papers",
     origin: super::ORIGIN,
     user_agent: super::USER_AGENT,
     rewrite: rewrite_html,
+    rewrite_script: Some(rewrite_script),
 };
 
 pub fn handle(request: tauri::http::Request<Vec<u8>>, responder: tauri::UriSchemeResponder) {

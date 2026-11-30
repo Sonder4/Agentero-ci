@@ -145,11 +145,11 @@ export function WritingOutline({ texPath }: { texPath: string }) {
 											FILE_TREE_ROW_STATE,
 											section
 												? depth === 0
-													? "font-semibold text-[13px] text-foreground"
+													? "font-semibold text-sm text-foreground"
 													: depth === 1
 														? "font-medium text-muted-foreground text-xs"
-														: "font-normal text-[11px] text-muted-foreground/80"
-												: "font-normal text-[11px] text-muted-foreground/50",
+														: "font-normal text-caption text-muted-foreground/80"
+												: "font-normal text-caption text-muted-foreground/50",
 											section && depth === 0 && index > 0 && "mt-1.5",
 											current && FILE_TREE_ROW_SELECTED_STATE,
 										)}

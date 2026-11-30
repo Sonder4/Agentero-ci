@@ -703,20 +703,20 @@ export async function flushLayoutTranslateSidecar(
 	key: LayoutTranslateCacheKey,
 	items: readonly LayoutTranslateItem[],
 	options: LayoutTranslateWriteOptions = {},
-): Promise<void> {
-	if (!paperAbsPath) return;
+): Promise<boolean> {
+	if (!paperAbsPath) return false;
 	const pending = translateSidecarWriteTimers.get(paperAbsPath);
 	if (pending) clearTimeout(pending);
 	translateSidecarWriteTimers.delete(paperAbsPath);
 	const merged = mergePendingSidecarWrite(paperAbsPath, key, items, options);
 	pendingSidecarWrites.delete(paperAbsPath);
-	await writeLayoutTranslateSidecar(paperAbsPath, key, merged, options).catch(
-		(error) => {
-			logger.warn("layout translate cache write failed", {
-				error: errorText(error),
-			});
-		},
-	);
+	try {
+		await writeLayoutTranslateSidecar(paperAbsPath, key, merged, options);
+		return true;
+	} catch {
+		logger.warn("layout translate cache write failed");
+		return false;
+	}
 }
 
 /** Paint-relevant identity of one bucket slot (id, progress, partial text). */

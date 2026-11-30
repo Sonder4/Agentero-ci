@@ -11,7 +11,10 @@ const host = vi.hoisted(() => ({
 	listeners: [] as ((event: { payload: unknown }) => void)[],
 }));
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/core/tauri", () => ({
+	isTauri: () => true,
+	isTabletWorkspace: () => false,
+}));
 vi.mock("@tauri-apps/api/core", () => ({
 	Channel: class {},
 	invoke: async (command: string, args?: { settings: unknown }) => {

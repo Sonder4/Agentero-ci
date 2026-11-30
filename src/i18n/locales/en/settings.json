@@ -85,6 +85,7 @@
 		"doctor": "Doctor",
 		"keyboard": "Keyboard",
 		"remote-access": "Mobile access",
+		"computer-access": "Computer access",
 		"about": "About",
 		"quickSetup": "Quick setup wizard",
 		"featureTour": "Feature tour",
@@ -148,11 +149,39 @@
 		"save": "Save",
 		"saved": "Saved"
 	},
+	"computerAccess": {
+		"title": "Computer access",
+		"status": {
+			"label": "Status",
+			"checking": "Checking…",
+			"connected": "Connected",
+			"noVault": "Connected, Vault not open",
+			"disconnected": "Not connected",
+			"readFailed": "Couldn't read the connection status; showing the last known state."
+		},
+		"computer": "Computer",
+		"vault": "Vault",
+		"actions": "Connection",
+		"disconnect": "Disconnect",
+		"disconnectFailed": "Couldn't disconnect from the computer."
+	},
 	"remoteAccess": {
 		"title": "Mobile access",
-		"localVaultRequired": "Open a local Vault to provide mobile access.",
+		"localVaultRequired": "Open a Vault in the main window first, then turn on mobile access.",
 		"hostName": {
 			"label": "Computer name"
+		},
+		"vault": {
+			"sharing": "Sharing: {{name}}",
+			"willShare": "Will share: {{name}}",
+			"mismatch": "Sharing “{{shared}}”, but the main window has “{{current}}” open.",
+			"switch": "Switch to current Vault",
+			"mismatchRecent": "Sharing “{{shared}}”, but the most recent local Vault is “{{current}}”.",
+			"switchRecent": "Switch to the recent local Vault",
+			"remoteCurrent": "The current Vault is remote and can't be shared; the most recent local Vault will be shared instead: {{name}}",
+			"switchStopped": "Stopped sharing “{{name}}”, but couldn't start sharing the new Vault: {{error}}",
+			"switchRestored": "Couldn't switch Vaults; sharing “{{name}}” again: {{error}}",
+			"switchStoppedUnnamed": "Stopped sharing, but couldn't start sharing the new Vault: {{error}}"
 		},
 		"status": {
 			"online": "Online",
@@ -381,9 +410,25 @@
 			"hover": "Show on hover",
 			"always": "Always show",
 			"hidden": "Hidden"
+		},
+		"pdfSentenceHover": {
+			"label": "Sentence hover highlight",
+			"description": "Wash the sentence under the pointer and select it whole on double-click. Off selects a single word instead."
+		},
+		"pdfCommentDisplay": {
+			"label": "Annotation notes",
+			"description": "Cards beside the page, or a small pin per note that previews on hover.",
+			"rail": "Cards beside the page",
+			"gutter": "Pins in the margin"
 		}
 	},
 	"appearance": {
+		"tabletFullscreen": {
+			"label": "Fullscreen mode",
+			"always": "Always fullscreen",
+			"reading": "Fullscreen while reading",
+			"off": "Off"
+		},
 		"title": "Appearance",
 		"themeLabel": "Appearance",
 		"nightMode": {
@@ -486,6 +531,20 @@
 			"providerIdsPlaceholder": "my_proxy, openai"
 		},
 		"embedding": {
+			"local": {
+				"title": "Local embedding model",
+				"model": "Model GGUF path",
+				"projector": "Projector GGUF path (optional)",
+				"gpu": "Prefer GPU acceleration",
+				"loading": "Loading model…",
+				"ready": "Ready · {{dim}} dimensions",
+				"external": "Using configured external service",
+				"unavailable": "Local runtime unavailable",
+				"load": "Load model",
+				"cancel": "Cancel",
+				"useExternal": "Use external service",
+				"failed": "Could not update the local embedding model"
+			},
 			"section": "Embedding model",
 			"source": {
 				"label": "Source",
@@ -504,10 +563,10 @@
 			"test": "Test connection",
 			"testing": "Testing…",
 			"probeStatus": {
-				"idle": "Not tested yet",
+				"idle": "Not tested",
 				"probing": "Testing…",
-				"ok": "Reachable",
-				"failed": "Unreachable",
+				"ok": "Connected",
+				"failed": "Failed",
 				"unconfigured": "Not configured"
 			}
 		},
@@ -515,6 +574,7 @@
 		"desktopHint": "Run `pnpm tauri dev` to scan agents on this machine.",
 		"commonAgents": "Common agents",
 		"removeFromList": "Remove {{name}} from Agentero (keep installed)",
+		"enableAgent": "Show {{name}} in the sidebar and composer agent lists",
 		"restoreAgent": "Restore {{name}}",
 		"removedAgents": "Removed agents",
 		"commonAgentsHint": "If ACP fails, try configuring a proxy under General.",
@@ -582,6 +642,8 @@
 		"removeSuccess": "Removed {{name}}",
 		"badges": {
 			"default": "default",
+			"builtinReady": "Built-in · ready",
+			"builtinOff": "Built-in · off",
 			"agentInstalled": "Agent installed",
 			"agentMissing": "No agent",
 			"acpMissing": "No ACP",
@@ -723,11 +785,37 @@
 			"probeIdle": "Not checked yet",
 			"probeOk": "Available",
 			"probeFail": "Unavailable",
-			"probeProbing": "Checking availability…"
+			"probeProbing": "Checking availability…",
+			"googleapi": "Google Translate (API)",
+			"google": "Google Translate",
+			"bing": "Bing Translator (free)",
+			"googleNote": "Google Translate's free web endpoint. It is usually unreachable from mainland China without a proxy; set one up in Network settings first.",
+			"bingNote": "Unofficial Bing web endpoint. It depends on the page structure and may stop working or be rate-limited at any time.",
+			"needsKey": "Needs an API key",
+			"needsKeyAndRegion": "Needs an API key and region",
+			"needsKeyAndModel": "Needs an API key and model",
+			"test": "Test connection",
+			"testOk": "Translation service reachable",
+			"testFailed": "Translation service test failed"
 		},
 		"errors": {
 			"noBuiltinKey": "Built-in translation is not available in this build.",
 			"unreachable": "Could not reach the translation service. Check the network or pick another service in Translate settings.",
+			"unreachableReason": "Could not reach the translation service ({{reason}}). Check the network or pick another service in Translate settings, then try again.",
+			"transport": {
+				"connect_timeout": "connection not established in time (DNS, TCP or TLS)",
+				"timeout": "connected, but the service did not answer in time",
+				"certificate": "the service certificate is invalid or expired",
+				"refused": "connection refused",
+				"reset": "connection reset",
+				"unreachable": "network unreachable",
+				"eof": "connection closed",
+				"dns": "DNS lookup failed",
+				"tls": "TLS handshake failed",
+				"proxy": "proxy failed",
+				"connect": "connection failed",
+				"request": "request failed"
+			},
 			"terminology": "This service could not preserve the terminology. Choose another translation service and retry."
 		},
 		"targetLang": {
@@ -926,6 +1014,7 @@
 			"confirmReparse": "Clear & reparse",
 			"clearDone": "Cleared {{removed}} file(s) across {{scanned}} paper(s).",
 			"reparseDone": "Cleared {{removed}} file(s) and enqueued {{layout}} layout / {{paper}} body job(s).",
+			"reparseNeedsComputer": "Re-parsing paper bodies has to run on your computer.",
 			"scope": {
 				"layout": "Layout sidecars",
 				"paper": "Body parse results",
@@ -1140,6 +1229,7 @@
 			"start": "Start backfill",
 			"check": "Check",
 			"queued": "Backfill queued: {{count}}",
+			"nothingQueued": "These papers don't need anything right now, or are still being recognized; they will be handled automatically later.",
 			"reasons": {
 				"downloadSource": "Download source · network",
 				"parseBody": "Parse body"
@@ -1347,9 +1437,34 @@
 		"gitAuthFailed": "Git could not sign in, and sync does not prompt.\n{{detail}}\nHTTPS: store a token first with `git credential approve` or your credential helper. SSH: run `ssh-add`.",
 		"gitTlsFailed": "Git rejected the server certificate.\n{{detail}}\nFor a self-signed server, set the CA certificate path and connect again.",
 		"noConditionalWrites": "Sync is blocked because this storage does not enforce conditional writes. Choose another store to avoid overwriting another device’s changes.",
+		"noConditionalWritesShort": "Server ignores conditional writes; you can enable degraded sync",
+		"dismissNotice": "Dismiss notice",
+		"allowDegradedSync": "Allow degraded sync",
+		"degradedSyncRisk": "Publishes under a lock instead of atomic writes. Conflict copies may appear and deleted files can resurface. Enable on every device sharing this store, then save.",
+		"overwritePull": "Remote overwrites local",
+		"overwritePush": "Local overwrites remote",
+		"overwritePullTitle": "Overwrite local with remote?",
+		"overwritePushTitle": "Overwrite remote with local?",
+		"overwritePullBody": "Deletes {{delete}} local-only file(s) and restores {{download}} file(s) to the remote version (remote v{{version}}). Discarded local content cannot be recovered.",
+		"overwritePushBody": "Uploads {{upload}} object(s) and drops {{remove}} remote-only file(s) from the manifest (remote v{{version}}). Other devices see these deletions on their next sync; superseded manifests stay on the store.",
+		"overwritePushUnsafe": "Another {{count}} remote file name(s) cannot be stored on any device and will also be removed from the remote.",
+		"overwriteConfirm": "Overwrite",
+		"overwriteDone": "Overwrite complete: v{{version}}, {{up}} uploaded, {{down}} downloaded, {{deleted}} local deleted",
+		"overwriteDroppedUnsafe": "Removed {{count}} remote file name(s) that no device can store.",
 		"saved": "Sync configured",
 		"disconnect": "Disconnect",
 		"syncNow": "Sync now",
+		"cancel": "Cancel",
+		"mirrors": "Mirrors",
+		"mirrorsHint": "Read-only copies published after each sync. Agentero never reads changes back from a mirror, so a mirror cannot resurrect or delete local files.",
+		"mirrorAdd": "Add mirror",
+		"mirrorRemove": "Remove mirror",
+		"mirrorBackend": "Mirror backend",
+		"mirrorReadOnly": "read-only",
+		"mirrorNeverPublished": "Not published yet",
+		"mirrorLastPublished": "Last published {{time}}",
+		"mirrorError": "Last publish failed",
+		"mirrorPublishing": "Publishing…",
 		"statusConnected": "Connected",
 		"statusDisconnected": "Not connected",
 		"statusSyncing": "Syncing",
@@ -1359,6 +1474,14 @@
 		"neverSynced": "Not synced yet.",
 		"done": "Sync complete: {{up}} uploaded, {{down}} downloaded",
 		"conflicts": "{{count}} conflict copy(ies) saved next to the originals",
+		"unstorable": "Skipped {{count}} file(s) whose names Windows cannot save: {{files}}. Rename them on another device.",
+		"ignoredNames": "These {{count}} file(s) would match an ignored name once trailing dots or spaces are removed, so they aren't synced. Rename them: {{files}}",
+		"moreFiles": "and {{count}} more",
+		"remoteUnsafePath": "The remote has an unsafe file name, so sync stopped. Renaming it does not help, because every device stops at it. On one device, republish with \"Local overwrites remote\" (WebDAV), or point sync at an empty store. ({{detail}})",
+		"unportableName": "“{{file}}” has a name some devices cannot save (a reserved Windows name, a trailing dot or space, or a character such as < > : \" | ? * \\), so sync stopped before uploading. Rename it on this device, then sync again.",
+		"unportableNameUnknown": "A file has a name some devices cannot save, so sync stopped before uploading. Rename it on this device, then sync again. ({{detail}})",
+		"nameCollision": "“{{first}}” and “{{second}}” differ only in letter case or Unicode form, and this device stores them as one file, so sync stopped before changing anything. On a device that keeps both, rename one of them, then sync again.",
+		"nameCollisionUnknown": "Two remote files differ only in letter case or Unicode form, and this device stores them as one file, so sync stopped before changing anything. On a device that keeps both, rename one of them, then sync again. ({{detail}})",
 		"phase": {
 			"scan": "Scanning vault…",
 			"pull": "Fetching remote state…",
@@ -1395,7 +1518,14 @@
 			"vault:read": "Read Vault files and papers",
 			"catalog:write": "Change paper tags and read status",
 			"vault:notes:write": "Write paper notes",
-			"vault:write": "Write Vault text and move papers"
+			"vault:write": "Write Vault text and move papers",
+			"vault:delete": "Delete files and papers from the Vault",
+			"system:read": "Read application data outside the Vault",
+			"system:write": "Change application data outside the Vault",
+			"network:provider": "Use configured online services",
+			"ui:control": "Control application windows and views",
+			"agent:tools": "Expose plugin commands to connected agents",
+			"network": "Connect to {{host}}"
 		},
 		"cancel": "Cancel",
 		"configureGoogleDrive": "Configure Google Drive"
@@ -1469,6 +1599,22 @@
 		"failed": "GitHub request failed. Check the token, permissions and network."
 	},
 	"googleDrive": {
+		"errors": {
+			"destinationExists": "A file already exists at this destination. Choose another folder or rename the existing file.",
+			"invalidDestination": "Choose an existing folder inside the current Vault.",
+			"reconnect": "Google Drive authorization expired. Reconnect the account in Settings.",
+			"forbidden": "Google Drive denied access. Check sharing permissions or reconnect the account.",
+			"vaultChanged": "The open Vault changed. Select the files again in the current Vault.",
+			"localOnly": "Open a local Vault to download, import or attach Drive files.",
+			"notFound": "The Drive file is no longer available. Refresh the folder.",
+			"rateLimit": "Google Drive is busy. Wait a moment and try again.",
+			"unsupported": "This Google Drive item cannot be downloaded. Choose a regular file.",
+			"tooLarge": "This file exceeds the 512 MiB download limit.",
+			"network": "Could not reach Google Drive. Check your connection and try again.",
+			"importFailed": "Could not import the PDF. Try downloading it to the Vault first.",
+			"internal": "The Drive operation failed. Refresh the folder and try again.",
+			"transport": "Could not contact the desktop service. Check the connection and try again."
+		},
 		"title": "Google Drive",
 		"configure": "Configure",
 		"setup": "Connect your Google Drive desktop OAuth client. Credentials are kept in password fields and never logged.",
@@ -1483,12 +1629,38 @@
 		"connect": "Connect Google Drive",
 		"connected": "Google Drive account connected",
 		"connectFailed": "Could not connect Google Drive",
-		"needsReconnect": "Sign in again to restore Drive access.",
+		"needsReconnect": "Google no longer accepts this authorization. Reconnect the account to restore Drive access. If you use your own OAuth client and its app is in Testing, authorizations expire after 7 days.",
+		"setupOneClick": "Connect with one click: your browser opens Google sign-in and returns here automatically.",
+		"setupNoBuiltin": "This build has no built-in Google client. Connect with your own OAuth client below.",
+		"connectedAccounts": "Connected accounts",
+		"connectedAccountsHint": "Agentero uses your email to identify the account, reads Drive files, and writes only the sync files it creates. Gmail, Calendar, and Sheets permissions are never requested.",
+		"connectAnother": "Connect another account",
+		"accountMenu": "Account actions for {{account}}",
+		"reauthorize": "Reauthorize",
+		"accountExpired": "Authorization expired",
+		"noAccountsYet": "No Google accounts connected yet.",
+		"connectGoogleAccount": "Connect Google account",
+		"connectOneClick": "Connect Google Drive",
+		"useOwnClient": "Use your own OAuth client",
+		"useOwnClientHint": "Advanced: create a desktop OAuth client in Google Cloud Console and paste it here.",
+		"scopeStale": "This account is missing a Drive permission. Reauthorize it to restore access.",
+		"expiredClientChanged": "This account was connected with a different OAuth client. Sign in again with the current one.",
+		"expiredMissingToken": "The stored sign-in is missing. Connect the account again.",
+		"expiredClientRejected": "Google rejected this OAuth client. Check the client configuration or update the app. If an update replaced the built-in client, reconnect the account. If you use your own OAuth client and rotated or deleted its credentials in Cloud Console, click Sign in again and enter the new client ID and secret.",
+		"connectClientRejected": "The sign-in service rejected this OAuth client. Check the client ID and secret.",
+		"reconnect": "Sign in again",
 		"disconnect": "Disconnect account",
 		"nickname": "Account nickname",
 		"rename": "Rename",
 		"renamed": "Account renamed",
 		"browse": "Browse Google Drive",
+		"sidebarHint": "Open a Vault in research mode and expand a Google Drive account in the sidebar to browse and use your files.",
+		"scope": {
+			"label": "Where to browse",
+			"myDrive": "My Drive",
+			"sharedWithMe": "Shared with me",
+			"sharedDrives": "Shared drives"
+		},
 		"search": "Search files",
 		"up": "Root folder",
 		"import": "Import PDF",

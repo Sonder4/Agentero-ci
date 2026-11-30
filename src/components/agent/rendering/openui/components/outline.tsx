@@ -44,7 +44,7 @@ export function OutlineNode({ node }: { node: ElementNode }) {
 								{stringProp(section, "title")}
 							</span>
 							{page !== undefined ? (
-								<span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+								<span className="shrink-0 text-caption text-muted-foreground tabular-nums">
 									{t("uiBlock.page", { page })}
 								</span>
 							) : null}

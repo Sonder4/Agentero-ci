@@ -4,14 +4,27 @@
  * renderer executor, so scheduling / progress / cancellation live in one place.
  */
 
+import { readFile, stat } from "@tauri-apps/plugin-fs";
 import i18n from "@/i18n";
 import { track } from "@/lib/activity";
+import {
+	contentDigest,
+	outcomeUnknownMessage,
+	withOperationId,
+} from "@/lib/bridge/operations";
+import {
+	bridgeRelativePath,
+	currentBridgeVault,
+	invokeVaultRpc,
+	isBridgeVaultPath,
+} from "@/lib/bridge/vault-scope";
 import { isBackgroundTaskCancelledError } from "@/lib/core/background-tasks";
 import { commands } from "@/lib/core/bindings";
-import { errorText } from "@/lib/core/error";
+import { errorCode, errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
 import { notifyError, notifySuccess, notifyWarning } from "@/lib/core/notify";
+import { basenameOf } from "@/lib/core/path";
 import {
 	awaitTaskSettled,
 	cancelTask,
@@ -49,6 +62,7 @@ import {
 	cleanupImportTempPaths,
 	isImportTempPath,
 	normalizeDroppedPath,
+	uint8ToBase64,
 } from "@/lib/shell/external-file-drop";
 import {
 	addPaperSearchDraft,
@@ -61,7 +75,11 @@ import {
 	uiStore,
 } from "@/lib/shell/ui-store";
 import { joinVaultPath } from "@/lib/vault";
-import { getVaultPath, refreshTree } from "@/lib/vault/store";
+import {
+	getVaultPath,
+	refreshTree,
+	vaultLoadGeneration,
+} from "@/lib/vault/store";
 import { toVaultRelative } from "@/lib/wiki";
 
 /** ⇧⌘I — expand the left rail (popover owns focus) and open the wand. */
@@ -664,6 +682,108 @@ export function cancelCitingImport(): void {
 	setCitingScanDraft(null);
 }
 
+const BRIDGE_PDF_MAX_BYTES = 8 * 1024 * 1024;
+
+function selectTabletPdfs(): Promise<File[]> {
+	return new Promise((resolve) => {
+		const input = document.createElement("input");
+		input.type = "file";
+		input.accept = "application/pdf,.pdf";
+		input.multiple = true;
+		const finish = () => {
+			resolve(Array.from(input.files ?? []));
+			input.remove();
+		};
+		input.addEventListener("change", finish, { once: true });
+		input.addEventListener("cancel", finish, { once: true });
+		input.hidden = true;
+		document.body.append(input);
+		input.click();
+	});
+}
+
+async function importPairedPdfs(
+	vaultPath: string,
+	parentDir: string,
+	filePaths?: string[],
+) {
+	const target = bridgeRelativePath(
+		parentDir || "papers",
+		currentBridgeVault(vaultPath),
+	);
+	const files = filePaths?.length ? filePaths : await selectTabletPdfs();
+	let created = 0;
+	let merged = 0;
+	for (const file of files) {
+		if (getVaultPath() !== vaultPath) break;
+		const fileName = typeof file === "string" ? basenameOf(file) : file.name;
+		try {
+			const size =
+				typeof file === "string" ? (await stat(file)).size : file.size;
+			if (size > BRIDGE_PDF_MAX_BYTES)
+				throw new Error(
+					i18n.t("sidebar:papersLibrary.pairedPdfTooLarge", { name: fileName }),
+				);
+			const bytes =
+				typeof file === "string"
+					? await readFile(file)
+					: new Uint8Array(await file.arrayBuffer());
+			if (getVaultPath() !== vaultPath) break;
+			// The key names the content, so a different file with the same
+			// name and size is a new import, not a retry of this one. Without
+			// a digest (not a secure context) name and size alone tell them apart.
+			const sha256 = await contentDigest(bytes);
+			if (sha256 === undefined)
+				logger.debug("paired PDF import keyed without a content hash");
+			// A retry of the same file after a dropped link reuses the
+			// operation id, so the desktop does not import it twice.
+			const result = await withOperationId(
+				`paper_import_local_pdf:${vaultPath}:${target}:${fileName}:${size}:${sha256 ?? "unhashed"}`,
+				(operationId) =>
+					invokeVaultRpc<{ papers: { status: string }[] }>(
+						vaultPath,
+						"paper_import_local_pdf",
+						{
+							fileName,
+							contentBase64: uint8ToBase64(bytes),
+							parentDir: target || "papers",
+							operationId,
+						},
+					),
+			);
+			if (!result.papers.length)
+				throw new Error(i18n.t("sidebar:lookup.fetchFailed"));
+			for (const paper of result.papers) {
+				if (paper.status === "deduped") merged++;
+				else created++;
+			}
+		} catch (error) {
+			notifyError(
+				outcomeUnknownMessage(error) ??
+					(errorCode(error) === "bridge_import_too_large"
+						? i18n.t("sidebar:papersLibrary.pairedPdfTooLarge", {
+								name: fileName,
+							})
+						: errorText(error)),
+			);
+		}
+	}
+	if (files.length && getVaultPath() === vaultPath) {
+		await Promise.all([
+			refreshLibrary(),
+			refreshTree(vaultPath, { quiet: true }),
+		]);
+	}
+	if (created)
+		notifySuccess(
+			i18n.t("sidebar:papersLibrary.importPdfDone", { count: created }),
+		);
+	if (merged)
+		notifySuccess(
+			i18n.t("sidebar:papersLibrary.importPdfMergedMany", { count: merged }),
+		);
+}
+
 /**
  * Import local PDF file(s) → paper folders + catalog + PAPER.md.
  * - No args: native PDF picker (magic wand).
@@ -693,6 +813,14 @@ export async function importLocalPdf(opts?: {
 	}
 	setLibraryIoBusy("import-pdf");
 	try {
+		if (isBridgeVaultPath(vaultPath)) {
+			await importPairedPdfs(
+				vaultPath,
+				opts?.parentDir ?? currentLookupParentDir(),
+				opts?.entries?.map((entry) => entry.filePath),
+			);
+			return;
+		}
 		await enqueueTaskSettled({
 			kind: "import",
 			vaultPath,
@@ -713,8 +841,18 @@ export async function importLocalPdf(opts?: {
 export async function runLocalPdfImportJob(
 	ctx: TaskExecutorContext,
 ): Promise<void> {
+	const generation = vaultLoadGeneration();
 	const result = await importLocalPdfs({
 		vaultRoot: ctx.vaultPath,
+		checkAndroidSelection: () => {
+			throwIfTaskCancelled(ctx);
+			if (
+				getVaultPath() !== ctx.vaultPath ||
+				vaultLoadGeneration() !== generation
+			) {
+				throw new Error(i18n.t("sidebar:papersLibrary.importPdfVaultChanged"));
+			}
+		},
 		parentDir: ctx.paperPath || "papers",
 		entries: localPdfJobEntries(ctx.params),
 		// The job id doubles as the Host parse-phase progress task id.

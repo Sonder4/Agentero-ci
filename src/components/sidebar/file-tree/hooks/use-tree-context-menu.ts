@@ -10,7 +10,15 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { isBridgeVaultPath } from "@/lib/bridge/vault-scope";
 import { errorText } from "@/lib/core/error";
+import { isTabletWorkspace } from "@/lib/core/tauri";
+import { driveListTarget, isDriveVirtualPath } from "@/lib/google-drive/tree";
+import {
+	type DriveTreeFiles,
+	driveTreeFiles,
+	runDriveTreeAction,
+} from "@/lib/google-drive/tree-actions";
 import {
 	isPaperDirectory,
 	isPapersRoot,
@@ -26,6 +34,7 @@ import {
 } from "@/lib/vault";
 import { isVaultAgentRoot } from "@/lib/vault/agent-tree";
 import { normalizePathKey } from "@/lib/vault/path";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { openTexPdf } from "@/lib/workspace/actions";
 import {
 	addFilePathToChat,
@@ -103,6 +112,8 @@ export function useTreeContextMenu({
 	onCutPaths,
 	onPasteInto,
 	onMoveTo,
+	onDriveDownload,
+	onDriveRefresh,
 	skillLabels,
 }: {
 	nodes: FileNode[];
@@ -136,24 +147,33 @@ export function useTreeContextMenu({
 	onCutPaths?: (paths: string[]) => void;
 	onPasteInto?: (targetPath: string) => void;
 	onMoveTo?: (paths: string[], destParentRel: string) => void;
+	onDriveDownload: (files: DriveTreeFiles) => void;
+	onDriveRefresh?: (path: string) => void | Promise<void>;
 	skillLabels?: ReadonlyMap<string, { name: string }>;
 }): TreeContextMenuState {
 	const { t } = useTranslation("sidebar");
 	const [menu, setMenu] = useState<TreeContextMenu | null>(null);
 	const [revealError, setRevealError] = useState<string | null>(null);
 	const menuRef = useRef<HTMLDivElement>(null);
+	// These actions have no paired-Vault route in the tablet client yet.
+	const pairedTabletVault = isTabletWorkspace() && isBridgeVaultPath(vaultPath);
 
 	const close = useCallback(() => setMenu(null), []);
 
 	const handleContextMenuPath = useCallback(
 		(path: string, event: ReactMouseEvent) => {
 			if (createDraft || renameDraft) return;
+			if (pairedTabletVault && path === TRASH_VIRTUAL_PATH) return;
 			// Real vault paths + virtual Recycle Bin (empty) / Plaza root
 			// (source visibility toggles).
 			if (
 				!canRevealPath(path) &&
 				path !== TRASH_VIRTUAL_PATH &&
-				path !== PLAZA_VIRTUAL_PATH
+				path !== PLAZA_VIRTUAL_PATH &&
+				!(
+					isDriveVirtualPath(path) &&
+					(driveListTarget(path) || byPath.get(path)?.kind === "file")
+				)
 			) {
 				return;
 			}
@@ -163,7 +183,13 @@ export function useTreeContextMenu({
 			setRevealError(null);
 			setMenu({ path, x: event.clientX, y: event.clientY });
 		},
-		[createDraft, renameDraft, prepareContextSelection],
+		[
+			byPath,
+			createDraft,
+			renameDraft,
+			prepareContextSelection,
+			pairedTabletVault,
+		],
 	);
 
 	const reveal = useCallback((path: string) => {
@@ -205,6 +231,58 @@ export function useTreeContextMenu({
 
 	const targets = pathsForAction(menu.path);
 	const menuNode = byPath.get(menu.path);
+	if (isDriveVirtualPath(menu.path)) {
+		const files = driveTreeFiles(targets, byPath);
+		const refresh = driveListTarget(menu.path) && onDriveRefresh;
+		const local =
+			vaultPath && !isRemoteVaultHandle(vaultPath) ? vaultPath : null;
+		if ((!files.length || !local) && !refresh)
+			return { menuProps: null, revealError, handleContextMenuPath };
+		return {
+			revealError,
+			handleContextMenuPath,
+			menuProps: {
+				menu,
+				menuRef,
+				vaultPath,
+				menuCount: Math.max(files.length, 1),
+				menuNodeName: menuNode?.name,
+				isPaperMenu: false,
+				isLibraryMenu: false,
+				libraryExportBusy,
+				citingScanBusy,
+				canPasteAtTarget: false,
+				onClose: close,
+				onAddToChat:
+					local && files.length
+						? () => {
+								close();
+								void runDriveTreeAction("attach", files, local);
+							}
+						: undefined,
+				onDriveDownload:
+					local && files.length
+						? () => {
+								close();
+								onDriveDownload(files);
+							}
+						: undefined,
+				onDriveImport:
+					local && files.length && files.every((file) => file.importPdf)
+						? () => {
+								close();
+								void runDriveTreeAction("import", files, local);
+							}
+						: undefined,
+				onDriveRefresh: refresh
+					? () => {
+							close();
+							void refresh(menu.path);
+						}
+					: undefined,
+			},
+		};
+	}
 	const isPaperMenu =
 		menuNode?.kind === "directory" &&
 		isPaperDirectory(menuNode.path, menuNode.children);
@@ -254,36 +332,41 @@ export function useTreeContextMenu({
 		onTogglePlazaSource:
 			menu.path === PLAZA_VIRTUAL_PATH ? togglePlazaSource : undefined,
 		onClose: close,
-		onRescanLibrary: onRescanLibrary
-			? () => {
-					setMenu(null);
-					void onRescanLibrary();
-				}
-			: undefined,
-		onExportLibrary: onExportLibrary
-			? () => {
-					setMenu(null);
-					void onExportLibrary();
-				}
-			: undefined,
-		onDiscoverCiting: onDiscoverCiting
-			? () => {
-					setMenu(null);
-					void onDiscoverCiting();
-				}
-			: undefined,
-		onDownloadAllMissing: onDownloadAllMissing
-			? () => {
-					setMenu(null);
-					void onDownloadAllMissing();
-				}
-			: undefined,
-		onEmptyTrash: onEmptyTrash
-			? () => {
-					setMenu(null);
-					void onEmptyTrash();
-				}
-			: undefined,
+		onRescanLibrary:
+			onRescanLibrary && !pairedTabletVault
+				? () => {
+						setMenu(null);
+						void onRescanLibrary();
+					}
+				: undefined,
+		onExportLibrary:
+			onExportLibrary && !pairedTabletVault
+				? () => {
+						setMenu(null);
+						void onExportLibrary();
+					}
+				: undefined,
+		onDiscoverCiting:
+			onDiscoverCiting && !pairedTabletVault
+				? () => {
+						setMenu(null);
+						void onDiscoverCiting();
+					}
+				: undefined,
+		onDownloadAllMissing:
+			onDownloadAllMissing && !pairedTabletVault
+				? () => {
+						setMenu(null);
+						void onDownloadAllMissing();
+					}
+				: undefined,
+		onEmptyTrash:
+			onEmptyTrash && !pairedTabletVault
+				? () => {
+						setMenu(null);
+						void onEmptyTrash();
+					}
+				: undefined,
 		onOpenNotes: onOpenPaperNotes
 			? () => {
 					setMenu(null);
@@ -336,7 +419,7 @@ export function useTreeContextMenu({
 					}
 				: undefined,
 		onNewFolder:
-			onStartCreate && vaultPath
+			onStartCreate && vaultPath && !pairedTabletVault
 				? () => {
 						const parent = resolveCreateParent(vaultPath, menu.path, nodes);
 						setMenu(null);
@@ -345,33 +428,38 @@ export function useTreeContextMenu({
 				: undefined,
 		onCopyPath: () => copyPath(menu.path),
 		onCut:
-			onCutPaths && !targetIsVirtual
+			onCutPaths && !targetIsVirtual && !pairedTabletVault
 				? () => {
 						setMenu(null);
 						onCutPaths(targets);
 					}
 				: undefined,
-		onPaste: onPasteInto
-			? () => {
-					setMenu(null);
-					onPasteInto(menu.path);
-				}
-			: undefined,
-		onReveal: () => reveal(menu.path),
-		onOpenInTerminal: () => openTerminal(menu.path),
-		onMove: onMoveTo
-			? () => {
-					const anchor = { x: menu.x, y: menu.y };
-					setMenu(null);
-					openMovePicker(targets, anchor);
-				}
-			: undefined,
-		onRename: onStartRename
-			? () => {
-					setMenu(null);
-					onStartRename(menu.path);
-				}
-			: undefined,
+		onPaste:
+			onPasteInto && !pairedTabletVault
+				? () => {
+						setMenu(null);
+						onPasteInto(menu.path);
+					}
+				: undefined,
+		onReveal: isTabletWorkspace() ? undefined : () => reveal(menu.path),
+		onOpenInTerminal: isTabletWorkspace()
+			? undefined
+			: () => openTerminal(menu.path),
+		onMove:
+			onMoveTo && !pairedTabletVault
+				? () => {
+						const anchor = { x: menu.x, y: menu.y };
+						setMenu(null);
+						openMovePicker(targets, anchor);
+					}
+				: undefined,
+		onRename:
+			onStartRename && !pairedTabletVault
+				? () => {
+						setMenu(null);
+						onStartRename(menu.path);
+					}
+				: undefined,
 		onDelete:
 			onDeletePath || onDeletePaths
 				? () => {

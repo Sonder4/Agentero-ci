@@ -4,6 +4,7 @@ use super::scope::{self, Category};
 use crate::error::AppError;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
@@ -43,6 +44,18 @@ pub struct FileEntry {
 /// path that happens to share one of these names (e.g. `notes/blobs/`)
 /// silently stops syncing — edits stay local, nothing propagates or deletes.
 pub fn is_ignored_name(name: &str) -> bool {
+    // Windows drops trailing dots and spaces, so `.git.` opens `.git`.
+    ignored_as_named(name.trim_end_matches(['.', ' ']))
+}
+
+/// Ignored only because trailing dots or spaces were trimmed first
+/// (`node_modules.`, `x.tmp.`). Such a file used to sync and no longer does,
+/// so the scan reports it instead of dropping it silently.
+pub fn ignored_after_trim(name: &str) -> bool {
+    !ignored_as_named(name) && is_ignored_name(name)
+}
+
+fn ignored_as_named(name: &str) -> bool {
     name.eq_ignore_ascii_case(".agentero")
         || name.eq_ignore_ascii_case(".git")
         || matches!(name, "node_modules" | ".DS_Store")
@@ -100,7 +113,8 @@ pub fn scope_sizes(vault: &Path) -> Result<SyncScopeSizes, AppError> {
     if !papers.try_exists()? {
         return Ok(SyncScopeSizes::default());
     }
-    let files = vault_files(&papers, "papers/")
+    let trimmed = RefCell::new(Vec::new());
+    let files = vault_files(&papers, "papers/", &trimmed)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| AppError::message(e.to_string()))?;
     let roots = scope::paper_roots(files.iter().map(|(rel, _)| rel.as_str()));
@@ -121,15 +135,32 @@ pub fn scope_sizes(vault: &Path) -> Result<SyncScopeSizes, AppError> {
     Ok(sizes)
 }
 
+/// Walk `root`, skipping ignored names. Paths skipped only because trimming
+/// made them ignored ([`ignored_after_trim`]) are pushed into `trimmed`.
 fn vault_files<'a>(
     root: &'a Path,
     prefix: &'a str,
+    trimmed: &'a RefCell<Vec<String>>,
 ) -> impl Iterator<Item = Result<(String, walkdir::DirEntry), AppError>> + 'a {
     walkdir::WalkDir::new(root)
         .follow_links(false)
         .follow_root_links(false)
         .into_iter()
-        .filter_entry(|e| e.depth() == 0 || !is_ignored_name(&e.file_name().to_string_lossy()))
+        .filter_entry(move |e| {
+            let name = e.file_name().to_string_lossy();
+            if e.depth() == 0 || !is_ignored_name(&name) {
+                return true;
+            }
+            if ignored_after_trim(&name) {
+                if let Ok(rel) = e.path().strip_prefix(root) {
+                    let rel = rel
+                        .to_string_lossy()
+                        .replace(std::path::MAIN_SEPARATOR, "/");
+                    trimmed.borrow_mut().push(format!("{prefix}{rel}"));
+                }
+            }
+            false
+        })
         .filter_map(move |entry| match entry {
             Ok(entry) if entry.depth() > 0 && entry.file_type().is_file() => {
                 let path = entry.path().strip_prefix(root).expect("vault descendant");
@@ -154,8 +185,19 @@ pub fn scan_vault(
     base: &Manifest,
     scope: &SyncScope,
 ) -> Result<BTreeMap<String, FileEntry>, AppError> {
+    scan_vault_reporting(vault, base, scope).map(|(files, _)| files)
+}
+
+/// [`scan_vault`], also returning the paths skipped only because trimming
+/// trailing dots and spaces made them ignored names ([`ignored_after_trim`]).
+pub fn scan_vault_reporting(
+    vault: &Path,
+    base: &Manifest,
+    scope: &SyncScope,
+) -> Result<(BTreeMap<String, FileEntry>, Vec<String>), AppError> {
     let mut out = BTreeMap::new();
-    let files = vault_files(vault, "")
+    let trimmed = RefCell::new(Vec::new());
+    let files = vault_files(vault, "", &trimmed)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| AppError::message(format!("scan vault: {e}")))?;
     let roots = if scope.is_all() {
@@ -188,7 +230,7 @@ pub fn scan_vault(
             },
         );
     }
-    Ok(out)
+    Ok((out, trimmed.into_inner()))
 }
 
 pub fn mtime_millis(meta: &std::fs::Metadata) -> i64 {

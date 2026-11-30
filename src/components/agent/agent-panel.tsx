@@ -8,6 +8,10 @@ import {
 	AgentAskUserSurface,
 	isAskUserSurfaceActive,
 } from "@/components/agent/agent-ask-user-surface";
+import {
+	AgentBridgeNotice,
+	agentBridgeNoticePlacement,
+} from "@/components/agent/agent-bridge-notice";
 import { AgentComposer } from "@/components/agent/agent-composer";
 import { SidebarHistoryTrailing } from "@/components/agent/agent-history";
 import { AgentPinnedPlan } from "@/components/agent/agent-pinned-plan";
@@ -19,6 +23,10 @@ import {
 } from "@/components/agent/agent-team";
 import { ChatTranscript } from "@/components/agent/chat-transcript";
 import { ComposerModelSelector } from "@/components/agent/composer/composer-model-selector";
+import {
+	useAgentBridgeGate,
+	useFailRunsOnBridgeLoss,
+} from "@/components/agent/hooks/use-agent-bridge-gate";
 import { useAgentTeam } from "@/components/agent/hooks/use-agent-team";
 import { PiProjectTrustNotice } from "@/components/agent/pi-project-trust-notice";
 import type { AgentPanelProps } from "@/components/agent/types";
@@ -30,6 +38,7 @@ import {
 } from "@/components/shell/window-caption-buttons";
 import {
 	agentSessionStore,
+	getActiveLines,
 	isActiveTabRunning,
 	useAgentSessionStore,
 	useAgentSessionStoreApi,
@@ -121,6 +130,9 @@ export const AgentPanel = memo(function AgentPanel({
 		onOpenHistoryHandled,
 		suppressHistoryImport,
 	});
+	const bridgeGate = useAgentBridgeGate();
+	const bridgeUnavailable = bridgeGate !== "available";
+	useFailRunsOnBridgeLoss(bridgeGate, panel.failSession);
 	team.sendReportsRef.current = (text) =>
 		panel.send(text, {
 			fromQueue: true,
@@ -412,6 +424,14 @@ export const AgentPanel = memo(function AgentPanel({
 	}, [sessionStoreApi]);
 
 	// Questionnaire and free-text composer are mutually exclusive.
+	// Boolean selector: the panel must not re-render per streaming frame.
+	const transcriptEmpty = useAgentSessionStore(
+		(s) => getActiveLines(s.sessions, s.activeTabId, s.draftLines).length === 0,
+	);
+	const bridgeNoticePlacement = agentBridgeNoticePlacement({
+		transcriptEmpty,
+		restoring: restoringHistory || hydratingSessionId === activeTabId,
+	});
 	const askUserActive = isAskUserSurfaceActive({
 		elicitationRequest,
 		askUserRequest,
@@ -560,6 +580,12 @@ export const AgentPanel = memo(function AgentPanel({
 						onOpenSource={onOpenSource}
 						agentTemplate={selected?.template ?? null}
 						paper={selectedPaperMeta}
+						suggestionsDisabled={bridgeUnavailable}
+						emptyNotice={
+							bridgeNoticePlacement === "transcript" ? (
+								<AgentBridgeNotice gate={bridgeGate} className="mx-0 mb-0" />
+							) : null
+						}
 					/>
 
 					<AgentTeamActivity controller={team} />
@@ -581,6 +607,9 @@ export const AgentPanel = memo(function AgentPanel({
 
 					{!askUserActive ? (
 						<>
+							{bridgeNoticePlacement === "composer" ? (
+								<AgentBridgeNotice gate={bridgeGate} />
+							) : null}
 							<PiProjectTrustNotice
 								vaultPath={vaultPath}
 								agentId={selected?.id}
@@ -640,6 +669,7 @@ export const AgentPanel = memo(function AgentPanel({
 								wide={wide}
 								autoFocus={autoFocus}
 								heightPx={composerDisplayHeightPx}
+								unavailable={bridgeUnavailable}
 								fillHeight={composerFillHeight}
 								compact={composerCompact}
 								activeTabIsRunning={activeTabIsRunning}

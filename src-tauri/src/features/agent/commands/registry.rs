@@ -130,6 +130,22 @@ pub fn agent_remove_agent(
     }
 }
 
+/// Settings → Agent → Common agents enable switch. `key` is the template id
+/// (catalog / built-in) or the agent id (custom).
+#[tauri::command]
+#[specta::specta]
+pub fn agent_set_agent_enabled(
+    app: AppHandle,
+    registry: State<'_, AgentRegistry>,
+    key: String,
+    enabled: bool,
+) -> ApiResult<AgentListResponse> {
+    match service::set_agent_enabled(&app, registry.inner(), &key, enabled) {
+        Ok(list) => ApiResult::ok(list),
+        Err(e) => map_err(e),
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn agent_set_default(

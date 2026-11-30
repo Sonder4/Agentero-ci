@@ -87,7 +87,8 @@ type PdfCardStackProps = {
 		onModeChange?: (mode: SelectionTranslateMode) => void;
 		streaming: boolean;
 		error: string | null;
-		onOpenSettings: () => void;
+		/** None when the viewer has no settings opener: no button then. */
+		onOpenSettings?: () => void;
 		onTogglePin?: () => void;
 		onHide: () => void;
 	};

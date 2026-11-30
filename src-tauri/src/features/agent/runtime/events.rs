@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use tauri::{AppHandle, Emitter, EventTarget};
 
+type EventSink = Arc<dyn Fn(&str, serde_json::Value) + Send + Sync>;
+
 /// Window label shared by every emitter created for that label.
 ///
 /// In-flight runs each hold an `AgentEventEmitter`. Cloning the struct used to
@@ -53,6 +55,7 @@ pub fn rebind_agent_event_window(from: &str, to: &str) -> bool {
 pub struct AgentEventEmitter {
     app: AppHandle,
     window_label: Arc<RwLock<String>>,
+    sink: Option<EventSink>,
 }
 
 impl AgentEventEmitter {
@@ -60,7 +63,13 @@ impl AgentEventEmitter {
         Self {
             app,
             window_label: shared_window_label(window_label),
+            sink: None,
         }
+    }
+
+    pub(crate) fn with_sink(mut self, sink: EventSink) -> Self {
+        self.sink = Some(sink);
+        self
     }
 
     pub fn window_label(&self) -> String {
@@ -72,6 +81,10 @@ impl AgentEventEmitter {
     }
 
     pub fn emit<S: Serialize + Clone>(&self, event: &str, payload: S) -> tauri::Result<()> {
+        if let Some(sink) = &self.sink {
+            sink(event, serde_json::to_value(payload)?);
+            return Ok(());
+        }
         let label = self.window_label();
         self.app
             .emit_to(EventTarget::webview_window(label), event, payload)

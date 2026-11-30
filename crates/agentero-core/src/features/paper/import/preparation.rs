@@ -38,6 +38,22 @@ pub struct PreparationPlan {
     pub steps: Vec<PreparationStep>,
 }
 
+/// Whether this build parses a paper body itself.
+///
+/// Body parsing needs liteparse, which Android builds stub out: there the
+/// paired computer produces `PAPER.md`, so the tablet never queues the job
+/// (it would only fail with "runs on the paired desktop host").
+pub const PARSE_BODY_RUNS_LOCALLY: bool = !cfg!(target_os = "android");
+
+/// `ParseBody` when `local` builds parse bodies themselves, else nothing.
+fn parse_body_step_on(local: bool, force: bool) -> Option<PreparationStep> {
+    local.then_some(PreparationStep::ParseBody { force })
+}
+
+fn parse_body_step(force: bool) -> Option<PreparationStep> {
+    parse_body_step_on(PARSE_BODY_RUNS_LOCALLY, force)
+}
+
 impl PreparationPlan {
     /// Named paper with nothing to schedule (dedupe, skip, deferred assets
     /// that this call does not follow).
@@ -46,6 +62,12 @@ impl PreparationPlan {
             vault_rel: vault_rel.into(),
             steps: Vec::new(),
         }
+    }
+
+    /// Add a `ParseBody` step, or nothing on builds that leave body parsing
+    /// to the paired computer.
+    pub fn push_parse_body(&mut self, force: bool) {
+        self.steps.extend(parse_body_step(force));
     }
 
     pub fn has_parse_body(&self) -> bool {
@@ -71,7 +93,7 @@ pub fn plan_after_assets(
     let mut steps = Vec::new();
     if !defer_parse_jobs {
         if pdf && !tex && !paper_md {
-            steps.push(PreparationStep::ParseBody { force: false });
+            steps.extend(parse_body_step(false));
         }
         steps.push(PreparationStep::ParseRefs);
     }
@@ -94,7 +116,7 @@ pub fn plan_after_merged_pdf(
 ) -> PreparationPlan {
     let mut steps = Vec::new();
     if became_main && pdf && !tex && !paper_md {
-        steps.push(PreparationStep::ParseBody { force: false });
+        steps.extend(parse_body_step(false));
         steps.push(PreparationStep::ParseRefs);
     }
     PreparationPlan {
@@ -154,6 +176,27 @@ mod tests {
 
         let deferred = plan_after_assets("papers/demo", true, false, false, true);
         assert!(deferred.steps.is_empty());
+    }
+
+    #[test]
+    fn builds_without_local_body_parsing_never_plan_parse_body() {
+        // Android: the paired computer writes PAPER.md, so the tablet must not
+        // queue a job its liteparse stub can only fail.
+        assert_eq!(parse_body_step_on(false, false), None);
+        assert_eq!(parse_body_step_on(false, true), None);
+        assert_eq!(
+            parse_body_step_on(true, true),
+            Some(PreparationStep::ParseBody { force: true })
+        );
+        assert_eq!(PARSE_BODY_RUNS_LOCALLY, !cfg!(target_os = "android"));
+
+        let mut plan = PreparationPlan::empty("papers/demo");
+        plan.push_parse_body(false);
+        assert_eq!(plan.has_parse_body(), PARSE_BODY_RUNS_LOCALLY);
+        // Refs still parse on every build.
+        let planned = plan_after_assets("papers/demo", true, false, false, false);
+        assert!(planned.steps.contains(&PreparationStep::ParseRefs));
+        assert_eq!(planned.has_parse_body(), PARSE_BODY_RUNS_LOCALLY);
     }
 
     #[test]

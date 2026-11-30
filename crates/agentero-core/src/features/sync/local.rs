@@ -39,6 +39,12 @@ pub struct SyncMeta {
     /// `sync:state` events instead).
     #[serde(default)]
     pub last_error: Option<String>,
+    /// Skipped names whose notice the desktop last showed: remote names this
+    /// file system cannot store and local names that read as ignored. Written
+    /// only by `engine::acknowledge_skipped`, never by a pass; a pass whose
+    /// list differs sets `SyncOutcome::skipped_changed`. Local only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped_names: Vec<String>,
 }
 
 /// Record a failed pass on top of the existing meta (keeps last_sync_at /
@@ -58,6 +64,39 @@ fn identity_path(vault: &Path) -> PathBuf {
 
 pub(super) fn sync_dir(vault: &Path) -> PathBuf {
     vault.join(".agentero").join("sync")
+}
+
+/// How the vault's file system folds names: two names that differ only in
+/// the folded aspect are one file there.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct NameFolding {
+    /// Letter case (Windows, default macOS).
+    pub case: bool,
+    /// Unicode normalization form, NFC vs NFD (macOS).
+    pub unicode: bool,
+}
+
+/// Probe the vault's file system once with a scratch file under the sync
+/// directory: look it up again with its name upper-cased and NFD-decomposed.
+pub(super) fn name_folding(vault: &Path) -> Result<NameFolding, AppError> {
+    use unicode_normalization::UnicodeNormalization;
+    let dir = sync_dir(vault);
+    fs::create_dir_all(&dir)?;
+    let probe = tempfile::Builder::new()
+        .prefix("fold-")
+        .suffix("-\u{e9}.tmp")
+        .tempfile_in(&dir)?;
+    let name = probe
+        .path()
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| AppError::message("name probe has a non-UTF-8 name"))?
+        .to_owned();
+    let exists = |other: String| other != name && dir.join(other).exists();
+    Ok(NameFolding {
+        case: exists(name.to_uppercase()),
+        unicode: exists(name.nfd().collect()),
+    })
 }
 
 pub(super) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), AppError> {
@@ -103,20 +142,140 @@ pub fn set_vault_id(vault: &Path, id: &str) -> Result<(), AppError> {
     )
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeviceIdentity {
+    id: String,
+    created_at: String,
+}
+
+/// Device id for the degraded-mode publish lock (its only use).
+///
+/// Derived from an installation id kept in the machine-local app data
+/// directory (`%LOCALAPPDATA%\agentero\sync\install.json` on Windows, so it
+/// never roams with a profile; the usual data directory elsewhere) and the
+/// vault id, so a vault copied to another machine or installation gets a
+/// different id. The old per-vault `.agentero/sync/device.json` travelled
+/// with copies; it is never read or written. A lock written under an old id
+/// is not cleaned up here and simply expires after `PUBLISH_LOCK_TTL_SECS`.
+/// Two copies of one vault opened by the same installation share an id; the
+/// lock itself keeps them apart (see `WebdavClient::try_acquire_publish_lock`).
+pub fn ensure_device_id(vault: &Path) -> Result<String, AppError> {
+    device_id_with(&crate::paths::agentero_local_data_dir().join("sync"), vault)
+}
+
+/// [`ensure_device_id`] with an explicit installation state directory.
+pub(super) fn device_id_with(install_dir: &Path, vault: &Path) -> Result<String, AppError> {
+    let install = ensure_install_id(install_dir)?;
+    let vault_id = ensure_vault_id(vault)?;
+    let digest = crate::features::sync::snapshot::hash_bytes(
+        format!("agentero-sync-device\n{install}\n{vault_id}").as_bytes(),
+    );
+    // 32 lowercase hex characters: within the lock-key alphabet and length.
+    Ok(digest[..32].to_owned())
+}
+
+/// Random per-installation id in `install_dir/install.json`, created on first
+/// use. Creation never clobbers a file another process created first; an
+/// unreadable file is replaced with a fresh id.
+fn ensure_install_id(install_dir: &Path) -> Result<String, AppError> {
+    use std::io::Write as _;
+    let path = install_dir.join("install.json");
+    let write_failed = |e: &dyn std::fmt::Display| {
+        AppError::message(format!(
+            "could not write sync install id {}: {e}",
+            path.display()
+        ))
+    };
+    let fresh = || DeviceIdentity {
+        id: uuid::Uuid::new_v4().simple().to_string(),
+        created_at: crate::time::now_rfc3339_millis(),
+    };
+    match read_json::<DeviceIdentity>(&path) {
+        Ok(Some(identity)) if !identity.id.trim().is_empty() => return Ok(identity.id),
+        Ok(None) => {
+            let identity = fresh();
+            fs::create_dir_all(install_dir).map_err(|e| write_failed(&e))?;
+            let mut staged =
+                tempfile::NamedTempFile::new_in(install_dir).map_err(|e| write_failed(&e))?;
+            staged
+                .write_all(&serde_json::to_vec(&identity)?)
+                .map_err(|e| write_failed(&e))?;
+            match staged.persist_noclobber(&path) {
+                Ok(_) => return Ok(identity.id),
+                // Another process created it first: adopt its id.
+                Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    if let Ok(Some(identity)) = read_json::<DeviceIdentity>(&path) {
+                        if !identity.id.trim().is_empty() {
+                            return Ok(identity.id);
+                        }
+                    }
+                }
+                Err(e) => return Err(write_failed(&e.error)),
+            }
+        }
+        Ok(Some(_)) => log::warn!(
+            target: "agentero::sync",
+            "{} has an empty install id; generating a new one",
+            path.display()
+        ),
+        Err(e) => log::warn!(
+            target: "agentero::sync",
+            "{e}; generating a new sync install id"
+        ),
+    }
+    let identity = fresh();
+    write_json(&path, &identity).map_err(|e| write_failed(&e))?;
+    Ok(identity.id)
+}
+
 pub fn read_base(vault: &Path) -> Result<Manifest, AppError> {
-    Ok(read_json(&sync_dir(vault).join("base.json"))?.unwrap_or_default())
+    read_base_at(&sync_dir(vault))
 }
 
 pub fn write_base(vault: &Path, manifest: &Manifest) -> Result<(), AppError> {
-    write_json(&sync_dir(vault).join("base.json"), manifest)
+    write_base_at(&sync_dir(vault), manifest)
 }
 
 pub fn read_meta(vault: &Path) -> Result<SyncMeta, AppError> {
-    Ok(read_json(&sync_dir(vault).join("state.json"))?.unwrap_or_default())
+    read_meta_at(&sync_dir(vault))
 }
 
 pub fn write_meta(vault: &Path, meta: &SyncMeta) -> Result<(), AppError> {
-    write_json(&sync_dir(vault).join("state.json"), meta)
+    write_meta_at(&sync_dir(vault), meta)
+}
+
+/// State directory of one mirror. The primary keeps its files directly in
+/// [`sync_dir`] (existing vaults need no migration); mirrors are namespaced by
+/// backend id so their base/state can never be read as the primary's.
+pub(super) fn mirror_dir(vault: &Path, backend_id: &str) -> PathBuf {
+    sync_dir(vault).join("mirrors").join(backend_id)
+}
+
+pub(super) fn read_base_at(dir: &Path) -> Result<Manifest, AppError> {
+    Ok(read_json(&dir.join("base.json"))?.unwrap_or_default())
+}
+
+pub(super) fn write_base_at(dir: &Path, manifest: &Manifest) -> Result<(), AppError> {
+    write_json(&dir.join("base.json"), manifest)
+}
+
+pub(super) fn read_meta_at(dir: &Path) -> Result<SyncMeta, AppError> {
+    Ok(read_json(&dir.join("state.json"))?.unwrap_or_default())
+}
+
+pub(super) fn write_meta_at(dir: &Path, meta: &SyncMeta) -> Result<(), AppError> {
+    write_json(&dir.join("state.json"), meta)
+}
+
+/// Record a failed mirror pass in that mirror's own state file, so one failing
+/// mirror cannot overwrite the primary's `lastError` (or another mirror's).
+pub(super) fn record_error_at(dir: &Path, error: &str) {
+    let Ok(mut meta) = read_meta_at(dir) else {
+        return;
+    };
+    meta.last_error = Some(error.to_string());
+    let _ = write_meta_at(dir, &meta);
 }
 
 /// Forget local sync state (disconnect). Keeps the vault identity.
@@ -129,11 +288,17 @@ pub(super) fn clear(lock: &super::lock::SyncLock) -> Result<(), AppError> {
         "pushed.jsonl",
         "pending.json",
         "accepted.json",
+        "webdav-journal.json",
     ] {
         match fs::remove_file(sync_dir(vault).join(name)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
             _ => (),
         }
+    }
+    // Mirror state lives in nested directories; the primary's files are flat.
+    match fs::remove_dir_all(sync_dir(vault).join("mirrors")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+        _ => (),
     }
     Ok(())
 }
@@ -282,5 +447,91 @@ mod tests {
         drop(lock);
         assert!(read_pushed(&vault, "store-a").is_empty());
         let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn copied_vault_gets_a_different_device_id_per_installation() {
+        let root = tempfile::tempdir().unwrap();
+        let vault = root.path().join("vault");
+        fs::create_dir_all(&vault).unwrap();
+        let install_a = root.path().join("install-a");
+        let install_b = root.path().join("install-b");
+
+        let a = device_id_with(&install_a, &vault).unwrap();
+        // Same installation again (a restart): the id is stable.
+        assert_eq!(device_id_with(&install_a, &vault).unwrap(), a);
+
+        // The vault copied byte for byte, opened by another installation.
+        let copy = root.path().join("copy");
+        fs::create_dir_all(copy.join(".agentero")).unwrap();
+        fs::copy(identity_path(&vault), identity_path(&copy)).unwrap();
+        assert_eq!(
+            ensure_vault_id(&copy).unwrap(),
+            ensure_vault_id(&vault).unwrap()
+        );
+        let b = device_id_with(&install_b, &copy).unwrap();
+        assert_ne!(a, b);
+
+        // Both ids are valid lock-key names.
+        for id in [&a, &b] {
+            assert_eq!(id.len(), 32);
+            assert!(id
+                .bytes()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        }
+    }
+
+    #[test]
+    fn legacy_device_json_is_left_alone_and_not_used() {
+        let root = tempfile::tempdir().unwrap();
+        let vault = root.path().join("vault");
+        let legacy = sync_dir(&vault).join("device.json");
+        write_json(
+            &legacy,
+            &DeviceIdentity {
+                id: "legacyid0000000000000000000000ab".into(),
+                created_at: "2026-01-01T00:00:00Z".into(),
+            },
+        )
+        .unwrap();
+        let before = fs::read(&legacy).unwrap();
+        let id = device_id_with(&root.path().join("install"), &vault).unwrap();
+        assert_ne!(id, "legacyid0000000000000000000000ab");
+        assert_eq!(fs::read(&legacy).unwrap(), before);
+    }
+
+    #[test]
+    fn corrupt_install_id_is_replaced_not_fatal() {
+        let root = tempfile::tempdir().unwrap();
+        let install = root.path().join("install");
+        fs::create_dir_all(&install).unwrap();
+        let path = install.join("install.json");
+        for corrupt in [&b"{not json"[..], b"", br#"{"id":"  ","createdAt":"x"}"#] {
+            fs::write(&path, corrupt).unwrap();
+            let id = ensure_install_id(&install).unwrap();
+            assert_eq!(id.len(), 32);
+            // The replacement is durable: the next call reads the same id.
+            assert_eq!(ensure_install_id(&install).unwrap(), id);
+        }
+    }
+
+    #[test]
+    fn install_id_is_created_once_and_reused() {
+        let root = tempfile::tempdir().unwrap();
+        let install = root.path().join("nested").join("install");
+        let first = ensure_install_id(&install).unwrap();
+        let raw = fs::read(install.join("install.json")).unwrap();
+        assert_eq!(ensure_install_id(&install).unwrap(), first);
+        assert_eq!(fs::read(install.join("install.json")).unwrap(), raw);
+    }
+
+    #[test]
+    fn unwritable_install_dir_names_install_json() {
+        let root = tempfile::tempdir().unwrap();
+        // A file where the directory should be: nothing can be created.
+        let install = root.path().join("install");
+        fs::write(&install, b"not a dir").unwrap();
+        let error = ensure_install_id(&install).unwrap_err().to_string();
+        assert!(error.contains("install.json"), "{error}");
     }
 }

@@ -38,6 +38,7 @@ import { getTabs, setActiveTabId, setTabs } from "@/lib/workspace/store";
 import {
 	createNotesSplitPane,
 	createPlaceholderTab,
+	createTranslationSplitPane,
 	type DocTab,
 	extractTabsFromLayout,
 	findCanonicalTab,
@@ -1124,6 +1125,35 @@ describe("flat workspace helpers", () => {
 		expect(readingPairCloseIds([notes], notes.id)).toEqual([notes.id]);
 		const splitBody = { ...paper, id: "view-split", pane: "split" as const };
 		expect(readingPairCloseIds([splitBody, notes], splitBody.id)).toEqual([
+			splitBody.id,
+		]);
+	});
+
+	it("closing a paper body also closes its translation pane", () => {
+		const paper = makeTab("/vault/p", {
+			kind: "paper",
+			mode: "pdf",
+			notesPath: "/vault/p/NOTES.md",
+			paperMeta: { path: "p", title: "P" } as DocTab["paperMeta"],
+		});
+		const notes = createNotesSplitPane(paper);
+		const translation = createTranslationSplitPane(paper);
+		expect(notes).not.toBeNull();
+		expect(translation).not.toBeNull();
+		if (!notes || !translation) return;
+		const open = [paper, notes, translation];
+		// The body goes last, after the panes derived from it.
+		expect(readingPairCloseIds(open, paper.id)).toEqual([
+			translation.id,
+			notes.id,
+			paper.id,
+		]);
+		// Closing the translation pane or NOTES leaves the body open.
+		expect(readingPairCloseIds(open, translation.id)).toEqual([translation.id]);
+		expect(readingPairCloseIds(open, notes.id)).toEqual([notes.id]);
+		// A ⌘\ split copy does not own the pair.
+		const splitBody = { ...paper, id: "view-split", pane: "split" as const };
+		expect(readingPairCloseIds([...open, splitBody], splitBody.id)).toEqual([
 			splitBody.id,
 		]);
 	});

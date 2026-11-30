@@ -26,6 +26,12 @@ import {
 	RemoteVaultDialog,
 } from "@/components/dialogs/remote-vault-dialog";
 import { PaneHeader } from "@/components/shell/pane-header";
+import {
+	TabletDriveButton,
+	TabletDriveDialog,
+	type TabletDriveSeed,
+	tabletDriveEligible,
+} from "@/components/sidebar/tablet-drive-import";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -50,11 +56,12 @@ import {
 } from "@/components/ui/tooltip";
 import { useImeGuard } from "@/hooks/use-ime-guard";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
+import { requestBridgeVault } from "@/lib/bridge/vault-scope";
 import { type ChatImportExtractResult, commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
 import { displayPath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
+import { isTabletWorkspace, isTauri } from "@/lib/core/tauri";
 import { inferLookupSource } from "@/lib/paper/import-actions";
 import { vaultDisplayName } from "@/lib/vault";
 import {
@@ -73,7 +80,7 @@ export type VaultSidebarHeaderProps = {
 		disabled?: boolean;
 		onClear: () => void;
 		onMove?: (anchor: { x: number; y: number }) => void;
-		onDelete: () => void;
+		onDelete?: () => void;
 	};
 	/** Vault-relative papers parent, e.g. `papers` or `papers/nlp` */
 	lookupParentDir: string;
@@ -145,6 +152,8 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 	// IME: compositionend can fire before the confirming Enter (see useImeGuard).
 	const { isBlockedByIme, compositionProps } = useImeGuard();
 	const [remoteDialogOpen, setRemoteDialogOpen] = useState(false);
+	const [driveOpen, setDriveOpen] = useState(false);
+	const [driveSeed, setDriveSeed] = useState<TabletDriveSeed | null>(null);
 	const [recentRemotes, setRecentRemotes] = useState<RecentRemoteVault[]>(() =>
 		getRecentRemoteVaults(),
 	);
@@ -338,28 +347,30 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 										</TooltipContent>
 									</Tooltip>
 								) : null}
-								<Tooltip>
-									<TooltipTrigger asChild>
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-xs"
-											className="text-destructive"
-											disabled={selection.disabled}
-											aria-label={t("sidebar:fileTree.deleteSelected", {
+								{selection.onDelete ? (
+									<Tooltip>
+										<TooltipTrigger asChild>
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon-xs"
+												className="text-destructive"
+												disabled={selection.disabled}
+												aria-label={t("sidebar:fileTree.deleteSelected", {
+													count: selection.count,
+												})}
+												onClick={selection.onDelete}
+											>
+												<Trash2 className="size-3.5" />
+											</Button>
+										</TooltipTrigger>
+										<TooltipContent side="bottom">
+											{t("sidebar:fileTree.deleteSelected", {
 												count: selection.count,
 											})}
-											onClick={selection.onDelete}
-										>
-											<Trash2 className="size-3.5" />
-										</Button>
-									</TooltipTrigger>
-									<TooltipContent side="bottom">
-										{t("sidebar:fileTree.deleteSelected", {
-											count: selection.count,
-										})}
-									</TooltipContent>
-								</Tooltip>
+										</TooltipContent>
+									</Tooltip>
+								) : null}
 							</>
 						}
 					>
@@ -411,6 +422,7 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 											variant="ghost"
 											size="icon-xs"
 											data-magic-wand
+											data-ui-action="vault.paper.magicWand"
 											aria-label={t("lookup.magicWand")}
 											disabled={lookupDisabled}
 											className="relative"
@@ -578,6 +590,7 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 																	actionsDisabled || Boolean(importBusy)
 																}
 																aria-label={t("papersLibrary.importPdf")}
+																data-ui-action="vault.paper.importPdf"
 																onClick={() => {
 																	void onImportLocalPdf();
 																}}
@@ -594,6 +607,17 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 														</TooltipContent>
 													</Tooltip>
 												) : null}
+												<TabletDriveButton
+													vaultPath={vaultPath}
+													open={wandOpen}
+													disabled={actionsDisabled || Boolean(importBusy)}
+													onOpen={(seed) => {
+														setWandOpen(false);
+														setDriveSeed(seed);
+														// Let the popover close before the dialog takes focus.
+														requestAnimationFrame(() => setDriveOpen(true));
+													}}
+												/>
 												{onImportBibliography ? (
 													<Tooltip>
 														<TooltipTrigger asChild>
@@ -675,59 +699,60 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 									{t("app:vault.recentEmpty")}
 								</div>
 							) : null}
-							{recentRemotes.map((entry) => {
-								const key = `${entry.host}\0${entry.user ?? ""}\0${entry.remotePath}`;
-								const name = entry.label || entry.remotePath;
-								const active = isActiveRemote(entry);
-								return (
-									<DropdownMenuItem
-										key={key}
-										onSelect={() => {
-											if (!onOpenRemoteVault) return;
-											void (async () => {
-												await onOpenRemoteVault({
-													host:
-														entry.user && !entry.host.includes("@")
-															? `${entry.user}@${entry.host}`
-															: entry.host,
-													remotePath: entry.remotePath,
-												});
-												refreshRecentRemotes();
-											})();
-										}}
-										className="group flex items-center gap-2"
-									>
-										{active ? (
-											<Check className="size-3.5 shrink-0" />
-										) : (
-											<Server className="size-3.5 shrink-0 text-muted-foreground" />
-										)}
-										<span className="min-w-0 flex-1">
-											<span className="flex items-center gap-1.5 truncate text-sm">
-												<span className="truncate">{name}</span>
-												<span className="shrink-0 rounded bg-muted px-1 py-0.5 text-caption text-muted-foreground">
-													{t("app:vault.remoteBadge")}
+							{!isTabletWorkspace() &&
+								recentRemotes.map((entry) => {
+									const key = `${entry.host}\0${entry.user ?? ""}\0${entry.remotePath}`;
+									const name = entry.label || entry.remotePath;
+									const active = isActiveRemote(entry);
+									return (
+										<DropdownMenuItem
+											key={key}
+											onSelect={() => {
+												if (!onOpenRemoteVault) return;
+												void (async () => {
+													await onOpenRemoteVault({
+														host:
+															entry.user && !entry.host.includes("@")
+																? `${entry.user}@${entry.host}`
+																: entry.host,
+														remotePath: entry.remotePath,
+													});
+													refreshRecentRemotes();
+												})();
+											}}
+											className="group flex items-center gap-2"
+										>
+											{active ? (
+												<Check className="size-3.5 shrink-0" />
+											) : (
+												<Server className="size-3.5 shrink-0 text-muted-foreground" />
+											)}
+											<span className="min-w-0 flex-1">
+												<span className="flex items-center gap-1.5 truncate text-sm">
+													<span className="truncate">{name}</span>
+													<span className="shrink-0 rounded bg-muted px-1 py-0.5 text-caption text-muted-foreground">
+														{t("app:vault.remoteBadge")}
+													</span>
+												</span>
+												<span className="block truncate text-muted-foreground text-xs">
+													{entry.host}:{entry.remotePath}
 												</span>
 											</span>
-											<span className="block truncate text-muted-foreground text-xs">
-												{entry.host}:{entry.remotePath}
-											</span>
-										</span>
-										<button
-											type="button"
-											className="hidden shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground group-hover:block"
-											aria-label={t("app:vault.removeRecent", { name })}
-											onClick={(e) => {
-												e.stopPropagation();
-												removeRecentRemoteVault(entry);
-												refreshRecentRemotes();
-											}}
-										>
-											<X className="size-3" />
-										</button>
-									</DropdownMenuItem>
-								);
-							})}
+											<button
+												type="button"
+												className="hidden shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground group-hover:block"
+												aria-label={t("app:vault.removeRecent", { name })}
+												onClick={(e) => {
+													e.stopPropagation();
+													removeRecentRemoteVault(entry);
+													refreshRecentRemotes();
+												}}
+											>
+												<X className="size-3" />
+											</button>
+										</DropdownMenuItem>
+									);
+								})}
 							{recentVaults.map((p) => (
 								<DropdownMenuItem
 									key={p}
@@ -767,6 +792,15 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 								<FolderOpen className="size-3.5" />
 								{t("app:vault.openVaultButton")}
 							</DropdownMenuItem>
+							{isTabletWorkspace() && (
+								<DropdownMenuItem
+									data-ui-action="tablet.vault.connect"
+									onSelect={() => requestAnimationFrame(requestBridgeVault)}
+								>
+									<Server className="size-3.5" />
+									{t("app:vault.openRemoteVaultButton")}
+								</DropdownMenuItem>
+							)}
 							{onOpenRemoteVault ? (
 								<DropdownMenuItem
 									onSelect={() => {
@@ -809,6 +843,14 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 							) : null}
 						</DropdownMenuContent>
 					</DropdownMenu>
+					{tabletDriveEligible(vaultPath) ? (
+						<TabletDriveDialog
+							vaultPath={vaultPath}
+							seed={driveSeed}
+							open={driveOpen}
+							onOpenChange={setDriveOpen}
+						/>
+					) : null}
 					{onOpenRemoteVault ? (
 						<RemoteVaultDialog
 							open={remoteDialogOpen}

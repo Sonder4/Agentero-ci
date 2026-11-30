@@ -45,9 +45,21 @@ import {
 import { isLinkObject } from "@/components/viewer/pdf/layers/citation-links";
 import type { PdfViewerProps } from "@/components/viewer/pdf/types";
 import i18n from "@/i18n";
+import { notifyBridgeLoadFailure } from "@/lib/bridge/load-notice";
+import {
+	applyBridgeMark,
+	listBridgeMarks,
+	type VersionedMark,
+} from "@/lib/bridge/marks";
+import { isBridgeVaultPath } from "@/lib/bridge/vault-scope";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
-import { planAnnotationItemImport } from "@/lib/pdf/highlight/annotation-items";
+import { toSafeDisposer } from "@/lib/core/tauri-events";
+import { listen } from "@/lib/core/workspace-transport";
+import {
+	planAnnotationItemImport,
+	reviveAnnotationDates,
+} from "@/lib/pdf/highlight/annotation-items";
 import {
 	ANNOTATIONS_FILE,
 	type HighlightCustom,
@@ -85,6 +97,28 @@ import { isRecentSelfWrite } from "@/lib/pdf/selection/marks-io";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
 import { joinVaultPath, normalizePathKey } from "@/lib/vault/path";
 
+/**
+ * Peer-event, save and bridge-apply failures. A paired-Vault link failure is
+ * shown once per disconnect under its own key (these fire on every edit while
+ * the computer is gone); any other error keeps its plain toast.
+ */
+function notifyAnnotationSyncFailure(
+	key: string,
+	error: unknown,
+	path: string | null | undefined,
+): void {
+	if (
+		notifyBridgeLoadFailure(
+			key,
+			i18n.t("viewer:pdf.annotationSyncFailed"),
+			error,
+			path,
+		)
+	)
+		return;
+	notifyError(errorText(error));
+}
+
 /** Coalesce annotation bursts (drag-create, multi-page highlight) into one export. */
 const HIGHLIGHT_SAVE_DEBOUNCE_MS = 600;
 
@@ -107,6 +141,8 @@ export type UsePdfHighlightsOptions = {
 	docId: string;
 	/** Sidecar location for `marks/annotations.json` (null for loose PDFs). */
 	paperAbsPath: string | null;
+	/** Vault root the sidecar belongs to; scopes bridge / remote reads. */
+	vaultPath?: string | null;
 	/** Stable paper key stamped onto the published highlight view models. */
 	paperKey: string | null;
 	/** Import waits for the document, which is what makes the page count > 0. */
@@ -160,6 +196,7 @@ export function usePdfHighlights({
 	docCap,
 	docId,
 	paperAbsPath,
+	vaultPath: _vaultPath,
 	paperKey,
 	totalPages,
 	onHighlightsChangeRef,
@@ -191,6 +228,9 @@ export function usePdfHighlights({
 	highlightsRef.current = highlights;
 	const loadedDocumentRef = useRef<string | null>(null);
 	const importingRef = useRef(false);
+	const bridgeMarks = useRef(
+		new Map<string, VersionedMark<AnnotationTransferItem>>(),
+	);
 	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const deleteQueueRef = useRef<ReturnType<
 		typeof createAnnotationDeleteQueue
@@ -225,12 +265,12 @@ export function usePdfHighlights({
 				else apply();
 				scope.commit();
 			} catch (error) {
-				notifyError(errorText(error));
+				notifyAnnotationSyncFailure("annotation-peer", error, paperAbsPath);
 			} finally {
 				importingRef.current = wasImporting;
 			}
 		},
-		[annotationCap, docId, history],
+		[annotationCap, docId, history, paperAbsPath],
 	);
 	useEffect(() => {
 		if (!paperAbsPath || !annotationCap) return;
@@ -327,6 +367,7 @@ export function usePdfHighlights({
 	const persistAnnotations = useCallback(() => {
 		if (!paperAbsPath || !annotationCap || loadedDocumentRef.current !== docId)
 			return;
+		if (isBridgeVaultPath(paperAbsPath)) return;
 		// Capture while this document still exists, including an unmount flush.
 		const snapshot = annotationCap
 			.forDocument(docId)
@@ -334,7 +375,9 @@ export function usePdfHighlights({
 			.toPromise();
 		void enqueueAnnotationSave(paperAbsPath, async () => {
 			await saveAnnotationItems(paperAbsPath, await snapshot);
-		}).catch((error) => notifyError(errorText(error)));
+		}).catch((error) =>
+			notifyAnnotationSyncFailure("annotation-save", error, paperAbsPath),
+		);
 	}, [paperAbsPath, annotationCap, docId]);
 
 	/** Deletions bypass the normal debounce. */
@@ -377,9 +420,54 @@ export function usePdfHighlights({
 				!event.committed &&
 				!importingRef.current
 			) {
-				if (paperAbsPath && loadedDocumentRef.current === docId)
+				if (!paperAbsPath || loadedDocumentRef.current !== docId) return;
+				if (isBridgeVaultPath(paperAbsPath)) {
+					const { id } = event.annotation;
+					const versions = bridgeMarks.current;
+					const annotation = structuredClone(event.annotation);
+					const createdContext =
+						event.type === "create" ? event.ctx : undefined;
+					const remove = event.type === "delete";
+					void enqueueAnnotationSave(paperAbsPath, async () => {
+						const previous = versions.get(id);
+						const ctx = createdContext ?? previous?.object.ctx;
+						const object = remove
+							? null
+							: ctx
+								? { annotation, ctx }
+								: { annotation };
+						const result = await applyBridgeMark(
+							paperAbsPath,
+							"annotation",
+							id,
+							object,
+							previous?.sha256 ?? null,
+						);
+						if (result.status === "conflict")
+							throw new Error(i18n.t("viewer:pdf.annotationRemoteConflict"));
+						if (result.object && result.sha256)
+							versions.set(id, {
+								id,
+								object: result.object,
+								sha256: result.sha256,
+							});
+						else versions.delete(id);
+					}).catch((error) => {
+						notifyAnnotationSyncFailure(
+							"annotation-bridge-apply",
+							error,
+							paperAbsPath,
+						);
+						window.dispatchEvent(
+							new CustomEvent("agentero:refresh-bridge-annotations", {
+								detail: paperAbsPath,
+							}),
+						);
+					});
+				} else {
 					publishAnnotationMutation(paperAbsPath, event);
-				scheduleSave(event.type === "delete");
+					scheduleSave(event.type === "delete");
+				}
 			}
 		});
 		rebuildHighlights();
@@ -400,6 +488,8 @@ export function usePdfHighlights({
 		let refreshing = false;
 		let refreshAgain = false;
 		let burstTimer: number | null = null;
+		const paired = isBridgeVaultPath(paperAbsPath);
+		bridgeMarks.current = new Map();
 
 		const refresh = async () => {
 			if (refreshing) {
@@ -409,8 +499,24 @@ export function usePdfHighlights({
 			refreshing = true;
 			try {
 				let items: AnnotationTransferItem[] = [];
+				let removed: VersionedMark<AnnotationTransferItem>[] = [];
 				if (paperAbsPath) {
 					await enqueueAnnotationSave(paperAbsPath, async () => {
+						if (paired) {
+							const marks = await listBridgeMarks<AnnotationTransferItem>(
+								paperAbsPath,
+								"annotation",
+							);
+							if (cancelled) return;
+							removed = [...bridgeMarks.current.values()].filter(
+								(entry) => !marks.has(entry.id),
+							);
+							bridgeMarks.current = marks;
+							items = [...marks.values()].map((entry) =>
+								reviveAnnotationDates(entry.object),
+							);
+							return;
+						}
 						const stored = await readStoredAnnotations(paperAbsPath);
 						if (cancelled) return;
 						const doc = docCap.getDocument(docId);
@@ -435,16 +541,22 @@ export function usePdfHighlights({
 				);
 				importingRef.current = true;
 				history?.invalidate([
+					...removed.map((entry) => entry.id),
 					...plan.imports.map((item) => item.annotation.id),
 					...plan.annotationOverrides.map((item) => item.id),
 				]);
+				for (const entry of removed) {
+					const tracked = scope.getAnnotationById(entry.id);
+					if (tracked && isLiveAnnotation(tracked))
+						scope.deleteAnnotation(tracked.object.pageIndex, entry.id);
+				}
 				if (plan.imports.length) scope.importAnnotations(plan.imports);
 				if (plan.annotationOverrides.length) {
 					const apply = () => scope.updateAnnotations(plan.annotationOverrides);
 					if (history) history.withoutRecording(apply);
 					else apply();
 					scope.commit();
-				}
+				} else if (removed.length) scope.commit();
 				// Let plugin import notifications settle before reenabling export.
 				await new Promise<void>((resolve) => setTimeout(resolve, 0));
 				if (cancelled) return;
@@ -460,7 +572,16 @@ export function usePdfHighlights({
 				if (cancelled) return;
 				loadedDocumentRef.current = null;
 				pendingPeerEventsRef.current.clear();
-				if (!failed) {
+				if (
+					!failed &&
+					// Paired Vault link down: once per disconnect, not per refresh.
+					!notifyBridgeLoadFailure(
+						"annotations",
+						i18n.t("viewer:pdf.annotationLoadFailed"),
+						error,
+						paperAbsPath,
+					)
+				) {
 					notifyError(i18n.t("viewer:pdf.annotationLoadFailed"), {
 						description: errorText(error),
 					});
@@ -478,9 +599,36 @@ export function usePdfHighlights({
 
 		void refresh();
 		const onFocus = () => {
-			if (failed) void refresh();
+			if (failed || paired) void refresh();
 		};
+		const requestRefresh = () => {
+			if (burstTimer !== null) return;
+			burstTimer = window.setTimeout(() => {
+				burstTimer = null;
+				void refresh();
+			}, ANNOTATIONS_REIMPORT_BURST_MS);
+		};
+		const onRefresh = (event: Event) => {
+			if ((event as CustomEvent<string>).detail === paperAbsPath)
+				requestRefresh();
+		};
+		const unsubscribeMarks = paired
+			? toSafeDisposer(
+					listen<{ paperPath: string; kind: string }>(
+						"paper:marks-changed",
+						({ payload }) => {
+							if (
+								payload.kind === "annotation" &&
+								payload.paperPath === paperAbsPath
+							)
+								requestRefresh();
+						},
+					),
+				)
+			: undefined;
 		window.addEventListener("focus", onFocus);
+		if (paired)
+			window.addEventListener("agentero:refresh-bridge-annotations", onRefresh);
 		const target = paperAbsPath
 			? normalizePathKey(
 					joinVaultPath(marksDir(paperAbsPath), ANNOTATIONS_FILE),
@@ -505,17 +653,18 @@ export function usePdfHighlights({
 					(failed && (key === legacy || (dir && key.startsWith(dir))))
 				);
 			});
-			if (!changed || burstTimer !== null) return;
-			burstTimer = window.setTimeout(() => {
-				burstTimer = null;
-				void refresh();
-			}, ANNOTATIONS_REIMPORT_BURST_MS);
+			if (changed) requestRefresh();
 		});
 		return () => {
 			cancelled = true;
 			importingRef.current = false;
 			if (burstTimer !== null) window.clearTimeout(burstTimer);
 			window.removeEventListener("focus", onFocus);
+			window.removeEventListener(
+				"agentero:refresh-bridge-annotations",
+				onRefresh,
+			);
+			unsubscribeMarks?.();
 			unsubscribe();
 		};
 	}, [

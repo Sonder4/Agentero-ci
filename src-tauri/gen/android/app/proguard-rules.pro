@@ -19,3 +19,19 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+-keep class com.poco_ai.agentero.TauriActivity {
+    public app.tauri.plugin.PluginManager getPluginManager();
+}
+
+-keep class com.poco_ai.agentero.WindowThemePlugin {
+    public <init>(android.app.Activity);
+    @app.tauri.annotation.Command <methods>;
+}
+
+-keep class com.poco_ai.agentero.VaultStoragePlugin {
+    public <init>(android.app.Activity);
+    @app.tauri.annotation.Command <methods>;
+    @app.tauri.annotation.ActivityCallback <methods>;
+    @app.tauri.annotation.PermissionCallback <methods>;
+}

@@ -6,6 +6,12 @@ PDF 和写作项目面板可从布局菜单、命令面板或 Shift+F11 进入�
 
 全屏中可从页面右下角随指针显现的 AI 侧栏图标（`workspace.fullscreen.agent`）或聊天快捷键收起或重新打开 AI 栏。PDF 和源码划词仍可提问、加入对话或使用该选区支持的其他操作。退出全屏时恢复侧栏原有的开合和宽度，保留全屏中最后选择的 Chat / Codex 模式与聊天内容。
 
+## Google Drive 文件树
+
+桌面研究模式打开知识库后，侧栏为每个 Google Drive 账号显示一个顶层节点，其下展示「我的云端硬盘」「与我共享」和「共享云端硬盘」。展开目录时加载该层全部分页。目录菜单可以重新加载内容。选中文件后可使用 Ctrl 或 Cmd 加选，Shift 选取范围，右键菜单可以把选中的可下载文件添加到会话或下载到本地知识库。全部为 PDF 时也可导入论文库。
+
+下载弹窗接受已有目录的知识库相对路径，留空使用根目录。把 Drive 文件拖到知识库普通文件夹会执行同样的下载，遇到同名文件会报错。会话附件刷新到 `.agentero/drive-cache/`，该缓存不显示在文件树里，也不参与 Agentero 同步。远程知识库可以浏览 Drive，下载、导入与会话附件需要本地知识库。Google Docs、Sheets、Slides、快捷方式等原生条目仅浏览；Drive 文件操作不提供移动、重命名、删除、上传或本机定位。
+
 ## 布局
 
 - **左栏**：文件树 + Paper Info（选中论文时显示，或在 Library 中悬停某行时预览该论文；切换到非论文文档时自动隐藏；无卡片容器、常驻 collapsible，点标题行即可折叠，高度 200ms 过渡；上边缘可拖拽调整高度，`preserve-pixel-size`；内容区可滚动但不显示滚动条；文件树多选时复用固定高度标题栏显示批量操作，不压缩或遮挡树；arXiv 论文在资源按钮区显示两行外链：首行 arXiv PDF、alphaXiv、魔搭论文解读与知乎提问入口（仅 DOI 标识的论文把 arXiv 卡片换成 `doi.org` DOI 卡片），次行 GitHub（填写 `code_repo` 时）、Hugging Face 论文页（由 arXiv 标识派生）与 OpenReview；标题行右侧显示可复制的 arXiv ID 或 DOI；窄宽度下资源按钮退化为仅图标；元信息修改入口位于 Info 底部）。当前文件属于一个 LaTeX 项目时，这一块换成 项目结构大纲（编译、诊断和日志位于项目内嵌预览顶部的工具栏）。项目根与编译相同：`% !TEX root`、自身的 `\documentclass` / `\begin{document}`、或反向 `\input` / `\include` 找到的根文件；范围是该根文件所在目录，章节子目录、图片和 PDF 都算在内。没找到新根时沿用上一份 TeX，所以查看 PDF 不会收起面板。旁边的笔记不会因为库里另有一份 `thesis/` 而出现面板。编译引擎在标题右侧的设置里（根文件的 `% !TEX program` 优先，否则记住这个项目上次的选择，再否则 XeLaTeX），平时不出现在命令区。实时预览是开关，不改编译引擎。Library 悬停不再覆盖它；离开该项目后 Paper Info 按原规则恢复。Cool Papers / Kimi 解析入口在论文 `NOTES.md` 的 Markdown 工具栏，不在 Paper Info。左右栏共用 `bg-sidebar` 材质，与中间内容区分层。
@@ -31,7 +37,7 @@ PDF 和写作项目面板可从布局菜单、命令面板或 Shift+F11 进入�
 
 ## 字号
 
-壳层（顶栏、左右栏、PaneHeader、Dock 页签、底栏任务条）与库表 / Agent chrome 共用 Appearance 字号阶梯：`body` 默认 `text-sm`（13 / 行高约 1.385），次要 `text-xs`（12），密集元数据 `text-caption`（11，略开字距）。Dock 页签字号为 `0.8125rem`（与 Body 同档）；PaneHeader / Dock 页签栏高度均为 `2.25rem`（`h-9`）。细则见 [settings.md](settings.md)。
+壳层（顶栏、左右栏、PaneHeader、Dock 页签、底栏任务条）与库表 / Agent chrome 共用 Appearance 字号阶梯：`body` 默认 `text-sm`（14 / 行高约 1.385），次要 `text-xs`（13），密集元数据 `text-caption`（12，略开字距）。Dock 页签字号为 `0.875rem`（与 Body 同档）；PaneHeader / Dock 页签栏高度均为 `2.25rem`（`h-9`）。细则见 [settings.md](settings.md)。
 
 ## 欢迎页与多窗口
 
@@ -57,7 +63,7 @@ PDF 和写作项目面板可从布局菜单、命令面板或 Shift+F11 进入�
 - **折叠 = 进度圆环**；**悬停约 400ms 或点击圆环 → 详情列表**；**指针离开约 100ms 后收回圆环**（不常驻详情 Toast）。展开/收起沿左下角 `origin-bottom-left` 做 opacity + scale（200ms，无 bounce）；`prefers-reduced-motion` 下仅短淡入淡出。
 - 圆环使用不透明 `bg-background` 圆盘 + `ring-1 ring-border`（不用 border，避免内容区缩小导致圆环与底盘错位）+ 轨道（`muted-foreground/30`）与进度弧（`primary` / 失败 destructive / 完成 emerald）；中心图标用 `foreground`。按下 `active:scale-[0.96]`。避免浅色模式下底层内容透出或轨道过浅。
 - **完成态**：全部任务结束后圆环合并为满环（100%），成功时播放短暂合并/勾选动画（`task-ring-success-*`）；失败为满环 + destructive。进行中无数值进度时短弧旋转（indeterminate），不把完成态画成未闭合短弧；`prefers-reduced-motion` 下不轮换圆环中心 progress/icon。
-- 新任务 / 打开页面不自动展开。任务失败时短暂展开详情，未悬停约 5s 后收回；进行中可取消。结束的任务留在进行中任务下方，直到用户点「清除已完成」；列表显示最近 6 条，不跨重启保存，也不提供逐条删除。
+- 新任务 / 打开页面不自动展开。任务失败时短暂展开详情，未悬停约 5s 后收回；进行中可取消。结束的任务自动消失：完成 / 取消的行在结束约 6s 后移除，失败的行保留约 15s（失败行是唯一保留错误文案与设置跳转的地方），时长见 `FINISHED_TASK_VISIBLE_MS` / `FAILED_TASK_VISIBLE_MS`；所有行移除后整个任务条随之隐去，不需要逐条确认。到期前可点详情标题栏的「清除已完成」（×，仅在有已结束行时出现）立即清掉已结束的行；列表显示最近 6 条，不跨重启保存，也不提供逐条删除。
 - 论文资源下载的总体进度由 **Host 侧聚合**：PDF 与 TeX 并发下载，两条流的字节合并成一个 `downloadedBytes` / `totalBytes` 后经 `job:progress`（`phase` = `assets`）写回同一行，前端 `mapDownloadProgress` 只做 clamp。这样先下完的一条流不会把进度条钉在 100%，纯 PDF（无 TeX 流）的入库也能走满 0–100%。
 - 版面解析 / 引用解析 / 正文解析 / 资源下载 / 元数据识别 / 论文导入（魔棒、本地 PDF、Skill、广场、Cool Papers）/ Connector 附件保存 / 库级批量操作（引用扫描、书目导入导出、批量元数据刷新）/ 版面模型下载由 JobCenter 投影到任务条（前端门面 `src/lib/core/tasks.ts`，投影/执行器桥接在其内部模块 `job-center.ts`）。取消走 `job_cancel`；迟到的 `running` 事件不得把已取消/已完成的行复活。魔棒弹层只负责提交标识符，入队后即关闭；进行中的导入统一在左下角任务条查看/取消。
 - 导入与 Connector 是 Renderer-host job：Rust 只负责调度（并发、去重、取消），编排在渲染端执行器里（`src/lib/paper/import/import-tasks.ts` 按 `params.mode` 分发；`connector-tasks.ts` 把 `connector:progress` 中继成 job）。库级批量操作同理（`src/lib/paper/library-tasks.ts`：`citingScan` / `libraryIo` 按 `params.op` / `metadataRefresh` 按 `params.papers` 逐项上报 N/M）。job id 同时作为 Host 的 `task_id`：字节/批次进度经 `job:progress`（`taskId` = job id）由投影层写回面板行，协作取消由 JobCenter 的 cancel token 按 task id 索引（`features::jobs::is_task_cancelled`，注入为 `agentero_core::cancel` 探针）。版面模型下载（`modelDownload`）是 Host runner job：全局资源、cap 1，重复触发按 fingerprint 合并。

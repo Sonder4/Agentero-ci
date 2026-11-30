@@ -66,6 +66,7 @@ export const LibraryPaperRow = memo(function LibraryPaperRow({
 	};
 	return (
 		<tr
+			data-library-paper
 			data-index={index}
 			aria-label={p.title}
 			data-selected={selected ? "" : undefined}

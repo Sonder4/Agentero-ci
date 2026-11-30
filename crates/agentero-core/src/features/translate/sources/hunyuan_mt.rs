@@ -194,7 +194,7 @@ pub async fn translate_hunyuan_mt(
         return Err(AppError::message("Empty text"));
     }
 
-    let client = http::client(timeout)?;
+    let client = super::mt_client(timeout, http::USER_AGENT)?;
     let mut requests = Vec::with_capacity(segments.len());
     for segment in &segments {
         requests.push(request_segment(
@@ -242,7 +242,7 @@ async fn request_segment(
         })
         .send()
         .await
-        .map_err(|e| AppError::message(format!("Agentero built-in request failed: {e}")))?;
+        .map_err(|e| super::send_error("Agentero built-in", e))?;
     let (status, body) = super::read_body(resp).await?;
     if !status.is_success() {
         return Err(super::http_err(status, &body, "Agentero built-in"));
