@@ -222,6 +222,10 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::google_drive::gdrive_accounts,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::google_drive::gdrive_has_builtin_client,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::google_drive::gdrive_report_insufficient_scopes,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::google_drive::gdrive_connect,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::google_drive::gdrive_rename,

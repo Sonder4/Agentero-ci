@@ -201,6 +201,8 @@ pub(crate) fn export_typescript_bindings() {
             crate::integration::forge::github_commands::github_list_repositories,
             crate::integration::forge::github_commands::github_create_issue,
             crate::integration::plugins::google_drive::gdrive_accounts,
+            crate::integration::plugins::google_drive::gdrive_has_builtin_client,
+            crate::integration::plugins::google_drive::gdrive_report_insufficient_scopes,
             crate::integration::plugins::google_drive::gdrive_connect,
             crate::integration::plugins::google_drive::gdrive_rename,
             crate::integration::plugins::google_drive::gdrive_set_mobile_access,

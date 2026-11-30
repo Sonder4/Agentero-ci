@@ -8,7 +8,7 @@ export const commands = {
 	settingsGet: () => __TAURI_INVOKE<ApiResult<SettingsGetResult_Serialize>>("settings_get"),
 	/**
 	 *  Persist the full settings snapshot and broadcast `settings:changed`.
-	 * 
+	 *
 	 *  Domain side effects are not wired here: they run as
 	 *  [`AppSettingsStore::subscribe`] listeners registered by the app assembly
 	 *  (see `app/mod.rs`), fired inside `store.set` with the redacted snapshot.
@@ -191,7 +191,7 @@ export const commands = {
 	networkSystemProxy: () => __TAURI_INVOKE<ApiResult<string | null>>("network_system_proxy"),
 	/**
 	 *  Return unique system font family names (sorted). Empty on mobile / failure.
-	 * 
+	 *
 	 *  Scanning system fonts is slow (disk walk on Windows), so it runs in
 	 *  `run_blocking` and the result is cached for the process lifetime — the
 	 *  installed-font set does not change while the app is running.
@@ -252,7 +252,7 @@ export const commands = {
 	/**
 	 *  One-click install of Node.js via the host package manager (winget / brew),
 	 *  then re-probe. Can take several minutes while the installer downloads.
-	 * 
+	 *
 	 *  `taskId` opts into background progress (`agent-lifecycle:progress`) and
 	 *  cooperative cancel via `agent_lifecycle_cancel`.
 	 */
@@ -266,7 +266,7 @@ export const commands = {
 	doctorOpenAgentLoginTerminal: (templateId: string) => __TAURI_INVOKE<ApiResult<null>>("doctor_open_agent_login_terminal", { templateId }),
 	/**
 	 *  Open the installed Agent's interactive host CLI in a terminal.
-	 * 
+	 *
 	 *  Uses the template's interactive CLI (`registry::interactive_cli`), which is
 	 *  usually `detect_command` but can differ (Antigravity's `agy`). The command is
 	 *  resolved against the registered Agent env like
@@ -371,7 +371,7 @@ export const commands = {
 	agentRespondAskUser: (request: AskUserResponseRequest) => __TAURI_INVOKE<ApiResult<PermissionResponded>>("agent_respond_ask_user", { request }),
 	/**
 	 *  Resolve a vault-relative citation link to PDF coordinates.
-	 * 
+	 *
 	 *  Supports fragments like `#section=2.3`, `#figure=1`, `#table=2`,
 	 *  `#algorithm=1`, `#formula=5`, `#region=figure-1`, and `#page=3`.
 	 *  Remote vaults are not supported yet.
@@ -406,7 +406,7 @@ export const commands = {
 	/**
 	 *  Ensure scaffold, seed missing bundled content, and safely update untouched
 	 *  first-party skills.
-	 * 
+	 *
 	 *  Call on vault open so app updates can ship new `.agents/skills/*` or onboarding
 	 *  content without requiring the user to re-run Create Vault. User-customized
 	 *  files are never overwritten.
@@ -414,7 +414,7 @@ export const commands = {
 	vaultEnsure: (path: string, locale: string | null) => __TAURI_INVOKE<ApiResult<CreateVaultResult>>("vault_ensure", { path, locale }),
 	/**
 	 *  Extend the fs-plugin scope so the renderer can read/write this vault dir.
-	 * 
+	 *
 	 *  The dialog plugin grants runtime scope for a picked folder, but that grant
 	 *  is not persisted. On startup restore a vault located outside the static
 	 *  scope (`$HOME/**`, `$DOCUMENT/**`, …) would otherwise fail every fs-plugin
@@ -424,7 +424,7 @@ export const commands = {
 	vaultAllowFsScope: (path: string) => __TAURI_INVOKE<ApiResult<null>>("vault_allow_fs_scope", { path }),
 	/**
 	 *  Register this window as a holder of `vault`.
-	 * 
+	 *
 	 *  Paired with [`vault_release`]: a window holds a vault for as long as its
 	 *  frontend `vault:opened` scope is live (hold in setup, release in teardown),
 	 *  so the vault-global release below only runs when the last window lets go.
@@ -433,7 +433,7 @@ export const commands = {
 	vaultHold: (path: string) => __TAURI_INVOKE<ApiResult<null>>("vault_hold", { path }),
 	/**
 	 *  Release Host-side resources held for a vault the app switched away from.
-	 * 
+	 *
 	 *  Feature-specific cleanup remains owned by each feature; the app shell only
 	 *  orchestrates the cross-feature release sequence, and only once the calling
 	 *  window was the last holder of the vault (see [`VaultHolders`]).
@@ -525,14 +525,14 @@ export const commands = {
 	libraryCitingScan: (args: LibraryCitingScanArgs) => typedError<ApiResult<CitingScanResult_Serialize>, string>(__TAURI_INVOKE("library_citing_scan", { args })),
 	/**
 	 *  Append the papers.cool Kimi analysis for one paper to its NOTES.md.
-	 * 
+	 *
 	 *  Resolves by Cool Papers URL / venue catalog id, then arXiv id, then title.
 	 *  A paper that cannot be resolved returns `found: false` and writes nothing.
 	 */
 	paperCoolpapersNotes: (args: CoolPapersNotesArgs) => typedError<ApiResult<CoolPapersNotes>, string>(__TAURI_INVOKE("paper_coolpapers_notes", { args })),
 	/**
 	 *  Import one papers.cool row straight from its page metadata.
-	 * 
+	 *
 	 *  Bypasses the Translator: the page's `citation_*` fields cover every branch
 	 *  papers.cool aggregates and also carry the PDF URL.
 	 */
@@ -550,7 +550,7 @@ export const commands = {
 	paperGet: (args: PaperGetArgs) => __TAURI_INVOKE<ApiResult<PaperRecord_Serialize>>("paper_get", { args }),
 	/**
 	 *  List all papers for the library table (catalog.sqlite).
-	 * 
+	 *
 	 *  Returns one row per logical paper `id` so the Library never shows duplicate
 	 *  entries when the same paper was imported under multiple paths (#248).
 	 */
@@ -567,7 +567,7 @@ export const commands = {
 	paperCopy: (args: PaperCopyArgs) => __TAURI_INVOKE<ApiResult<PaperCopyResult>>("paper_copy", { args }),
 	/**
 	 *  Rewrite catalog `path` prefixes after an item was moved outside the app.
-	 * 
+	 *
 	 *  This does **not** touch the filesystem; it only keeps `papers` rows and
 	 *  `pdf_page_counts` in sync with the new disk layout so titles/metadata are
 	 *  not lost after a Finder/CLI move.
@@ -610,14 +610,14 @@ export const commands = {
 	paperReadingActivityBatch: (args: PaperReadingActivityBatchArgs) => __TAURI_INVOKE<ApiResult<{ [key in string]: ReadingActivityPoint[] }>>("paper_reading_activity_batch", { args }),
 	/**
 	 *  Full-text search over the Vault's Markdown files. See `services::search`.
-	 * 
+	 *
 	 *  Async + `run_blocking`: the walk reads every Markdown file, which must not
 	 *  run on the main thread (Windows UI message pump).
 	 */
 	vaultSearch: (args: VaultSearchArgs) => __TAURI_INVOKE<ApiResult<VaultSearchResult_Serialize>>("vault_search", { args }),
 	/**
 	 *  Walk the vault for research tables. See `research_table::lookup`.
-	 * 
+	 *
 	 *  Async + `run_blocking`: the walk reads table files and must not run on the
 	 *  main thread (Windows UI message pump).
 	 */
@@ -647,7 +647,7 @@ export const commands = {
 	feedsResolveBody: (args: FeedsIdArgs) => __TAURI_INVOKE<ApiResult<FeedItem>>("feeds_resolve_body", { args }),
 	/**
 	 *  Rank today's arXiv papers against the Vault library.
-	 * 
+	 *
 	 *  Reuses the stored same-day run unless `force` is set, so the vault-open
 	 *  prewarm and repeated page opens stay free.
 	 */
@@ -656,7 +656,7 @@ export const commands = {
 	recommendArxivLast: (args: RecommendArxivLastArgs) => __TAURI_INVOKE<ApiResult<RecommendResult | null>>("recommend_arxiv_last", { args }),
 	/**
 	 *  Liveness check for the user's configured embedding endpoint.
-	 * 
+	 *
 	 *  Reads the stored embedding config; the optional args let the caller
 	 *  (typically the Agent settings pane) probe a draft that has not been
 	 *  committed yet. Returns `ERR_NO_EMBEDDING` when nothing is configured so
@@ -679,7 +679,21 @@ export const commands = {
 	/**  The caller previews and confirms its draft before invoking this write. */
 	githubCreateIssue: (owner: string, repo: string, title: string, body: string, labels: string[]) => __TAURI_INVOKE<ApiResult<ForgeIssue>>("github_create_issue", { owner, repo, title, body, labels }),
 	gdriveAccounts: () => typedError<DriveAccount[], string>(__TAURI_INVOKE("gdrive_accounts")),
-	gdriveConnect: (clientId: string, clientSecret: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_connect", { clientId, clientSecret })),
+	/**
+	 *  True when this build ships a Google OAuth client, so the pane can offer a
+	 *  one-click connect instead of the credentials form.
+	 */
+	gdriveHasBuiltinClient: () => typedError<boolean, string>(__TAURI_INVOKE("gdrive_has_builtin_client")),
+	/**  Record that an API call was refused for insufficient permission. */
+	gdriveReportInsufficientScopes: (accountId: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_report_insufficient_scopes", { accountId })),
+	/**
+	 *  Browser sign-in. Omit both credentials to use the built-in client.
+	 *
+	 *  Only one authorization runs at a time: starting this again cancels the
+	 *  previous attempt (its listener closes and its wait returns `oauth_cancelled`)
+	 *  before a new loopback listener is bound.
+	 */
+	gdriveConnect: (clientId: string | null, clientSecret: string | null) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_connect", { clientId, clientSecret })),
 	gdriveRename: (accountId: string, nickname: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_rename", { accountId, nickname })),
 	gdriveSetMobileAccess: (accountId: string, enabled: boolean) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_set_mobile_access", { accountId, enabled })),
 	gdriveDisconnect: (accountId: string) => typedError<null, string>(__TAURI_INVOKE("gdrive_disconnect", { accountId })),
@@ -716,12 +730,12 @@ export const commands = {
 	/**
 	 *  Silently install, update or uninstall a catalog Agent CLI (and ACP adapter
 	 *  when needed). Uninstall also removes the registry entry on success.
-	 * 
+	 *
 	 *  Replaces the old terminal confirm-then-run helper. Platform scripts mirror
 	 *  CC Switch: official installer first, npm fallback; GUI apps inject the
 	 *  login-shell PATH on macOS/Linux. UI must not pass free-form shell — only known
 	 *  template ids and `install` | `update` | `uninstall`.
-	 * 
+	 *
 	 *  Blocking work runs on a worker thread so the async runtime is not stalled.
 	 */
 	agentRunToolLifecycle: (templateId: string, action: string, taskId: string | null) => typedError<ApiResult<Json>, string>(__TAURI_INVOKE("agent_run_tool_lifecycle", { templateId, action, taskId })),
@@ -776,7 +790,7 @@ export const commands = {
 	agentLoadSession: (agentId: string | null, sessionId: string, vaultPath: string | null, workingDir: string | null) => typedError<ApiResult<AcpLoadSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_load_session", { agentId, sessionId, vaultPath, workingDir })),
 	/**
 	 *  Remove one session from history.
-	 * 
+	 *
 	 *  Always hides the id from later `session/list` results. Sends ACP
 	 *  `session/delete` only when the agent advertises that capability.
 	 */
@@ -788,7 +802,7 @@ export const commands = {
 	/**
 	 *  Trust this Vault for Pi, then drop the agent's warm connections so the next
 	 *  session starts with project resources loaded.
-	 * 
+	 *
 	 *  The warm pool also keys Pi connections by the effective trust decision, so
 	 *  a grant made outside Agentero (Pi's own prompt, settings edit) invalidates
 	 *  them on the next turn too.
@@ -836,7 +850,7 @@ export const commands = {
 	terminalAppsProbe: () => typedError<ApiResult<TerminalAppStatus[]>, string>(__TAURI_INVOKE("terminal_apps_probe")),
 	/**
 	 *  Open a fresh Agentero window without restoring the last vault (`?fresh=1`).
-	 * 
+	 *
 	 *  `async` is load-bearing: sync command handlers run on the main thread inside
 	 *  the calling webview's IPC callback, and building a webview from there hangs
 	 *  on Windows — wry waits in a nested message loop for the WebView2 controller
@@ -867,19 +881,19 @@ export const commands = {
 	chatgptSidebarClose: () => typedError<null, string>(__TAURI_INVOKE("chatgpt_sidebar_close")),
 	/**
 	 *  Open a singleton native Settings window, or focus it if already open.
-	 * 
+	 *
 	 *  See [`window_new`] for why this must stay `async`.
 	 */
 	settingsWindowOpen: (section: string | null, vaultPath: string | null) => typedError<null, string>(__TAURI_INVOKE("settings_window_open", { section, vaultPath })),
 	/**
 	 *  Open (or focus) a singleton feature window for a right-rail view.
-	 * 
+	 *
 	 *  See [`window_new`] for why this must stay `async`.
 	 */
 	featureWindowOpen: (view: string, vaultPath: string | null, activePath: string | null, paperTitle: string | null, title: string | null) => typedError<null, string>(__TAURI_INVOKE("feature_window_open", { view, vaultPath, activePath, paperTitle, title })),
 	/**
 	 *  Open (or focus) a per-path document window.
-	 * 
+	 *
 	 *  See [`window_new`] for why this must stay `async`.
 	 */
 	docWindowOpen: (path: string, mode: string | null, vaultPath: string | null, title: string | null) => typedError<null, string>(__TAURI_INVOKE("doc_window_open", { path, mode, vaultPath, title })),
@@ -893,7 +907,7 @@ export const commands = {
 	/**
 	 *  One bidirectional sync pass: pull (metadata/notes/annotations) then push
 	 *  (NOTES.md → marked Zotero child notes). Streams `{current,total,phase}`.
-	 * 
+	 *
 	 *  Async + `run_blocking`: the pass reads the Zotero SQLite DB and rewrites
 	 *  Vault notes, which must not run on the main thread. The progress `Channel`
 	 *  is `Send` and keeps streaming from the blocking pool.
@@ -958,7 +972,7 @@ export const commands = {
 	finderServiceUninstall: () => __TAURI_INVOKE<ApiResult<FinderServiceStatus>>("finder_service_uninstall"),
 	/**
 	 *  Read a system font suitable for PDF export and PDFium's local CJK fallback.
-	 * 
+	 *
 	 *  Async + `run_blocking`: reading a multi-megabyte font file must not run on
 	 *  the main thread (Windows UI message pump).
 	 */
@@ -968,7 +982,7 @@ export const commands = {
 	/**
 	 *  Ensure `host` may be served by the `agentero-web` proxy before its viewer
 	 *  frame loads.
-	 * 
+	 *
 	 *  Idempotent. Non-public hosts (IP literals, intranet names) are refused, so
 	 *  the entry point itself cannot aim the proxy at link-local endpoints; the
 	 *  caller learns that through `false` and can surface it before the frame
@@ -977,7 +991,7 @@ export const commands = {
 	webProxyAllowHost: (args: WebProxyAllowHostArgs) => typedError<ApiResult<boolean>, string>(__TAURI_INVOKE("web_proxy_allow_host", { args })),
 	/**
 	 *  Mint a preview token for one HTML file inside a vault this window holds.
-	 * 
+	 *
 	 *  The token names that file's directory. The `agentero-html` scheme serves
 	 *  only paths under it. Closing the vault revokes the token.
 	 */
@@ -1011,7 +1025,7 @@ export const commands = {
 	/**
 	 *  Clean the regenerable LaTeX intermediates for one source (`latexmk -c`):
 	 *  drops `.aux` / `.log` / `.fls` / `.fdb_latexmk` / … while keeping the PDF.
-	 * 
+	 *
 	 *  This is the escape hatch for latexmk's stuck state after a failed run:
 	 *  its fingerprint database (`*.fdb_latexmk`) records the failure, and with
 	 *  an unchanged source it then refuses to recompile — "Nothing to do …
@@ -1126,7 +1140,7 @@ export const events = {
 /* Types */
 /**
  *  Response for `agent_delete_session`.
- * 
+ *
  *  The id is always hidden from later `session/list` results. `deleted_on_agent`
  *  is true only when the agent accepted `session/delete`. `agent_error` is set
  *  when that RPC was attempted and failed; the local hide still stands.
@@ -1135,7 +1149,7 @@ export type AcpDeleteSessionResult = AcpDeleteSessionResult_Serialize | AcpDelet
 
 /**
  *  Response for `agent_delete_session`.
- * 
+ *
  *  The id is always hidden from later `session/list` results. `deleted_on_agent`
  *  is true only when the agent accepted `session/delete`. `agent_error` is set
  *  when that RPC was attempted and failed; the local hide still stands.
@@ -1148,7 +1162,7 @@ export type AcpDeleteSessionResult_Deserialize = {
 
 /**
  *  Response for `agent_delete_session`.
- * 
+ *
  *  The id is always hidden from later `session/list` results. `deleted_on_agent`
  *  is true only when the agent accepted `session/delete`. `agent_error` is set
  *  when that RPC was attempted and failed; the local hide still stands.
@@ -1750,71 +1764,71 @@ export type AgentStreamKind = "message" | "thought";
 
 export type AgentTeamChangedEvt = TeamSnapshot;
 
-export type AgentTemplate = "opencode" | 
+export type AgentTemplate = "opencode" |
 /**
  *  Hermes Agent native ACP (`hermes acp`).
  *  Docs: https://github.com/NousResearch/hermes-agent
  */
-"hermes" | "claude-acp" | "codex-acp" | 
+"hermes" | "claude-acp" | "codex-acp" |
 /**
  *  Cursor Agent CLI with native ACP (`cursor-agent acp`).
  *  Docs: https://cursor.com/docs/cli
  */
-"cursor-agent" | 
+"cursor-agent" |
 /**  Google Antigravity CLI with native ACP (`agy acp`). */
-"antigravity-acp" | 
+"antigravity-acp" |
 /**
  *  Qoder CLI native ACP (`qodercli --acp`).
  *  Docs: https://docs.qoder.com/en/cli/acp
  */
-"qoder-cli" | 
+"qoder-cli" |
 /**
  *  Qoder CN CLI (mainland build) with native ACP (`qodercn --acp`).
  *  Docs: https://docs.qoder.cn/cli/acp
  */
-"qoder-cn" | 
+"qoder-cn" |
 /**
  *  Grok Build native ACP (`grok agent stdio`).
  *  Docs: https://zed.dev/acp/agent/grok-build
  */
-"grok-build" | 
+"grok-build" |
 /**
  *  Pi coding agent via the community `pi-acp` adapter (pi has no native ACP).
  *  Docs: https://pi.dev · https://github.com/svkozak/pi-acp
  */
-"pi" | "builtin-pi" | 
+"pi" | "builtin-pi" |
 /**
  *  DeepSeek Harness umbrella CLI with native ACP (`dsh --profile acp`).
  *  Docs: https://github.com/deepseek-ai/deepseek-harness
  */
-"dsh" | 
+"dsh" |
 /**
  *  Moonshot Kimi Code CLI with native ACP (`kimi acp`).
  *  Docs: https://moonshotai.github.io/kimi-code/en/
  */
-"kimi-code" | 
+"kimi-code" |
 /**
  *  ZCode CLI via the community `zcode-acp-server` adapter, which bridges the
  *  headless `zcode app-server --stdio`. Reuses the ZCode desktop app login
  *  (`~/.zcode`); the adapter auto-discovers the app-bundled CLI.
  *  Docs: https://github.com/william0wang/zcode-acp
  */
-"zcode" | 
+"zcode" |
 /**
  *  MiniMax Code CLI with native ACP (`mcode acp`).
  *  Docs: https://agent.minimax.io/docs/cli/quick-start
  */
-"minimax-code" | 
+"minimax-code" |
 /**
  *  Xiaomi MiMo Code CLI (an OpenCode fork) with native ACP (`mimo acp`).
  *  Docs: https://mimo.xiaomi.com · npm package `mimocode`
  */
-"mimo-code" | 
+"mimo-code" |
 /**
  *  Tencent CodeBuddy Code CLI with native ACP (`codebuddy --acp`).
  *  Docs: https://www.codebuddy.ai/docs/cli/acp · npm package `@tencent-ai/codebuddy-code`
  */
-"codebuddy" | 
+"codebuddy" |
 /**
  *  内置「知乎」Agent：Host 内建，不 spawn 外部进程，直连知乎开放平台
  *  （直答 + 标题检索）。凭证来自 App settings。
@@ -2465,13 +2479,13 @@ export type BuiltinProviderStatus = {
 };
 
 /**  Status for a common agent row in Settings. */
-export type CatalogAcpStatus = 
+export type CatalogAcpStatus =
 /**  Detect binary missing. */
-"missing" | 
+"missing" |
 /**  Binary found, ACP not probed yet. */
-"not-probed" | 
+"not-probed" |
 /**  ACP initialize succeeded. */
-"ready" | 
+"ready" |
 /**  ACP initialize failed. */
 "failed";
 
@@ -2964,11 +2978,11 @@ export type CliInstallStatus = {
 	message: string | null,
 };
 
-export type CommitStatus = 
+export type CommitStatus =
 /**  New paper folder + catalog row were written. */
-"created" | 
+"created" |
 /**  Catalog already had this paper; existing path returned, nothing touched. */
-"deduped" | 
+"deduped" |
 /**  `{parent}/{id}` already holds a paper (dir + NOTES or catalog row). */
 "skipped";
 
@@ -3208,7 +3222,7 @@ export type DecisionGatewayResponse = {
 
 /**
  *  Decision-layer provider settings.
- * 
+ *
  *  Callers speak the System One contract (`state + questions -> answers`),
  *  implemented by TypeSafe jEV, Cloudflare Clef, and compatible endpoints.
  *  The OpenAI Decisions preset (`provider = "openai"`) uses the same settings
@@ -3404,13 +3418,48 @@ export type DoctorVaultState = {
 	ignoredAliasPaths?: string[],
 };
 
+/**
+ *  Account metadata. Never carries token bytes, client ids or secrets — this is
+ *  what the settings pane and (in phase B) plugins see.
+ */
 export type DriveAccount = {
 	id: string,
-	email: string,
+	/**  Display label (the Google account email). */
+	label: string,
+	/**  `connected` or `expired`. */
+	status: string,
+	/**  Set when `status` is `expired`. */
+	expiredReason?: DriveExpiredReason | null,
 	nickname: string,
-	needsReconnect: boolean,
+	/**
+	 *  The stored grant does not cover the scopes this build declares, or an API
+	 *  call reported insufficient permission. A hint, not a block.
+	 */
+	scopeStale?: boolean,
 	mobileAccess?: boolean,
 };
+
+/**  Why an account stopped working. `None` while connected. */
+export type DriveExpiredReason =
+/**
+ *  The provider rejected the grant (`invalid_grant`): revoked, expired, or
+ *  the account password changed.
+ */
+"grantRejected" |
+/**
+ *  The account was connected with a different OAuth client than the one in
+ *  use now (e.g. own client → built-in). Its refresh token cannot be used.
+ */
+"clientChanged" |
+/**  No refresh token is stored for this account. */
+"missingToken" |
+/**
+ *  The provider refused the OAuth client itself (`invalid_client` /
+ *  `unauthorized_client`), e.g. a misconfigured or disabled built-in
+ *  client. Runtime only: never written to disk, because a fixed client or
+ *  build recovers the account without a reconnect.
+ */
+"clientRejected";
 
 export type DriveFile = {
 	id: string,
@@ -3447,11 +3496,11 @@ export type DuplicateKind = "id" | "path";
 
 /**
  *  Repair duplicate catalog rows.
- * 
+ *
  *  For each duplicate `id` group, keeps the canonical row using the same rule
  *  as `list_all_unique_by_id` and deletes the rest. `path` duplicates are
  *  repaired by keeping the row with the newest `updated_at`.
- * 
+ *
  *  Returns the number of rows removed. Deleted rows whose paper folders still
  *  exist on disk are reported in `removed_paths` so the caller can follow up
  *  manually.
@@ -4208,17 +4257,17 @@ export type JobVaultScopeEnqueueArgs = {
 };
 
 /**  TypeScript-side representation of arbitrary JSON values. */
-export type Json = 
+export type Json =
 /**  JSON `null`. */
-"Null" | 
+"Null" |
 /**  JSON boolean. */
-boolean | 
+boolean |
 /**  JSON number. */
-number | null | 
+number | null |
 /**  JSON string. */
-string | 
+string |
 /**  JSON array. */
-Json[] | 
+Json[] |
 /**  JSON object. */
 { [key in string]: Json };
 
@@ -4304,13 +4353,13 @@ export type LatexRoot = {
  *  How the compile root was determined — for logs/debugging only; the compile
  *  pipeline treats every variant identically.
  */
-export type LatexRootSource = 
+export type LatexRootSource =
 /**  `% !TEX root = …` magic-comment chain (loop detection included). */
-"magicComment" | 
+"magicComment" |
 /**  The file itself carries `\documentclass` / `\begin{document}`. */
-"selfIndicator" | 
+"selfIndicator" |
 /**  Vault scan found a root whose input/include closure contains the file. */
-"vaultScan" | 
+"vaultScan" |
 /**  Nothing found — the file compiles itself. */
 "fallbackSelf" | "subfileParent";
 
@@ -4484,7 +4533,7 @@ export type LibraryColumnPref_Serialize = {
 	widthRem?: number | null,
 };
 
-export type LinkFragment = { kind: "heading"; path: string[] } | { kind: "block"; id: string } | 
+export type LinkFragment = { kind: "heading"; path: string[] } | { kind: "block"; id: string } |
 /**  PDF mark/annotation id (`[[paper@id]]` / `[[paper#@id]]`). */
 { kind: "annotation"; id: string };
 
@@ -4670,9 +4719,9 @@ export type McpStatusEvent = McpStatus;
 
 export type McpTransport = { type: "stdio"; command: string; args: string[]; env: { [key in string]: string } } | { type: "http"; url: string; headers: { [key in string]: string } };
 
-export type McpTunnelPhase = 
+export type McpTunnelPhase =
 /**  `tunnel-client` is not on PATH / common install dirs. */
-"binaryMissing" | "stopped" | 
+"binaryMissing" | "stopped" |
 /**  Child is up but no successful control-plane poll yet. */
 "starting" | "ready" | "error";
 
@@ -5026,7 +5075,7 @@ export type PaperPageCountsArgs = {
 
 /**
  *  Agent seat for the background paper-reader workflow.
- * 
+ *
  *  Empty fields follow the default agent and the model last picked for it;
  *  pinning them keeps the workflow off the agent CLI's own default model.
  */
@@ -6214,7 +6263,7 @@ export type SyncBackendConfig = {
  *  Which remote storage backend a vault syncs through. Legacy `sync.json`
  *  entries without the field deserialize as [`SyncBackendKind::S3`].
  */
-export type SyncBackendKind = "s3" | "webdav" | "git" | "googleDrive" | 
+export type SyncBackendKind = "s3" | "webdav" | "git" | "googleDrive" |
 /**
  *  Official Agentero cloud. The login token is attached at sync time and
  *  is never written to `sync.json`.
@@ -6563,7 +6612,7 @@ export type UiRequestEvent_Serialize = UiRequestPayload_Serialize;
 
 /**
  *  One workspace UI action for the desktop App, dispatched by `action`.
- * 
+ *
  *  `vault_path` is the absolute Vault root and `path` is the Vault-relative
  *  target (paper folder, note, file). `window` selects a native child window.
  *  Together these address a Dockview panel or window without the Host needing
@@ -6573,7 +6622,7 @@ export type UiRequestPayload = UiRequestPayload_Serialize | UiRequestPayload_Des
 
 /**
  *  One workspace UI action for the desktop App, dispatched by `action`.
- * 
+ *
  *  `vault_path` is the absolute Vault root and `path` is the Vault-relative
  *  target (paper folder, note, file). `window` selects a native child window.
  *  Together these address a Dockview panel or window without the Host needing
@@ -6594,7 +6643,7 @@ export type UiRequestPayload_Deserialize = {
 
 /**
  *  One workspace UI action for the desktop App, dispatched by `action`.
- * 
+ *
  *  `vault_path` is the absolute Vault root and `path` is the Vault-relative
  *  target (paper folder, note, file). `window` selects a native child window.
  *  Together these address a Dockview panel or window without the Host needing
@@ -6615,7 +6664,7 @@ export type UiRequestPayload_Serialize = {
 
 /**
  *  What a silent uninstall would remove for a catalog template.
- * 
+ *
  *  `agent` covers the host CLI / main binary; `acp` covers the ACP adapter.
  *  `None` means the template has no managed uninstall (e.g. hermes installs
  *  via an official script we cannot reverse).
@@ -6949,7 +6998,7 @@ export type WikiCheckIssue_Serialize = {
 
 /**
  *  Read-only semantic validation of explicit Vault-local links.
- * 
+ *
  *  `scope` is a normalized Vault-relative Markdown file or directory. `None`
  *  means the complete Vault. Only non-resolved occurrences appear in `issues`;
  *  `counts` still includes resolved links for an auditable total.
@@ -6958,7 +7007,7 @@ export type WikiCheckResult = WikiCheckResult_Serialize | WikiCheckResult_Deseri
 
 /**
  *  Read-only semantic validation of explicit Vault-local links.
- * 
+ *
  *  `scope` is a normalized Vault-relative Markdown file or directory. `None`
  *  means the complete Vault. Only non-resolved occurrences appear in `issues`;
  *  `counts` still includes resolved links for an auditable total.
@@ -6972,7 +7021,7 @@ export type WikiCheckResult_Deserialize = {
 
 /**
  *  Read-only semantic validation of explicit Vault-local links.
- * 
+ *
  *  `scope` is a normalized Vault-relative Markdown file or directory. `None`
  *  means the complete Vault. Only non-resolved occurrences appear in `issues`;
  *  `counts` still includes resolved links for an auditable total.
@@ -6984,13 +7033,13 @@ export type WikiCheckResult_Serialize = {
 	issues: WikiCheckIssue_Serialize[],
 };
 
-export type WikiEmbedContentKind = "markdown" | "image" | "pdf" | 
+export type WikiEmbedContentKind = "markdown" | "image" | "pdf" |
 /**  PDF highlight / visual-trace reference; content filled by frontend marks IO. */
 "annotation" | "unsupported";
 
 /**
  *  Read-only source projection for one resolved `![[...]]` reference.
- * 
+ *
  *  `link` always carries the canonical resolution status. Content is present
  *  only when that status is resolved and the target kind is supported.
  */
@@ -6998,7 +7047,7 @@ export type WikiEmbedResponse = WikiEmbedResponse_Serialize | WikiEmbedResponse_
 
 /**
  *  Read-only source projection for one resolved `![[...]]` reference.
- * 
+ *
  *  `link` always carries the canonical resolution status. Content is present
  *  only when that status is resolved and the target kind is supported.
  */
@@ -7010,7 +7059,7 @@ export type WikiEmbedResponse_Deserialize = {
 
 /**
  *  Read-only source projection for one resolved `![[...]]` reference.
- * 
+ *
  *  `link` always carries the canonical resolution status. Content is present
  *  only when that status is resolved and the target kind is supported.
  */
@@ -7141,7 +7190,7 @@ export type WikilinkRepairChange = {
 	expectedHash: string,
 };
 
-export type WikilinkRepairLayer = "deterministic" | 
+export type WikilinkRepairLayer = "deterministic" |
 /**  Probe located the edit span but has no safe auto fix — user can type one. */
 "manual";
 
