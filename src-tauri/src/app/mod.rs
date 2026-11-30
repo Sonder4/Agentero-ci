@@ -1,7 +1,7 @@
 //! Application assembly: plugins, managed state, setup, and event wiring.
 
 #[cfg(target_os = "android")]
-mod android_storage;
+pub(crate) mod android_storage;
 
 #[cfg(any(test, feature = "bindings-export"))]
 pub(crate) mod bindings_test;

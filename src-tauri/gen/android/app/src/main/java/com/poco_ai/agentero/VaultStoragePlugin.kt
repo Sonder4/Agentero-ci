@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.FileObserver
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Log
 import androidx.activity.result.ActivityResult
@@ -68,6 +69,52 @@ class VaultStoragePlugin(private val activity: Activity) : Plugin(activity) {
     var files = 0
     var bytes = 0L
     val skipped = mutableListOf<String>()
+  }
+
+  @Command
+  fun stagePdf(invoke: Invoke) = background(invoke) {
+    try {
+      val args = invoke.getArgs()
+      val uri = Uri.parse(args.getString("uri"))
+      val directory = File(args.getString("directory"))
+      require(uri.scheme == "content" && !uri.authority.isNullOrEmpty())
+      require(directory.name.startsWith("pdf-import-") && directory.isDirectory)
+      require(directory.canonicalFile == File(activity.cacheDir.canonicalFile, directory.name))
+      require(directory.parentFile?.canonicalFile == activity.cacheDir.canonicalFile && !VaultPaths.isLink(directory))
+
+      // Require the explicit read grant returned by Android's document picker.
+      require(activity.checkUriPermission(
+        uri, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION,
+      ) == PackageManager.PERMISSION_GRANTED)
+      val resolver = activity.contentResolver
+      val displayName = try {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+          if (it.moveToFirst()) it.getString(0) else null
+        }
+      } catch (_: IllegalArgumentException) {
+        null
+      }
+      val cleanName = VaultPaths.entryName(displayName.orEmpty().trim()) ?: "document"
+      val stem = if (cleanName.endsWith(".pdf", ignoreCase = true)) cleanName.dropLast(4) else cleanName
+      val name = (stem.take(80).trim().trimEnd('.').ifEmpty { "document" }) + ".pdf"
+      val target = File(directory, name)
+      val input = resolver.openInputStream(uri) ?: throw IOException("PDF stream unavailable")
+      val cancelled = File(directory, ".cancelled")
+      input.use { stream ->
+        target.outputStream().use { output ->
+          val buffer = ByteArray(64 * 1024)
+          while (!cancelled.exists()) {
+            val count = stream.read(buffer)
+            if (count < 0) break
+            output.write(buffer, 0, count)
+          }
+        }
+      }
+      if (cancelled.exists()) throw IOException("PDF import cancelled")
+      obj("name" to name)
+    } catch (_: Exception) {
+      throw StorageFailure("PDF_STAGE_FAILED", "Could not read the selected PDF")
+    }
   }
 
   // region permission

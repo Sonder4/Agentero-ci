@@ -44,6 +44,29 @@ async fn run(storage: &VaultStorage, command: &str, args: Value) -> Result<Value
         .map_err(storage_error)
 }
 
+/// Copies a picker-granted Android document into a caller-owned cache directory.
+pub(crate) async fn stage_pdf(
+    app: &tauri::AppHandle,
+    uri: &str,
+    directory: &std::path::Path,
+) -> Result<String, crate::core::error::AppError> {
+    use crate::core::error::AppError;
+
+    let storage = app.state::<VaultStorage>();
+    let result = run(
+        &storage,
+        "stagePdf",
+        json!({ "uri": uri, "directory": directory }),
+    )
+    .await
+    .map_err(|_| AppError::domain("pdf_stage_failed", "Could not read the selected PDF"))?;
+    let name = result["name"]
+        .as_str()
+        .filter(|name| !name.is_empty() && !name.contains(['/', '\\']))
+        .ok_or_else(|| AppError::domain("pdf_stage_failed", "Could not stage the selected PDF"))?;
+    Ok(name.to_owned())
+}
+
 #[tauri::command]
 pub(super) async fn android_storage_info(storage: State<'_, VaultStorage>) -> Result<Value, Value> {
     run(&storage, "storageInfo", json!({})).await

@@ -1,5 +1,7 @@
 # 论文入库
 
+Android 平板从系统文件选择器选中的 PDF 可能是 content URI。本地导入命令用 Android 的临时读取授权把文档分块复制到应用缓存，使用提供器返回的文件名，再交给普通 PDF 导入流水线。Host 校验当前窗口的知识库和导入任务。暂存阶段如取消任务或切换知识库，等提供器当前的读取返回后关闭流并清理本次目录。桌面文件路径和配对知识库仍走原有导入方式。
+
 多入口共享落盘内核 **`paper_commit`**（`crates/agentero-core/src/features/paper/import/paper_import`）：分配路径、写 catalog、NOTES 壳、资源。主 PDF 到位后，若 `code_repo` 为空且用户没有改过该字段，从摘要、首页脚注和文末写入论文自己的 GitHub 仓库。已经在库里的论文在下一次打开时补扫一次（见 [catalog.md](catalog.md)）。
 
 ## 入口
