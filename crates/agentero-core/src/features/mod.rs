@@ -11,6 +11,7 @@ pub mod lifecycle;
 pub mod managed_mcp;
 pub mod managed_skills;
 pub mod markdown;
+pub mod oauth;
 pub mod open_request;
 pub mod paper;
 pub mod pdf;
