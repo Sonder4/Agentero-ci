@@ -729,7 +729,9 @@ fn provider_for(
     };
     if !id.ends_with(".apps.googleusercontent.com")
         || id.len() > 256
-        || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
     {
         return Err(drive_error(
             "gdrive_invalid_client",
@@ -775,16 +777,13 @@ fn client() -> Result<Client, AppError> {
 fn remember_token_at(session: Uuid, token: String, expires_at: i64) {
     let now = chrono::Utc::now().timestamp();
     let remaining = (expires_at - now).max(0) as u64;
-    TOKENS
-        .lock()
-        .expect("Drive token lock")
-        .insert(
-            session,
-            CachedToken {
-                token,
-                expires: Instant::now() + Duration::from_secs(remaining),
-            },
-        );
+    TOKENS.lock().expect("Drive token lock").insert(
+        session,
+        CachedToken {
+            token,
+            expires: Instant::now() + Duration::from_secs(remaining),
+        },
+    );
 }
 
 async fn check(response: Response) -> Result<Response, AppError> {
@@ -1378,7 +1377,12 @@ mod tests {
         assert_eq!(listed[1].id, "b-account");
         // Metadata only: no token field exists on the public struct.
         let json = serde_json::to_value(&listed[0]).unwrap();
-        for forbidden in ["refreshToken", "refresh_token", "accessToken", "clientSecret"] {
+        for forbidden in [
+            "refreshToken",
+            "refresh_token",
+            "accessToken",
+            "clientSecret",
+        ] {
             assert!(json.get(forbidden).is_none(), "leaked {forbidden}");
         }
     }
@@ -1554,7 +1558,11 @@ mod tests {
         assert_eq!(second.unwrap(), "fresh-access");
         // The second caller waited for the first and reused its token instead
         // of spending the (now rotated) refresh token a second time.
-        assert_eq!(hits.load(Ordering::SeqCst), 1, "exactly one refresh request");
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            1,
+            "exactly one refresh request"
+        );
         assert_eq!(
             store.get("acct-refresh").unwrap().as_deref(),
             Some("refresh-rotated")
@@ -1633,7 +1641,11 @@ mod tests {
     fn oauth_server(
         token_status: u16,
         token_body: &'static str,
-    ) -> (String, RequestLog, std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    ) -> (
+        String,
+        RequestLog,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) {
         use std::io::{Read, Write};
         use std::sync::atomic::{AtomicBool, Ordering};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1680,7 +1692,10 @@ mod tests {
                 seen.lock().unwrap().push(format!("{path} {body}"));
                 let (status, reply) = match path.as_str() {
                     "/token" => (token_status, token_body),
-                    "/userinfo" => (200, r#"{"email":"someone@example.com","sub":"acct-reconnect"}"#),
+                    "/userinfo" => (
+                        200,
+                        r#"{"email":"someone@example.com","sub":"acct-reconnect"}"#,
+                    ),
                     _ => (200, "{}"),
                 };
                 let reason = if status == 200 { "OK" } else { "Bad Request" };
@@ -1717,8 +1732,7 @@ mod tests {
         persist: &PersistRecord<'_>,
     ) -> Result<DriveAccount, AppError> {
         let pending =
-            PendingAuthorization::new(own_client_provider(base), 48123, "/oauth/callback")
-                .unwrap();
+            PendingAuthorization::new(own_client_provider(base), 48123, "/oauth/callback").unwrap();
         block_on(connect_with(
             pending,
             "code",
@@ -1815,7 +1829,11 @@ mod tests {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let _config = IsolatedConfig::new();
         fs::create_dir_all(directory()).unwrap();
-        fs::write(account_path("acct-reconnect").unwrap(), br#"{"account":"oops"}"#).unwrap();
+        fs::write(
+            account_path("acct-reconnect").unwrap(),
+            br#"{"account":"oops"}"#,
+        )
+        .unwrap();
         assert!(accounts().unwrap().is_empty());
         let store = crate::features::oauth::MemoryTokenStore::default();
         store.put("acct-reconnect", "refresh-old").unwrap();
@@ -1824,7 +1842,10 @@ mod tests {
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
 
         assert_eq!(account.label, "someone@example.com");
-        assert_eq!(load("acct-reconnect").unwrap().account.label, "someone@example.com");
+        assert_eq!(
+            load("acct-reconnect").unwrap().account.label,
+            "someone@example.com"
+        );
         assert_eq!(accounts().unwrap().len(), 1);
         assert_eq!(
             store.get("acct-reconnect").unwrap().as_deref(),
@@ -1859,8 +1880,10 @@ mod tests {
         save(&own_client_record("acct-client")).unwrap();
         let store = crate::features::oauth::MemoryTokenStore::default();
         store.put("acct-client", "refresh-live").unwrap();
-        let (base, log, stop) =
-            oauth_server(400, r#"{"error":"invalid_client","error_description":"Bad Request"}"#);
+        let (base, log, stop) = oauth_server(
+            400,
+            r#"{"error":"invalid_client","error_description":"Bad Request"}"#,
+        );
         let provider_for: &ProviderFor<'_> = &|_record| Ok(own_client_provider(&base));
 
         assert!(block_on(access_token("acct-client", &store, provider_for)).is_err());
@@ -1877,7 +1900,10 @@ mod tests {
             present_account(&saved).expired_reason,
             Some(DriveExpiredReason::ClientRejected)
         );
-        assert_eq!(store.get("acct-client").unwrap().as_deref(), Some("refresh-live"));
+        assert_eq!(
+            store.get("acct-client").unwrap().as_deref(),
+            Some("refresh-live")
+        );
         forget_token(saved.session);
     }
 
@@ -1976,7 +2002,10 @@ mod tests {
         assert_eq!(raw["expired_reason"], "grantRejected");
         assert!(raw["account"].get("needsReconnect").is_none());
         let reloaded = load("acct-stale").unwrap();
-        assert_eq!(reloaded.expired_reason, Some(DriveExpiredReason::GrantRejected));
+        assert_eq!(
+            reloaded.expired_reason,
+            Some(DriveExpiredReason::GrantRejected)
+        );
         assert_eq!(reloaded.account.nickname, "Work");
     }
 
@@ -2206,12 +2235,18 @@ mod tests {
         assert!(first.is_err());
         assert_eq!(second.unwrap_err().code(), "gdrive_reconnect");
         let saved = load("acct-grant").unwrap();
-        assert_eq!(saved.expired_reason, Some(DriveExpiredReason::GrantRejected));
+        assert_eq!(
+            saved.expired_reason,
+            Some(DriveExpiredReason::GrantRejected)
+        );
         assert_eq!(present_account(&saved).status, "expired");
         // The rejection is remembered: the second call never reaches Google.
         assert_eq!(requests_to(&log, "/token").len(), 1);
         // The token is kept so a reconnect can still revoke it.
-        assert_eq!(store.get("acct-grant").unwrap().as_deref(), Some("refresh-dead"));
+        assert_eq!(
+            store.get("acct-grant").unwrap().as_deref(),
+            Some("refresh-dead")
+        );
     }
 
     #[test]
@@ -2250,8 +2285,7 @@ mod tests {
         );
         // Saved back in the current shape, without the inline token.
         let raw: serde_json::Value =
-            serde_json::from_slice(&fs::read(account_path("acct-old").unwrap()).unwrap())
-                .unwrap();
+            serde_json::from_slice(&fs::read(account_path("acct-old").unwrap()).unwrap()).unwrap();
         assert_eq!(raw["refresh_token"], "");
         let account = &raw["account"];
         assert_eq!(account["label"], "old@example.com");
@@ -2288,7 +2322,11 @@ mod tests {
         let _config = IsolatedConfig::new();
         save(&record("good-account", SCOPES)).unwrap();
         fs::write(directory().join("broken.json"), b"{not json").unwrap();
-        fs::write(directory().join("half.json"), br#"{"account":{"id":"half"}}"#).unwrap();
+        fs::write(
+            directory().join("half.json"),
+            br#"{"account":{"id":"half"}}"#,
+        )
+        .unwrap();
         let listed = accounts().unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, "good-account");
@@ -2404,7 +2442,8 @@ mod tests {
             DriveScope::SharedWithMe,
             DriveScope::SharedDrives,
         ] {
-            let ListPlan::Files { query, corpora, .. } = plan(None, Some(" it's \\ "), scope) else {
+            let ListPlan::Files { query, corpora, .. } = plan(None, Some(" it's \\ "), scope)
+            else {
                 panic!("a search lists files");
             };
             assert_eq!(query, r"trashed = false and name contains 'it\'s \\'");
@@ -2452,7 +2491,10 @@ mod tests {
         }
         let (url, params) = list_request(&ListPlan::Drives, None);
         assert_eq!(url, format!("{DRIVE_API}/drives"));
-        assert_eq!(param(&params, "fields"), Some("drives(id,name),nextPageToken"));
+        assert_eq!(
+            param(&params, "fields"),
+            Some("drives(id,name),nextPageToken")
+        );
         assert_eq!(param(&params, "pageToken"), None);
         assert_eq!(param(&params, "q"), None);
     }

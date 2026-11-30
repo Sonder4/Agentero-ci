@@ -77,11 +77,9 @@ pub async fn gdrive_connect(
     settings_only(&window)?;
     // Validate the client before taking the slot or opening a browser: a
     // misconfigured build must fail in the app, not on a Google error page.
-    let provider = google_drive::provider_for_connect(
-        client_id.as_deref(),
-        client_secret.as_deref(),
-    )
-    .map_err(code)?;
+    let provider =
+        google_drive::provider_for_connect(client_id.as_deref(), client_secret.as_deref())
+            .map_err(code)?;
     // Registering the cancel token happens synchronously here, before any
     // await, so a superseded flow can never still accept a callback.
     let cancel = FLOW_SLOT.begin();
@@ -110,7 +108,9 @@ pub async fn gdrive_connect(
     }
     let wait_cancel = cancel.clone();
     let callback = tokio::task::spawn_blocking(move || {
-        listener.wait_for_code(pending, DEFAULT_AUTH_TIMEOUT, &|| wait_cancel.is_cancelled())
+        listener.wait_for_code(pending, DEFAULT_AUTH_TIMEOUT, &|| {
+            wait_cancel.is_cancelled()
+        })
     })
     .await;
     let (pending, callback) = match callback {
