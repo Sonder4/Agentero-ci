@@ -1,0 +1,42 @@
+# 0.16.10 工作区改动与验收记录
+
+> 记录 `design/refined-v2` 工作区中这一批改动：改了哪些功能、对应到哪些文档、代码做到什么程度、有哪些验收证据。版本按 `package.json` 的 0.16.10。本文只覆盖这一轮要同步文档的功能；代码审查与逐 hunk 提交清单另由审查 worker 维护，见 [code-review-2026-11.md](code-review-2026-11.md)。
+
+## 状态口径
+
+| 标记 | 含义 |
+|---|---|
+| 代码完成 | 代码已实现；提交状态以 Git 历史为准 |
+| 已验收 | 有 `tmp/acceptance/` 下的实机或 QA 证据，注明包与版本 |
+| 部分验收 | 只覆盖部分场景，缺口写在「未验证」 |
+| 未验收 | 没有证据，或证据对应的包不包含该改动 |
+
+已实现功能的正式说明在 [`../frontend/`](../frontend/index.md) 与 [`../backend/`](../backend/index.md)；本文只做索引，不替代功能文档。验收报告在 `tmp/acceptance/`，不纳入版本管理。
+
+## 本轮改动与文档
+
+| 功能 | 代码状态 | 记录到 | 验收证据 |
+|---|---|---|---|
+| 平板界面密度 85% / 纯图标 95%，1rem 13.6 dp；触控区保持 44 / 48 | 代码完成 | [tablet-sizing.md](../frontend/tablet-sizing.md)、[mobile.md](../frontend/mobile.md)、[usage/index.md](../usage/index.md) | 只有 `tmp/acceptance/tablet-density` 的浏览器夹具和 `test/tablet-sizing.test.ts`；**无真机验收** |
+| 平板连接路径标签（直连 / 中继 + 传输 + RTT） | 代码完成 | [mobile.md](../frontend/mobile.md) | 组件在移动端侧栏和设置页；没有单独截图验收 |
+| Android 本地 PDF 经 SAF 导入（`content://` 暂存后入库） | 代码完成 | [mobile.md](../frontend/mobile.md) | 0.16.9 正式包合成 PDF 导入通过（`tmp/acceptance/local-embedding/report.md`） |
+| 平板翻译 / 重排 / SAF 导出 / 停止 | 代码完成 | [mobile.md](../frontend/mobile.md)、[translate.md](../frontend/translate.md) | 0.16.9 正式包：合成 2 页 PDF，翻译 21/21 段、中文重排、公式图表、对照截图；译文与双语两种 PDF 导出后回读校验。**停止后仍有新任务入队**（`result=requested` 先于 `restore=partial`），原因未查 |
+| Windows 桌面译文导出（CLI `ui pdf-export`） | 代码完成 | [translate.md](../frontend/translate.md)、[cli.md](../backend/cli.md) | **未验收**：运行中的 Host 是 0.16.8，不认识新动作；带修复的重建替换 `agentero.exe` 时被 Windows 错误 5 中断（`tmp/acceptance/tablet-translate/report-0169-export-block.md`） |
+| Google Drive 账号状态（`label` / `status` / `expiredReason` / `scopeStale`）与重新授权撤销规则 | 代码完成 | [development/google-drive.md](google-drive.md)、[usage/google-drive.md](../usage/google-drive.md) | 0.16.2 安装包 e2e：connected、`scopeStale=false`、三个入口；0.16.3 侧栏验收部分通过，日志脱敏问题在 09:31 构建复测通过 |
+| 同步 #57 / #58、跳过提示、降级模式与发布锁 | 代码完成 | [sync.md](../backend/sync.md) | 引擎单测通过；WebDAV 双端真机未测，MinIO/WebDAV 集成测试仍忽略 |
+| Windows 托管 EmbeddingGemma 2 与论文语义索引 | 代码完成 | [library.md](../frontend/library.md)、[settings.md](../frontend/settings.md)、[api.md](../backend/api.md)、[cli.md](../backend/cli.md)、[catalog.md](../backend/catalog.md) | 0.16.10 QA Vault：CPU/Vulkan 加载、合成样本、真实库索引；**真实库目录 76 篇中实测索引 37 篇**，查询走 CLI。真实库的界面搜索因主窗口白屏未验收 |
+| 平板经配对电脑导入 Drive PDF | 代码完成 | [definition.md](../product/definition.md)、[mobile.md](../frontend/mobile.md) | `tablet-drive-import.tsx` 经 Bridge 取 `gdrive_accounts`；无独立实机验收 |
+
+## 验收边界（不要写成已通过）
+
+- **平板包**：0.16.9 是正式包（`com.poco_ai.agentero`）；0.16.6 的 `com.poco_ai.agentero.translationqa` 是隔离 QA 包，因系统文件选择器过滤 PDF，端到端用例没有执行。平板 0.16.10 没有正式包验收。
+- **Windows 导出**：桌面 CLI 导出尚未验收，见上表；发布前需用版本匹配的 Host 与 CLI 复测。
+- **真实论文嵌入**：只对真实库做了只读索引（37 / 76 篇，实测范围），没有修改正文；真实库的界面搜索未验收。
+- **发布状态**：0.16.10 只有工作区版本号和 QA 证据，**没有 tag / release 记录，不能写成已发布**。
+- **平板同步**：平板上的 Drive 导入依赖已配对电脑；平板直连 Drive / WebDAV 未交付。
+
+## 关联文档清单
+
+- 前端：[mobile.md](../frontend/mobile.md)、[tablet-sizing.md](../frontend/tablet-sizing.md)、[library.md](../frontend/library.md)、[translate.md](../frontend/translate.md)、[settings.md](../frontend/settings.md)、[pdf.md](../frontend/pdf.md)、[index.md](../frontend/index.md)
+- 后端：[sync.md](../backend/sync.md)、[api.md](../backend/api.md)、[cli.md](../backend/cli.md)、[catalog.md](../backend/catalog.md)
+- 开发/产品：[development/google-drive.md](google-drive.md)、[product/definition.md](../product/definition.md)、[usage/index.md](../usage/index.md)
