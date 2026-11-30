@@ -7,9 +7,6 @@ pub mod huoshanweb;
 pub mod index_translate;
 pub mod openai_compatible;
 pub mod tencent_transmart;
-// LOCAL VERIFICATION ONLY — remove with the file before committing.
-#[cfg(test)]
-mod transport_local_tests;
 
 pub(crate) use super::{http_err, lang_base, optional_endpoint, read_body, required_api_key};
 
