@@ -58,6 +58,8 @@ export type Paragraph = {
 	/** Available placement space, distinct from the source text removal bounds. */
 	layoutBox?: Box;
 	origin?: "detected" | "table" | "fallback";
+	/** The figure keeps its original paint. Show this translation as a note. */
+	figureNote?: boolean;
 };
 export type ReflowStructure = Pick<Paragraph, "formulas" | "styles">;
 export type ReflowPage = {

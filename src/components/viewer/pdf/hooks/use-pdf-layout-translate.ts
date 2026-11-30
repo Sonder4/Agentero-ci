@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { useStore } from "zustand";
+import { useSettings } from "@/hooks/use-app-stores";
 import i18n from "@/i18n";
 import { backgroundTasksStore } from "@/lib/core/background-tasks";
 import type { JobSnapshot } from "@/lib/core/bindings";
@@ -48,6 +49,7 @@ import {
 	setLayoutDocumentResult,
 	toLayoutTranslateItems,
 } from "@/lib/pdf/layout";
+import { excludeFigureText } from "@/lib/pdf/layout/figure-text";
 import {
 	layoutSidecarNeedsTextLayer,
 	subscribeLayoutSidecarWrite,
@@ -436,6 +438,10 @@ function createTranslatePublishCoalescer(
 	};
 }
 
+// A run can omit figure blocks even if the setting is enabled again by the
+// time it flushes. Merge completed blocks without dropping the cached labels.
+const mergeTranslateSidecar = { preserveExisting: true };
+
 export function usePdfLayoutTranslate({
 	reflowContext,
 	docId,
@@ -457,8 +463,23 @@ export function usePdfLayoutTranslate({
 		active: boolean;
 		cancelRequested: boolean;
 	} | null>(null);
-	const [layoutTranslateJob, setLayoutTranslateJob] =
+	const [storedTranslateJob, setLayoutTranslateJob] =
 		useState<LayoutTranslateJobState>(EMPTY_LAYOUT_TRANSLATE_JOB);
+	const translateFigureText = useSettings(
+		(s) => s.translate.translateFigureText,
+	);
+	// Everything downstream (painting, counts, completion, export) reads this
+	// view, so turning figure text off hides those blocks without a new run.
+	const layoutTranslateJob = useMemo(() => {
+		const items = excludeFigureText(
+			storedTranslateJob.items,
+			layoutRawRegions ?? [],
+			translateFigureText,
+		);
+		return items === storedTranslateJob.items
+			? storedTranslateJob
+			: { ...storedTranslateJob, items };
+	}, [storedTranslateJob, layoutRawRegions, translateFigureText]);
 	const layoutTranslateJobRef = useRef(layoutTranslateJob);
 	layoutTranslateJobRef.current = layoutTranslateJob;
 	const layoutTranslateQueuedRef = useRef(layoutTranslateQueued);
@@ -475,6 +496,8 @@ export function usePdfLayoutTranslate({
 	const [layoutTranslateFailure, setLayoutTranslateFailure] = useState<
 		string | null
 	>(null);
+	/** Bumped when figure text is turned on for an already painted document. */
+	const [figureTextRevision, setFigureTextRevision] = useState(0);
 	// Visibility must not discard the translation or invalidate its reflow preview.
 	const [hiddenPageIndexes, setHiddenPageIndexes] = useState<
 		ReadonlySet<number>
@@ -1133,7 +1156,12 @@ export function usePdfLayoutTranslate({
 			setLayoutTranslateJob(seedJob);
 			const publishes = createTranslatePublishCoalescer((next) => {
 				if (ac.signal.aborted) return;
-				persistLayoutTranslateSidecarBestEffort(paperAbsPath, cacheKey, next);
+				persistLayoutTranslateSidecarBestEffort(
+					paperAbsPath,
+					cacheKey,
+					next,
+					mergeTranslateSidecar,
+				);
 				setLayoutTranslateJob((prev) => ({
 					...prev,
 					status: prev.status === "cancelled" ? "cancelled" : "running",
@@ -1189,6 +1217,7 @@ export function usePdfLayoutTranslate({
 				}
 				const finalItems = await runLayoutRegionTranslate({
 					items: hydration.items,
+					regions: raw,
 					signal: ac.signal,
 					paperKey,
 					vaultPath,
@@ -1200,7 +1229,12 @@ export function usePdfLayoutTranslate({
 				// Cancellation/replacement owns the visible state now. A late result
 				// must not restore hidden overlays or overwrite a newer sidecar write.
 				if (ac.signal.aborted || layoutTranslateAbortRef.current !== ac) return;
-				await flushLayoutTranslateSidecar(paperAbsPath, cacheKey, finalItems);
+				await flushLayoutTranslateSidecar(
+					paperAbsPath,
+					cacheKey,
+					finalItems,
+					mergeTranslateSidecar,
+				);
 				setLayoutTranslateJob((prev) => ({
 					...prev,
 					status: hasPendingLayoutTranslateItems(finalItems)
@@ -1346,6 +1380,7 @@ export function usePdfLayoutTranslate({
 				if (!needsRun) return;
 				const finalPageItems = await runLayoutRegionTranslate({
 					items: pageItems,
+					regions: raw,
 					signal: ac.signal,
 					paperKey,
 					vaultPath,
@@ -1585,6 +1620,7 @@ export function usePdfLayoutTranslate({
 			void (async () => {
 				const finalItems = await runLayoutRegionTranslate({
 					items: seed.map((item) => ({ ...item })),
+					regions: layoutRawRegions ?? undefined,
 					signal: ac.signal,
 					paperKey,
 					vaultPath,
@@ -1595,7 +1631,12 @@ export function usePdfLayoutTranslate({
 				});
 				if (ac.signal.aborted || layoutTranslateAbortRef.current !== ac) return;
 				const settled = restoreTranslatedItems(finalItems, snapshot);
-				await flushLayoutTranslateSidecar(paperAbsPath, cacheKey, settled);
+				await flushLayoutTranslateSidecar(
+					paperAbsPath,
+					cacheKey,
+					settled,
+					mergeTranslateSidecar,
+				);
 				const pending = settled.filter((item) => !item.translated?.trim());
 				setLayoutTranslateJob((prev) => ({
 					...prev,
@@ -1640,6 +1681,7 @@ export function usePdfLayoutTranslate({
 			paperKey,
 			vaultPath,
 			paperRelPath,
+			layoutRawRegions,
 			startSharedDocumentTranslate,
 		],
 	);
@@ -1738,6 +1780,7 @@ export function usePdfLayoutTranslate({
 		void (async () => {
 			const finalItems = await runLayoutRegionTranslate({
 				items: seed.map((item) => ({ ...item })),
+				regions: layoutRawRegions ?? undefined,
 				signal: ac.signal,
 				paperKey,
 				vaultPath,
@@ -1748,7 +1791,12 @@ export function usePdfLayoutTranslate({
 			});
 			if (ac.signal.aborted || layoutTranslateAbortRef.current !== ac) return;
 			const settled = restoreTranslatedItems(finalItems, snapshot);
-			await flushLayoutTranslateSidecar(paperAbsPath, cacheKey, settled);
+			await flushLayoutTranslateSidecar(
+				paperAbsPath,
+				cacheKey,
+				settled,
+				mergeTranslateSidecar,
+			);
 			const pending = settled.filter((item) => !item.translated?.trim());
 			setLayoutTranslateJob((prev) => ({
 				...prev,
@@ -1791,6 +1839,7 @@ export function usePdfLayoutTranslate({
 		paperKey,
 		vaultPath,
 		paperRelPath,
+		layoutRawRegions,
 		startSharedDocumentTranslate,
 	]);
 
@@ -1876,6 +1925,7 @@ export function usePdfLayoutTranslate({
 	useEffect(() => {
 		if (!documentKey) return;
 		restoreReadyRef.current = null;
+		setFigureTextRevision(0);
 		setCacheOnly(false);
 		layoutTranslateRunEpochRef.current += 1;
 		layoutTranslateAbortRef.current?.abort();
@@ -1933,6 +1983,36 @@ export function usePdfLayoutTranslate({
 		hasRestoreRegions,
 		layoutTranslateJob.status,
 		startSharedDocumentTranslate,
+	]);
+
+	// Turning figure text on brings the figure blocks back from the saved
+	// translations. The restore never sends; a live run is left to settle first.
+	// Shared jobs restore here; viewer-owned runs re-read through the hydrate
+	// effect below, which the revision re-triggers.
+	const figureTextHydratedRef = useRef(translateFigureText);
+	const hasStoredItems = storedTranslateJob.items.length > 0;
+	useEffect(() => {
+		if (!translateFigureText) {
+			figureTextHydratedRef.current = false;
+			return;
+		}
+		if (
+			figureTextHydratedRef.current ||
+			layoutTranslateJob.status === "running" ||
+			layoutTranslateJob.status === "waitingLayout" ||
+			layoutTranslateQueued
+		)
+			return;
+		figureTextHydratedRef.current = true;
+		if (!hasStoredItems) return;
+		startLayoutTranslate({ restore: true });
+		setFigureTextRevision((revision) => revision + 1);
+	}, [
+		translateFigureText,
+		layoutTranslateJob.status,
+		layoutTranslateQueued,
+		hasStoredItems,
+		startLayoutTranslate,
 	]);
 
 	// A cached layout is already ready for translation. Do not rely on the
@@ -2056,7 +2136,7 @@ export function usePdfLayoutTranslate({
 	// so both modes agree on cached blocks and the remaining pending set.
 	useEffect(() => {
 		if (
-			!translationPane ||
+			(!translationPane && !figureTextRevision) ||
 			!paperAbsPath ||
 			(paperRelPath && vaultPath && !vaultPath.startsWith("remote:"))
 		)
@@ -2082,12 +2162,16 @@ export function usePdfLayoutTranslate({
 			}
 			const preserved = preservedLayoutRegions(raw);
 			// Paint cached blocks before the region preparation pass.
-			const seededItems = sidecar.items
-				.filter((item) => !isInsidePreservedRegion(item, raw, preserved))
-				.map((item) => ({
-					...item,
-					status: "done" as const,
-				}));
+			const seededItems = excludeFigureText(
+				sidecar.items.filter(
+					(item) => !isInsidePreservedRegion(item, raw, preserved),
+				),
+				raw,
+				translateFigureText,
+			).map((item) => ({
+				...item,
+				status: "done" as const,
+			}));
 			if (layoutTranslateJobRef.current.items.length === 0) {
 				setLayoutTranslateJob((prev) => ({
 					...prev,
@@ -2164,6 +2248,8 @@ export function usePdfLayoutTranslate({
 		vaultPath,
 		layoutRawRegions,
 		prepareReflow,
+		translateFigureText,
+		figureTextRevision,
 		t,
 	]);
 

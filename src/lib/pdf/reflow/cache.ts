@@ -65,7 +65,7 @@ export const REFLOW_IR_CACHE_FORMAT_VERSION = 2;
  * changes the IR for the same PDF and layout, even if the persisted shape stays
  * compatible. Old cache files then fail the key check and are re-extracted.
  */
-export const REFLOW_IR_ALGORITHM_VERSION = 6;
+export const REFLOW_IR_ALGORITHM_VERSION = 8;
 const CACHE_DIR = "reflow-ir";
 const cacheScope = { baseDir: BaseDirectory.AppCache } as const;
 const CACHE_PAGE_FILE = /^\d+-[a-f0-9]{20}\.json\.gz$/;

@@ -5,6 +5,7 @@ import { useSettings } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
 import { logger, logOp } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
+import { excludeFigureText } from "@/lib/pdf/layout/figure-text";
 import type {
 	LayoutTranslateItem,
 	PdfLayoutRegion,
@@ -18,6 +19,7 @@ import {
 	writeScriptedPdfExport,
 } from "@/lib/pdf/reflow/scripted-export";
 import { prepareReflowItems } from "@/lib/pdf/reflow/service";
+import { loadSettings } from "@/lib/settings";
 import { fail, UiActionError } from "@/lib/shell/commands/desktop-ui-target";
 import { writeVaultBytes } from "@/lib/vault/fs";
 import { joinVaultPath } from "@/lib/vault/path";
@@ -77,7 +79,12 @@ export function usePdfReflow(
 		) => {
 			const value = session.current;
 			const ctx = current.current.context?.();
-			if (!ctx) return seed;
+			if (!ctx)
+				return excludeFigureText(
+					seed,
+					rawRegions,
+					loadSettings().translate.translateFigureText,
+				);
 			const regions = rawRegions;
 			const cache = createReflowIrCache(
 				{

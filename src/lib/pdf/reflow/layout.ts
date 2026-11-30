@@ -544,6 +544,7 @@ export function layoutReflowDocument(
 	const result: PageLayout[] = ir.pages.map((page) => {
 		const paragraphs: ParagraphLayout[] = [];
 		for (const p of page.paragraphs) {
+			if (p.figureNote) continue;
 			const text = translations.get(p.id);
 			if (text === undefined) continue;
 			paragraphs.push(

@@ -838,6 +838,10 @@
 				"label": "自动翻译的论文并发数"
 			}
 		},
+		"figureText": {
+			"label": "翻译图片内文字",
+			"description": "将图内标注的译文放在注释中，保留原图。图题始终翻译。"
+		},
 		"displayMode": {
 			"label": "翻译显示模式",
 			"overlay": "在原 PDF 上覆盖",

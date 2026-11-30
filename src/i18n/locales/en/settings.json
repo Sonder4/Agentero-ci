@@ -838,6 +838,10 @@
 				"label": "Concurrent papers for auto-translation"
 			}
 		},
+		"figureText": {
+			"label": "Translate text inside figures",
+			"description": "Shows translated figure and chart labels in a note while keeping the original graphic. Captions are always translated."
+		},
 		"displayMode": {
 			"label": "Translation display mode",
 			"overlay": "Overlay on original PDF",

@@ -707,6 +707,22 @@ export function TranslatePane({
 				) : null}
 			</SettingsGroup>
 
+			<SettingsGroup>
+				<SettingsRow
+					label={t("translate.figureText.label")}
+					description={t("translate.figureText.description")}
+					htmlFor="translate-figure-text"
+				>
+					<Switch
+						id="translate-figure-text"
+						data-ui-action="settings.translate.figureText"
+						aria-label={t("translate.figureText.label")}
+						checked={tr.translateFigureText}
+						onCheckedChange={(v) => patchTranslate({ translateFigureText: v })}
+					/>
+				</SettingsRow>
+			</SettingsGroup>
+
 			<div className="mb-5">
 				<div className="mb-2 flex items-center justify-between gap-2">
 					<SettingsSectionLabel className="mb-0">

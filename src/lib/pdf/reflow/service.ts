@@ -2,6 +2,7 @@ import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
 
 import { logger, logOp } from "@/lib/core/logger";
 import { LAYOUT_SIDEBAR_MIN_SCORE } from "@/lib/pdf/layout/constants";
+import { excludeFigureText } from "@/lib/pdf/layout/figure-text";
 import {
 	isInsidePreservedRegion,
 	preservedLayoutRegions,
@@ -10,6 +11,7 @@ import type {
 	LayoutTranslateItem,
 	PdfLayoutRegion,
 } from "@/lib/pdf/layout/types";
+import { loadSettings } from "@/lib/settings";
 import type { ReflowIrCacheStore } from "./cache";
 import { extractReflowDocument } from "./extract";
 import {
@@ -128,8 +130,14 @@ export async function prepareReflowItems(
 		pages: [...pages.values()].sort((a, b) => a.index - b.index),
 	});
 	const preserved = preservedLayoutRegions(regions);
-	return prepared.filter(
-		(item) => !isInsidePreservedRegion(item, regions, preserved),
+	// Every translation path prepares its blocks here, including cached IR pages,
+	// so the figure-text setting is applied in one place.
+	return excludeFigureText(
+		prepared.filter(
+			(item) => !isInsidePreservedRegion(item, regions, preserved),
+		),
+		regions,
+		loadSettings().translate.translateFigureText,
 	);
 }
 
@@ -200,11 +208,16 @@ export function reflowDocumentFromItems(
 ): ReflowDocument {
 	const paragraphsByPage = new Map<number, Paragraph[]>();
 	const paragraphIds = new Set<string>();
+	const bodyIds = new Set(
+		excludeFigureText(items, regions, false).map((item) => item.id),
+	);
 	for (const item of items) {
 		if (!item.reflow) continue;
 		paragraphIds.add(item.id);
 		const paragraphs = paragraphsByPage.get(item.pageIndex) ?? [];
-		paragraphs.push(item.reflow);
+		paragraphs.push(
+			bodyIds.has(item.id) ? item.reflow : { ...item.reflow, figureNote: true },
+		);
 		paragraphsByPage.set(item.pageIndex, paragraphs);
 	}
 	const obstaclesByPage = new Map<number, PdfLayoutRegion["rect"][]>();

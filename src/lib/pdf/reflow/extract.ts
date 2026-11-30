@@ -76,6 +76,84 @@ const mathFont =
 	/(?:CMSY|CMEX|CMMI|MSAM|MSBM|Math|Symbol|STIX.*(?:Math|Symbols)|tx(?:sys|sy|mi|ex)\w*)/i;
 const mathSymbol = /[\p{Sm}\u0370-\u03ff\u1d00-\u1d7f\u2070-\u209f]/u;
 
+/** Keep ellipses in a formula when the layout or adjacent math identifies them. */
+function protectMathEllipses(
+	characters: readonly Character[],
+	marked: Set<number>,
+	fontSize: number,
+): Set<number> {
+	const protectedDots = new Set<number>();
+	let line = "";
+	const offsets = characters.map(({ text }) => {
+		const offset = line.length;
+		line += text;
+		return offset;
+	});
+	for (const match of line.matchAll(/\.(?:[ \u00a0]*\.){2,}|[⋯…⋮⋱]+/gu)) {
+		const start = offsets.findIndex(
+			(offset, index) => offset + characters[index].text.length > match.index,
+		);
+		const endOffset = match.index + match[0].length;
+		const next = offsets.findIndex((offset) => offset >= endOffset);
+		const end = next < 0 ? characters.length : next;
+		const run = characters.slice(start, end);
+		const glyphs = run.filter((character) => character.text.trim());
+		const first = glyphs[0];
+		const last = glyphs.at(-1);
+		if (!first || !last) continue;
+		let left = start - 1;
+		let right = end;
+		while (left >= 0 && !characters[left].text.trim()) left--;
+		while (right < characters.length && !characters[right].text.trim()) right++;
+		const before = characters[left];
+		const after = characters[right];
+		const betweenMath =
+			before &&
+			after &&
+			marked.has(before.index) &&
+			marked.has(after.index) &&
+			first.box.x - before.box.x - before.box.w < fontSize &&
+			after.box.x - last.box.x - last.box.w < fontSize;
+		if (!betweenMath && !glyphs.every((glyph) => marked.has(glyph.index)))
+			continue;
+		for (const character of betweenMath
+			? characters.slice(left + 1, right)
+			: run) {
+			marked.add(character.index);
+			protectedDots.add(character.index);
+		}
+	}
+	return protectedDots;
+}
+
+/** A separator between two scripts belongs to the formula, unlike a prose comma. */
+function isScriptSeparator(
+	glyph: Character,
+	left: Character | undefined,
+	right: Character | undefined,
+	bodySize: number,
+	marked: ReadonlySet<number>,
+): boolean {
+	if (
+		!left ||
+		!right ||
+		glyph.text !== "," ||
+		glyph.style.size >= bodySize * 0.85
+	)
+		return false;
+	const sameScript = (other: Character) =>
+		marked.has(other.index) &&
+		Math.abs(other.style.size - glyph.style.size) < bodySize * 0.12 &&
+		Math.abs(other.box.y + other.box.h - glyph.box.y - glyph.box.h) <
+			glyph.style.size * 0.25;
+	return (
+		sameScript(left) &&
+		sameScript(right) &&
+		glyph.box.x - left.box.x - left.box.w < glyph.style.size * 0.4 &&
+		right.box.x - glyph.box.x - glyph.box.w < glyph.style.size * 0.4
+	);
+}
+
 /** Detect visual formula islands, including adjacent scripts and punctuation. */
 export function paragraphFromCharacters(
 	id: string,
@@ -182,6 +260,15 @@ export function paragraphFromCharacters(
 	// spaces as prose permits a line break inside the equation.
 	for (const line of lines) {
 		const cs = line.items;
+		const protectedDots = protectMathEllipses(cs, marked, style.size);
+		const scriptSeparators = new Set<number>();
+		const ink = cs.filter((c) => c.text.trim());
+		for (const [i, c] of ink.entries()) {
+			if (isScriptSeparator(c, ink[i - 1], ink[i + 1], style.size, marked)) {
+				marked.add(c.index);
+				scriptSeparators.add(c.index);
+			}
+		}
 		const joined = cs.map((c) => c.text).join("");
 		for (const match of joined.matchAll(/\[\d+(?:[ ,–−-]+\d+)*\]/g)) {
 			let offset = 0;
@@ -208,7 +295,12 @@ export function paragraphFromCharacters(
 					marked.add(c.index);
 			}
 			// Trailing prose punctuation is not part of the protected expression.
-			if (/^[.,;]$/.test(c.text) && !/^\d$/.test(cs[i + 1]?.text ?? ""))
+			if (
+				!protectedDots.has(c.index) &&
+				!scriptSeparators.has(c.index) &&
+				/^[.,;]$/.test(c.text) &&
+				!/^\d$/.test(cs[i + 1]?.text ?? "")
+			)
 				marked.delete(c.index);
 		});
 	}
@@ -218,15 +310,31 @@ export function paragraphFromCharacters(
 	let baseline = box.y + style.size;
 	const flush = () => {
 		if (!island.length) return;
-		const glyphs = island.map((c) => c.visualBox);
+		// PDFium's tight boxes are rounded and can end inside the ink.
+		// Use both glyph bounds for the Form clip and reserve that same extent
+		// in the destination line, without changing the baseline anchor.
+		const ink = island.filter((c) => c.text.trim());
+		const tight = unionBoxes(ink.map((c) => c.visualBox));
+		const loose = unionBoxes(ink.flatMap((c) => [c.box, c.visualBox]));
+		// Loose boxes can include a font's entire em and overlap the next line.
+		// Use only the small margin needed for PDFium's rounded coordinates.
+		const margin = 1.5;
+		const x = Math.max(loose.x, tight.x - margin);
+		const y = Math.max(loose.y, tight.y - margin);
+		const bounds = {
+			x,
+			y,
+			w: Math.min(loose.x + loose.w, tight.x + tight.w + margin) - x,
+			h: Math.min(loose.y + loose.h, tight.y + tight.h + margin) - y,
+		};
 		const f: Formula = {
 			id: String(formulas.length),
 			text: island.map((c) => c.text).join(""),
-			box: unionBoxes(glyphs),
+			box: bounds,
 			characterIndexes: island.map((c) => c.index),
 			// The snippet is drawn as an image. Its bottom must include tall
 			// delimiters/radicals that descend below the formula baseline.
-			baselineOffset: Math.max(...glyphs.map((b) => b.y + b.h)) - baseline,
+			baselineOffset: bounds.y + bounds.h - baseline,
 		};
 		formulas.push(f);
 		for (const c of island) membership.set(c.index, f);

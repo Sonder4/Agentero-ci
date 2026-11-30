@@ -62,6 +62,7 @@
 			"openSettings": "Open analysis settings"
 		},
 		"layoutTranslate": {
+			"figureNotes": "Figure translations",
 			"start": "Full-text translate",
 			"stop": "Stop full-text translate",
 			"hide": "Hide translations",

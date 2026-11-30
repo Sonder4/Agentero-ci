@@ -881,6 +881,9 @@ function normalizeTranslateSettings(
 	) {
 		base.autoTranslateImportConcurrency = raw.autoTranslateImportConcurrency;
 	}
+	if (typeof raw.translateFigureText === "boolean") {
+		base.translateFigureText = raw.translateFigureText;
+	}
 	if (typeof raw.dismissSelectionOnOutsideClick === "boolean") {
 		base.dismissSelectionOnOutsideClick = raw.dismissSelectionOnOutsideClick;
 	}

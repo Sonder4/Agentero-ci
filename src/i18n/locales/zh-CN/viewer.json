@@ -62,6 +62,7 @@
 			"openSettings": "打开解析设置"
 		},
 		"layoutTranslate": {
+			"figureNotes": "图内文字译文",
 			"start": "全文翻译",
 			"stop": "停止全文翻译",
 			"hide": "隐藏译文",

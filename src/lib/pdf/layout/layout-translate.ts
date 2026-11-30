@@ -10,6 +10,7 @@ import { errorText } from "@/lib/core/error";
 import { callApi } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
 import { isTauri } from "@/lib/core/tauri";
+import { excludeFigureText } from "@/lib/pdf/layout/figure-text";
 import { parseBbox } from "@/lib/pdf/layout/layout-index";
 import {
 	draftChainSentences,
@@ -36,7 +37,7 @@ import {
 	getAgentTranslateSessionId,
 	setAgentTranslateSessionId,
 } from "@/lib/pdf/translate/agent-session-cache";
-import { loadSettings } from "@/lib/settings";
+import { loadSettings, subscribeSettings } from "@/lib/settings";
 import { runTranslate } from "@/lib/translate";
 import {
 	DEFAULT_TRANSLATE_CONCURRENCY,
@@ -945,14 +946,50 @@ export function parseNumberedTranslation(
  * spans boxes is split back only within itself. If any sentence in a chain
  * fails, that chain does not store sentence pairs.
  */
-export async function runLayoutRegionTranslate(options: {
+type LayoutRegionRunOptions = {
 	items: LayoutTranslateItem[];
+	regions?: readonly PdfLayoutRegion[];
 	signal?: AbortSignal;
 	concurrency?: number;
 	onUpdate: (items: LayoutTranslateItem[]) => void;
 	paperKey?: string | null;
 	vaultPath?: string | null;
-}): Promise<LayoutTranslateItem[]> {
+};
+
+export async function runLayoutRegionTranslate(
+	options: LayoutRegionRunOptions,
+): Promise<LayoutTranslateItem[]> {
+	const { items, regions, signal } = options;
+	const allowed = regions ? excludeFigureText(items, regions, false) : items;
+	if (allowed === items) return runLayoutRegionTranslatePass(options);
+
+	// Preparation and dispatch are separated by asynchronous work. Recheck
+	// before sending and stop this pass if consent changes while it is running.
+	if (!loadSettings().translate.translateFigureText)
+		return runLayoutRegionTranslatePass({ ...options, items: allowed });
+
+	const preference = new AbortController();
+	const unsubscribe = subscribeSettings(({ translate }) => {
+		if (!translate.translateFigureText) preference.abort();
+	});
+	try {
+		const result = await runLayoutRegionTranslatePass({
+			...options,
+			signal: signal
+				? AbortSignal.any([signal, preference.signal])
+				: preference.signal,
+		});
+		if (!preference.signal.aborted || signal?.aborted) return result;
+		logger.info("pdf.translate.figure-text", { result: "paused" });
+		return result.map((item) =>
+			item.status === "skipped" ? { ...item, status: "pending" } : item,
+		);
+	} finally {
+		unsubscribe();
+	}
+}
+
+async function runLayoutRegionTranslatePass(options: LayoutRegionRunOptions) {
 	const started = performance.now();
 	let firstResult = false;
 	const translateSettings = loadSettings().translate;

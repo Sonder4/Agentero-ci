@@ -30,6 +30,7 @@ import {
 	EyeOff,
 	Languages,
 	Loader2,
+	MessageSquareText,
 } from "lucide-react";
 import {
 	memo,
@@ -45,6 +46,11 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/ui/popover";
 import { PDF_CHROME_CHIP } from "@/components/viewer/pdf/chrome/pdf-chrome-surface";
 import {
 	EMPTY_CITATION_LINKS,
@@ -124,6 +130,7 @@ import {
 	layoutKindI18nKey,
 	type PdfLayoutRegion,
 } from "@/lib/pdf/layout";
+import { excludeFigureText } from "@/lib/pdf/layout/figure-text";
 import type { LayoutTranslatePageState } from "@/lib/pdf/layout/layout-translate-progress";
 import { translatedTextLinkKey } from "@/lib/pdf/layout/link-ink";
 import { translatedLinkHoverAction } from "@/lib/pdf/layout/translated-link-hover";
@@ -148,6 +155,7 @@ import {
 	type PdfPaperTone,
 } from "@/lib/pdf/page-theme";
 import type { PdfNavigationRegion } from "@/lib/pdf/pending-pdf-page";
+import { reflowDisplayText } from "@/lib/pdf/reflow/types";
 import type { SelectionPin } from "@/lib/pdf/selection";
 import type { InkEntry, InkStroke } from "@/lib/pdf/tablet-ink";
 import type { PdfCommentDisplay } from "@/lib/settings";
@@ -1222,13 +1230,69 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 		},
 		[citationById, handlers],
 	);
+	const pageRegions = layout.rawRegionsByPage.get(pageIndex);
+	const bodyTranslations = useMemo(
+		() =>
+			layoutTranslateOnPage && pageRegions
+				? excludeFigureText(layoutTranslateOnPage, pageRegions, false)
+				: layoutTranslateOnPage,
+		[layoutTranslateOnPage, pageRegions],
+	);
+	const figureTranslations = useMemo(() => {
+		if (!layoutTranslateOnPage || bodyTranslations === layoutTranslateOnPage)
+			return [];
+		const body = new Set(bodyTranslations?.map((item) => item.id));
+		return layoutTranslateOnPage.filter(
+			(item) =>
+				!body.has(item.id) && item.status === "done" && item.translated?.trim(),
+		);
+	}, [bodyTranslations, layoutTranslateOnPage]);
+	const figureNotes =
+		translationVisible && figureTranslations.length > 0 ? (
+			<Popover>
+				<PopoverTrigger
+					type="button"
+					aria-label={t("pdf.layoutTranslate.figureNotes")}
+					data-ui-action="pdf.translate.figureNotes"
+					data-pdf-chrome
+					className={cn(
+						PDF_CHROME_CHIP,
+						"pointer-events-auto absolute right-2 bottom-2 z-20 grid size-8 place-items-center",
+					)}
+				>
+					<MessageSquareText className="size-4" aria-hidden />
+				</PopoverTrigger>
+				<PopoverContent
+					aria-label={t("pdf.layoutTranslate.figureNotes")}
+					data-pdf-chrome
+					align="end"
+					side="top"
+					className="max-h-[min(24rem,60vh)] overflow-y-auto"
+				>
+					<ul className="space-y-2">
+						{figureTranslations.map((item) => (
+							<li key={item.id} className="break-words">
+								<div className="text-muted-foreground text-xs">
+									{item.reflow?.source ?? item.source}
+								</div>
+								<div>
+									{item.reflow && item.translated
+										? reflowDisplayText(item.reflow, item.translated)
+										: item.translated}
+								</div>
+							</li>
+						))}
+					</ul>
+				</PopoverContent>
+			</Popover>
+		) : null;
 	const translateOverlay =
-		layoutTranslateOnPage &&
+		bodyTranslations?.length &&
 		(translationVisible ||
 			pageTranslateState.status === "error" ||
-			layoutTranslateOnPage.some((item) => item.status === "running")) ? (
+			bodyTranslations.some((item) => item.status === "running")) ? (
 			<LayoutTranslateOverlay
-				items={layoutTranslateOnPage}
+				items={bodyTranslations}
 				docId={docId}
 				pageIndex={pageIndex}
 				reflowDocumentId={reflowDocumentId}
@@ -1241,7 +1305,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 				pageWidthPx={width}
 				pageHeightPx={height}
 				tone={tone}
-				layoutRegions={layout.rawRegionsByPage.get(pageIndex)}
+				layoutRegions={pageRegions}
 				highlightQuotes={highlightQuotes}
 				sentenceRectsByItemId={layout.sentenceRectsByItemId}
 				links={translateLinkBoxes}
@@ -1291,6 +1355,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 					<PdfSentenceHighlight docId={docId} pageIndex={pageIndex} />
 				) : null}
 				{translateOverlay}
+				{figureNotes}
 				<TranslationLiveSelection documentId={docId} pageIndex={pageIndex} />
 				<TranslatedHighlightLayer paints={translatedPaints} />
 				<TranslationSelectionVeil
@@ -1577,6 +1642,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 				 * z-5); glyphs are z-6 so the tint cannot wash them out.
 				 */}
 				{translateOverlay}
+				{figureNotes}
 				{searchAboveTranslation ? (
 					<SearchLayer
 						documentId={activeSearchDocumentId}

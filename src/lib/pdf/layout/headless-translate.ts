@@ -30,6 +30,7 @@ import {
 	assessLayoutReadiness,
 	type LayoutCompletenessWarning,
 } from "@/lib/pdf/layout/completeness";
+import { excludeFigureText } from "@/lib/pdf/layout/figure-text";
 import {
 	analyzePaperLayoutHeadless,
 	getHeadlessPdfEngine,
@@ -399,6 +400,7 @@ export async function translatePaperLayoutHeadless(opts: {
 		let reported = 5;
 		const items = await runLayoutRegionTranslate({
 			items: hydration.items,
+			regions: rawRegions,
 			signal,
 			paperKey: opts.paperKey,
 			vaultPath: opts.vaultPath,
@@ -433,16 +435,21 @@ export async function translatePaperLayoutHeadless(opts: {
 			});
 			throw new Error("Translation cancelled");
 		}
-		const firstError = items.find(
-			(item) => item.status === "error" && item.error,
-		);
 		// Retain successful prior text when an explicit retranslation fails.
 		for (let i = 0; i < items.length; i++) {
 			const old = previous.get(items[i].id);
 			if (old && !items[i].translated?.trim()) items[i] = old;
 		}
-		const translated = countTranslated(items);
-		const pending = total - translated;
+		const visible = excludeFigureText(
+			items,
+			rawRegions,
+			loadSettings().translate.translateFigureText,
+		);
+		const firstError = visible.find(
+			(item) => item.status === "error" && item.error,
+		);
+		const translated = countTranslated(visible);
+		const pending = visible.length - translated;
 		opts.onItems?.(cacheKey, items, layoutReady);
 		const written = await flushLayoutTranslateSidecar(
 			opts.paperAbsPath,
@@ -457,7 +464,7 @@ export async function translatePaperLayoutHeadless(opts: {
 			result: written ? "written" : "write-failed",
 			jobId: opts.jobId,
 			translated,
-			total,
+			total: visible.length,
 		});
 
 		if (
@@ -468,7 +475,7 @@ export async function translatePaperLayoutHeadless(opts: {
 			await buildFinalCache({
 				engine,
 				doc,
-				items,
+				items: visible,
 				regions: rawRegions,
 				pdfBytes,
 				paperKey: opts.paperKey,
@@ -481,7 +488,7 @@ export async function translatePaperLayoutHeadless(opts: {
 		return {
 			skipped: false,
 			translated,
-			total,
+			total: visible.length,
 			pending,
 			error:
 				translated === 0 && firstError?.error

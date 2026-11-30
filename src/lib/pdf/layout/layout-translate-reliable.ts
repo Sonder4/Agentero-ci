@@ -6,7 +6,10 @@
 import { errorText } from "@/lib/core/error";
 import { runLayoutRegionTranslate as runCoreLayoutRegionTranslate } from "@/lib/pdf/layout/layout-translate";
 import { splitTranslationChunks } from "@/lib/pdf/layout/translation-chunks";
-import type { LayoutTranslateItem } from "@/lib/pdf/layout/types";
+import type {
+	LayoutTranslateItem,
+	PdfLayoutRegion,
+} from "@/lib/pdf/layout/types";
 import { isTranslateTransportError } from "@/lib/translate/errors";
 
 export {
@@ -98,6 +101,7 @@ function mergePass(
 /** Retry terminal errors individually without changing paragraph identity. */
 export async function runLayoutRegionTranslate(options: {
 	items: LayoutTranslateItem[];
+	regions?: readonly PdfLayoutRegion[];
 	signal?: AbortSignal;
 	concurrency?: number;
 	onUpdate: (items: LayoutTranslateItem[]) => void;
@@ -113,6 +117,7 @@ export async function runLayoutRegionTranslate(options: {
 	): Promise<LayoutTranslateItem[]> => {
 		const result = await runCoreLayoutRegionTranslate({
 			items: seed.map((item) => ({ ...item })),
+			regions: options.regions,
 			signal: options.signal,
 			concurrency,
 			paperKey: options.paperKey,

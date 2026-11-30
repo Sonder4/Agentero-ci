@@ -1,6 +1,6 @@
 [package]
 name = "agentero-bridge"
-version = "0.16.12"
+version = "0.16.13"
 edition = "2021"
 description = "Agentero's device pairing and encrypted Bridge transport"
 license = "MIT"

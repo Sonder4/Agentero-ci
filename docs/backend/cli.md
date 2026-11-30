@@ -85,6 +85,10 @@ agentero settings get --json
 agentero settings get /theme --json
 agentero settings get translate.provider --json
 
+# 全文 PDF 翻译是否包含图片 / 图表内的文字（默认 false）
+agentero settings get translate.translateFigureText --json
+agentero settings set translate.translateFigureText true --json
+
 # 标量、对象、数组使用同一入口
 agentero settings set /theme dark --json
 agentero settings set /connectorPort 23200 --json

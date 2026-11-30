@@ -3,6 +3,7 @@ import {
 	PDFArray,
 	PDFDict,
 	PDFDocument,
+	PDFHexString,
 	PDFName,
 	type PDFObject,
 	type PDFPage,
@@ -15,7 +16,13 @@ import { visiblePageBox } from "../page-box";
 import type { ReflowFontBytes } from "./fonts";
 import { layoutReflowDocument, type ReflowFonts } from "./layout";
 import { relocateReflowLinks } from "./links";
-import type { FontKey, PageLayout, ReflowDocument } from "./types";
+import {
+	type FontKey,
+	type PageLayout,
+	type ReflowDocument,
+	reflowDisplayText,
+	unionBoxes,
+} from "./types";
 
 /**
  * Reuse metrics and parsed fonts across jobs while the worker holds their bytes.
@@ -110,6 +117,29 @@ export async function writeReflowPdf(
 		const sourcePage = sourcePages.get(page.index);
 		if (sourcePage) relocateReflowLinks(target, sourcePage, page);
 		const crop = visiblePageBox(target);
+		const figureNotes = sourcePage?.paragraphs.flatMap((paragraph) => {
+			if (!paragraph.figureNote) return [];
+			const translation = translations.get(paragraph.id);
+			return translation
+				? [`${paragraph.source}\n${reflowDisplayText(paragraph, translation)}`]
+				: [];
+		});
+		if (figureNotes?.length) {
+			const size = Math.min(16, crop.width, crop.height);
+			const right = crop.x + crop.width;
+			const top = crop.y + crop.height;
+			target.node.addAnnot(
+				pdf.context.register(
+					pdf.context.obj({
+						Type: "Annot",
+						Subtype: "Text",
+						Name: "Note",
+						Rect: [right - size, top - size, right, top],
+						Contents: PDFHexString.fromText(figureNotes.join("\n\n")),
+					}),
+				),
+			);
+		}
 		for (const paragraph of page.paragraphs) {
 			if (!paragraph.fits)
 				throw new Error(`Translation does not fit: ${paragraph.id}`);
@@ -118,7 +148,22 @@ export async function writeReflowPdf(
 			const originalParagraph = sourcePage?.paragraphs.find(
 				(p) => p.id === paragraph.id,
 			);
-			for (const { box: b } of originalParagraph?.formulas ?? []) {
+			const sourceGlyphs = new Map(
+				originalParagraph?.characters.map((glyph) => [
+					glyph.index,
+					glyph.visualBox,
+				]),
+			);
+			for (const formula of originalParagraph?.formulas ?? []) {
+				// The fragment clip includes loose glyph bounds for full ink. Keep
+				// the source-side mask tight so it does not cover neighbouring art.
+				const b = unionBoxes(
+					formula.characterIndexes.flatMap((index) => {
+						const box = sourceGlyphs.get(index);
+						return box ? [box] : [];
+					}),
+				);
+				if (b.w <= 0 || b.h <= 0) continue;
 				target.drawRectangle({
 					x: crop.x + b.x,
 					y: crop.y + crop.height - b.y - b.h,

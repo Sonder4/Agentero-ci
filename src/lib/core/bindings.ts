@@ -6918,6 +6918,11 @@ export type TranslateSettings = {
 	 */
 	autoTranslateImportConcurrency?: number,
 	/**
+	 *  Full-text PDF translation also covers the text drawn inside figures and
+	 *  charts (default off). Captions are translated either way.
+	 */
+	translateFigureText?: boolean,
+	/**
 	 *  Close the selection translation result on a click elsewhere on the page
 	 *  (default off, matching the long-standing "card stays open" behavior).
 	 *  Scrolling, page turns and viewer toolbars never close it.
