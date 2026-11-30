@@ -597,6 +597,9 @@ mod tests {
             seen: &Mutex<HashMap<String, Vec<String>>>,
             hits: &AtomicUsize,
         ) {
+            // macOS and Windows hand the listener's non-blocking mode to the
+            // accepted socket; the read would then miss a late request.
+            socket.set_nonblocking(false).unwrap();
             socket
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .unwrap();
