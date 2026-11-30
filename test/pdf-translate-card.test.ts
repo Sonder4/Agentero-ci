@@ -28,6 +28,43 @@ afterEach(async () => {
 	vi.unstubAllGlobals();
 });
 
+async function renderErrorCard(onOpenSettings?: () => void) {
+	await act(() =>
+		root.render(
+			createElement(
+				MotionConfig,
+				{ isStatic: true },
+				createElement(TranslateCard, {
+					screen: { x: 600, y: 200 },
+					result: "",
+					streaming: false,
+					error: "No translation API key",
+					onOpenSettings,
+					onHide: vi.fn(),
+				}),
+			),
+		),
+	);
+	return [...container.querySelectorAll("button")].find((button) =>
+		button.textContent?.includes("selection.translateOpenSettings"),
+	);
+}
+
+it("shows no settings button on an error when there is nowhere to open", async () => {
+	// The phone reader passes no opener: Translate settings are on the computer.
+	const button = await renderErrorCard(undefined);
+	expect(container.textContent).toContain("No translation API key");
+	expect(button).toBeUndefined();
+});
+
+it("keeps the settings button on an error when an opener is given", async () => {
+	const open = vi.fn();
+	const button = await renderErrorCard(open);
+	expect(button).toBeDefined();
+	await act(async () => button?.click());
+	expect(open).toHaveBeenCalledOnce();
+});
+
 async function renderCard(
 	onHide = vi.fn(),
 	onTogglePin = vi.fn(),

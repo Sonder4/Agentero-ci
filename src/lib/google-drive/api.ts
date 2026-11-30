@@ -70,6 +70,14 @@ export const gdriveDownload = (
 	callResult(() =>
 		commands.gdriveDownload(vaultPath, accountId, fileId, destination),
 	);
+/**
+ * Stage a fresh copy in the Vault cache and return its relative attachment path.
+ */
+export const gdriveCacheFile = (
+	vaultPath: string,
+	accountId: string,
+	fileId: string,
+) => callResult(() => commands.gdriveCacheFile(vaultPath, accountId, fileId));
 export const gdriveCreateSyncFolder = (accountId: string, name: string) =>
 	callResult(() => commands.gdriveCreateSyncFolder(accountId, name));
 

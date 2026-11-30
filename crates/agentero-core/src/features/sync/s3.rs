@@ -10,12 +10,13 @@ use crate::features::sync::config::SyncBackendConfig;
 use crate::features::sync::store::{
     check, etag_of, send_with_retries, PutCondition, PutOutcome, RemoteStore,
 };
-use crate::http;
 use chrono::Utc;
 use sha2::{Digest, Sha256};
 
 pub struct S3Client {
     http: reqwest::Client,
+    /// PUTs with a body: no read timeout, size-based total timeout.
+    upload_http: reqwest::Client,
     /// `scheme://host[:port]` after bucket placement (virtual-host or path style).
     base_url: String,
     host: String,
@@ -26,6 +27,9 @@ pub struct S3Client {
     region: String,
     access_key: String,
     secret_key: String,
+    /// STS session token for temporary credentials, sent and signed as
+    /// `x-amz-security-token`.
+    session_token: Option<String>,
 }
 
 impl S3Client {
@@ -52,9 +56,8 @@ impl S3Client {
             format!("{}/", cfg.prefix)
         };
         Ok(Self {
-            http: http::client_builder()
-                .build()
-                .map_err(|e| AppError::message(e.to_string()))?,
+            http: super::store::sync_http_client()?,
+            upload_http: super::store::sync_upload_client()?,
             base_url: format!("{scheme}://{host}"),
             host,
             base_path,
@@ -62,6 +65,12 @@ impl S3Client {
             region: cfg.region.clone(),
             access_key: cfg.access_key.clone(),
             secret_key: cfg.secret_key.clone(),
+            session_token: cfg
+                .session_token
+                .as_deref()
+                .map(str::trim)
+                .filter(|token| !token.is_empty())
+                .map(str::to_owned),
         })
     }
 
@@ -118,8 +127,6 @@ impl S3Client {
             format!("{}/{}{key}", self.base_path, self.key_prefix)
         };
         let now = Utc::now();
-        let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
-        let date = now.format("%Y%m%d").to_string();
         let payload_hash = hex::encode(Sha256::digest(&body));
 
         let mut sorted_query: Vec<(String, String)> = query.to_vec();
@@ -130,9 +137,71 @@ impl S3Client {
             .collect::<Vec<_>>()
             .join("&");
 
-        let canonical_request = format!(
-            "{method}\n{uri}\n{canonical_query}\nhost:{}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{amz_date}\n\nhost;x-amz-content-sha256;x-amz-date\n{payload_hash}",
+        let signed = self.sign(method, &uri, &canonical_query, &payload_hash, now);
+        let amz_date = signed.amz_date;
+        let authorization = signed.authorization;
+        let session_token = self.session_token.clone();
+
+        let url = if canonical_query.is_empty() {
+            format!("{}{uri}", self.base_url)
+        } else {
+            format!("{}{uri}?{canonical_query}", self.base_url)
+        };
+        let method = method
+            .parse::<reqwest::Method>()
+            .map_err(|e| AppError::message(e.to_string()))?;
+        let extra = extra_header.map(|(name, value)| (name, value.clone()));
+        // Transport-level retries live in `send_with_retries`; every sync
+        // operation is idempotent (see its doc comment).
+        send_with_retries(&method, &url, || {
+            let mut req = super::store::sync_request(
+                &self.http,
+                &self.upload_http,
+                method.clone(),
+                &url,
+                body.len(),
+            )
+            .header("x-amz-date", amz_date.clone())
+            .header("x-amz-content-sha256", payload_hash.clone())
+            .header("authorization", authorization.clone());
+            if let Some(token) = &session_token {
+                req = req.header("x-amz-security-token", token.clone());
+            }
+            if let Some((name, value)) = &extra {
+                req = req.header(*name, value.clone());
+            }
+            if !body.is_empty() || method == reqwest::Method::PUT {
+                req = req.body(body.clone());
+            }
+            req
+        })
+        .await
+    }
+
+    /// SigV4 for one request. Temporary credentials add
+    /// `x-amz-security-token` to the signed headers (it sorts after
+    /// `x-amz-date`).
+    fn sign(
+        &self,
+        method: &str,
+        uri: &str,
+        canonical_query: &str,
+        payload_hash: &str,
+        now: chrono::DateTime<Utc>,
+    ) -> Signed {
+        let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
+        let date = now.format("%Y%m%d").to_string();
+        let mut canonical_headers = format!(
+            "host:{}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{amz_date}\n",
             self.host
+        );
+        let mut signed_headers = "host;x-amz-content-sha256;x-amz-date".to_string();
+        if let Some(token) = &self.session_token {
+            canonical_headers.push_str(&format!("x-amz-security-token:{}\n", token.trim()));
+            signed_headers.push_str(";x-amz-security-token");
+        }
+        let canonical_request = format!(
+            "{method}\n{uri}\n{canonical_query}\n{canonical_headers}\n{signed_headers}\n{payload_hash}"
         );
         let scope = format!("{date}/{}/s3/aws4_request", self.region);
         let string_to_sign = format!(
@@ -147,39 +216,19 @@ impl S3Client {
         let k_service = hmac_sha256(&k_region, b"s3");
         let k_signing = hmac_sha256(&k_service, b"aws4_request");
         let signature = hex::encode(hmac_sha256(&k_signing, string_to_sign.as_bytes()));
-        let authorization = format!(
-            "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature={signature}",
-            self.access_key
-        );
-
-        let url = if canonical_query.is_empty() {
-            format!("{}{uri}", self.base_url)
-        } else {
-            format!("{}{uri}?{canonical_query}", self.base_url)
-        };
-        let method = method
-            .parse::<reqwest::Method>()
-            .map_err(|e| AppError::message(e.to_string()))?;
-        let extra = extra_header.map(|(name, value)| (name, value.clone()));
-        // Transport-level retries live in `send_with_retries`; every sync
-        // operation is idempotent (see its doc comment).
-        send_with_retries(&method, &url, || {
-            let mut req = self
-                .http
-                .request(method.clone(), url.clone())
-                .header("x-amz-date", amz_date.clone())
-                .header("x-amz-content-sha256", payload_hash.clone())
-                .header("authorization", authorization.clone());
-            if let Some((name, value)) = &extra {
-                req = req.header(*name, value.clone());
-            }
-            if !body.is_empty() || method == reqwest::Method::PUT {
-                req = req.body(body.clone());
-            }
-            req
-        })
-        .await
+        Signed {
+            authorization: format!(
+                "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed_headers}, Signature={signature}",
+                self.access_key
+            ),
+            amz_date,
+        }
     }
+}
+
+struct Signed {
+    amz_date: String,
+    authorization: String,
 }
 
 impl RemoteStore for S3Client {
@@ -210,7 +259,7 @@ impl RemoteStore for S3Client {
         condition: PutCondition,
     ) -> Result<PutOutcome, AppError> {
         let resp = self
-            .send("PUT", key, &[], Some(condition.header()?), body)
+            .send("PUT", key, &[], condition.header()?, body)
             .await?;
         if resp.status() == reqwest::StatusCode::PRECONDITION_FAILED {
             return Ok(PutOutcome::PreconditionFailed);
@@ -288,6 +337,91 @@ mod tests {
             hex::encode(out),
             "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe"
         );
+    }
+
+    /// The AWS documentation's example credentials (published, not secret),
+    /// assembled at runtime so the source holds no credential-shaped literal.
+    fn aws_example_client(session_token: Option<&str>) -> S3Client {
+        let cfg = SyncBackendConfig {
+            endpoint: "https://s3.amazonaws.com".into(),
+            bucket: "examplebucket".into(),
+            region: "us-east-1".into(),
+            access_key: ["AKIAIOSFODNN7", "EXAMPLE"].concat(),
+            secret_key: ["wJalrXUtnFEMI/K7MDENG/", "bPxRfiCYEXAMPLEKEY"].concat(),
+            session_token: session_token.map(str::to_owned),
+            ..SyncBackendConfig::default()
+        };
+        S3Client::new(&cfg).unwrap()
+    }
+
+    fn aws_example_time() -> chrono::DateTime<Utc> {
+        chrono::DateTime::parse_from_rfc3339("2013-05-24T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc)
+    }
+
+    const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+    /// AWS SigV4 header-signing example "GET Bucket Lifecycle".
+    #[test]
+    fn sigv4_matches_aws_get_bucket_lifecycle_example() {
+        let signed = aws_example_client(None).sign(
+            "GET",
+            "/",
+            "lifecycle=",
+            EMPTY_SHA256,
+            aws_example_time(),
+        );
+        assert_eq!(signed.amz_date, "20130524T000000Z");
+        assert!(
+            signed.authorization.ends_with(
+                "SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=fea454ca298b7da1c68078a5d1bdbfbbe0d65c699e0f91ac7a200a0136783543"
+            ),
+            "{}",
+            signed.authorization
+        );
+        assert!(signed
+            .authorization
+            .contains("/20130524/us-east-1/s3/aws4_request,"));
+    }
+
+    /// AWS SigV4 header-signing example "Get Bucket (List Objects)".
+    #[test]
+    fn sigv4_matches_aws_list_objects_example() {
+        let signed = aws_example_client(None).sign(
+            "GET",
+            "/",
+            "max-keys=2&prefix=J",
+            EMPTY_SHA256,
+            aws_example_time(),
+        );
+        assert!(
+            signed.authorization.ends_with(
+                "Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"
+            ),
+            "{}",
+            signed.authorization
+        );
+    }
+
+    #[test]
+    fn session_token_is_signed_and_changes_the_signature() {
+        let token_header = ["x-amz-", "security-token"].concat();
+        let plain = aws_example_client(None).sign("GET", "/", "", EMPTY_SHA256, aws_example_time());
+        let with_token = aws_example_client(Some("  example-session  ")).sign(
+            "GET",
+            "/",
+            "",
+            EMPTY_SHA256,
+            aws_example_time(),
+        );
+        assert!(!plain.authorization.contains(&token_header));
+        assert!(with_token.authorization.contains(&format!(
+            "SignedHeaders=host;x-amz-content-sha256;x-amz-date;{token_header},"
+        )));
+        assert_ne!(plain.authorization, with_token.authorization);
+        // A blank token means static credentials.
+        assert!(aws_example_client(Some("   ")).session_token.is_none());
     }
 
     #[test]

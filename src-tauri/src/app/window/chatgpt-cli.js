@@ -331,6 +331,14 @@
 	}
 
 	const actions = {
+		snapshot: () => {
+			const path = activePath();
+			if (!isChat(path) || byName(main(), /^(Stop(?: generating| streaming)?|停止(?:生成)?)$/i)) {
+				return {};
+			}
+			const messages = turnMessages();
+			return messages.length ? { path, title: document.title, messages } : {};
+		},
 		status: () => ({
 			path: activePath(),
 			...(request.value === "draft" ? {

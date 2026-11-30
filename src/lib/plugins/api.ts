@@ -7,7 +7,35 @@ export type PluginPermission =
 	| "vault:read"
 	| "catalog:write"
 	| "vault:notes:write"
-	| "vault:write";
+	| "vault:write"
+	| "vault:delete"
+	| "system:read"
+	| "system:write"
+	| "network:provider"
+	| "ui:control"
+	| "agent:tools"
+	| `net:${string}`;
+export type PluginArgumentProperty = {
+	type:
+		| "string"
+		| "integer"
+		| "number"
+		| "boolean"
+		| "array"
+		| "object"
+		| "null";
+	title?: string;
+	description?: string;
+	default?: unknown;
+	enum?: unknown[];
+	minimum?: number;
+	maximum?: number;
+	format?: string;
+};
+export type PluginArgumentSchema = {
+	required?: string[];
+	properties?: Record<string, PluginArgumentProperty>;
+};
 export type PluginManifest = {
 	apiVersion: number;
 	id: string;
@@ -23,6 +51,15 @@ export type PluginManifest = {
 		kind: "string" | "number" | "boolean";
 		default: string | number | boolean;
 	}>;
+	cli?: {
+		namespace: string;
+		commands: Array<{
+			id: string;
+			summary: Record<string, string>;
+			args: PluginArgumentSchema;
+			headless: boolean;
+		}>;
+	};
 };
 export type PluginScope = {
 	enabled: boolean;

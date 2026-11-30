@@ -3,13 +3,19 @@
  * Architecture mirrors zotero-pdf-translate's pluggable TranslateService table.
  */
 
+import {
+	FORK_FREE_MT_PROVIDER_IDS,
+	type ForkFreeTranslateProviderId,
+} from "@/lib/translate/fork-providers";
+
 /** Free MT engines with no user-supplied API keys. */
 export type FreeTranslateProviderId =
 	| "cnki"
 	| "huoshanweb"
 	| "tencenttransmart"
 	| "indextranslate"
-	| "indextranslate2b";
+	| "indextranslate2b"
+	| ForkFreeTranslateProviderId;
 
 /** Commercial BYOK engines called directly by the Tauri Host. */
 export type CommercialTranslateProviderId =
@@ -204,6 +210,7 @@ export const FREE_MT_PROVIDER_IDS: FreeTranslateProviderId[] = [
 	"tencenttransmart",
 	"huoshanweb",
 	"cnki",
+	...FORK_FREE_MT_PROVIDER_IDS,
 ];
 
 /** Ordered list for settings UI (commercial BYOK engines). */

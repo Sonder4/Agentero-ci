@@ -32,6 +32,7 @@ macro_rules! common_commands {
             crate::features::agent::commands::agent_upsert_agent,
             crate::features::agent::commands::agent_ensure_catalog,
             crate::features::agent::commands::agent_remove_agent,
+            crate::features::agent::commands::agent_set_agent_enabled,
             crate::features::agent::commands::agent_set_default,
             crate::features::agent::commands::agent_set_user_agent,
             crate::features::agent::commands::agent_probe,
@@ -175,6 +176,8 @@ macro_rules! common_commands {
             crate::features::paper::discovery::recommend::commands::recommend_arxiv,
             crate::features::paper::discovery::recommend::commands::recommend_arxiv_last,
             crate::features::paper::discovery::recommend::commands::probe_embedding,
+            crate::features::paper::discovery::recommend::commands::configure_local_embedding,
+            crate::features::paper::discovery::recommend::commands::paper_semantic,
             crate::app::menu::set_locale,
             crate::app::menu::set_menu_shortcut_recording,
             $($extra)*
@@ -187,6 +190,12 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
     #[cfg(not(target_os = "ios"))]
     {
         builder.invoke_handler(common_commands![
+            #[cfg(target_os = "android")]
+            crate::app::android_theme::set_android_window_theme,
+            #[cfg(target_os = "android")]
+            crate::app::android_theme::set_android_tablet_fullscreen,
+            #[cfg(target_os = "android")]
+            crate::app::android_theme::set_android_gesture_regions,
             #[cfg(target_os = "android")]
             crate::app::android_storage::android_storage_info,
             #[cfg(target_os = "android")]
@@ -240,6 +249,8 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::google_drive::gdrive_download,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::plugins::google_drive::gdrive_cache_file,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::google_drive::gdrive_create_sync_folder,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::online::plugin_online_status,
@@ -281,6 +292,8 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::integration::bridge::commands::bridge_devices,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::bridge::commands::bridge_revoke_device,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::integration::bridge::commands::system_host_name,
             #[cfg(target_os = "android")]
             crate::integration::bridge::client_commands::bridge_connect,
             #[cfg(target_os = "android")]
@@ -340,11 +353,15 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::features::agent::commands::remote_agent_open_install_terminal,
             crate::app::terminal::commands::path_open_in_terminal,
             crate::app::terminal::commands::terminal_apps_probe,
+            crate::app::open_with::commands::path_open_with_apps,
+            crate::app::open_with::commands::path_open_with,
             crate::app::window::commands::window_new,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::app::window::commands::chatgpt_sidebar_open,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::app::window::commands::chatgpt_sidebar_attach_quote,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::app::window::chatgpt_cli::chatgpt_sidebar_snapshot,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::app::window::commands::chatgpt_sidebar_hide,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -359,6 +376,9 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::integration::sync::commands::sync_configure,
             crate::integration::sync::commands::sync_disconnect,
             crate::integration::sync::commands::sync_now,
+            crate::integration::sync::commands::sync_overwrite_preview,
+            crate::integration::sync::commands::sync_overwrite,
+            crate::integration::sync::commands::sync_acknowledge_skipped,
             crate::integration::sync::commands::sync_scope_sizes,
             crate::features::vault::watcher::commands::fs_watch_start,
             crate::features::vault::watcher::commands::fs_watch_stop,

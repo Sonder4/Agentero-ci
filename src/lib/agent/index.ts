@@ -2,6 +2,7 @@ export * from "@/lib/agent/api";
 export * from "@/lib/agent/chat-state";
 export * from "@/lib/agent/composer-state";
 export * from "@/lib/agent/context-path-icon";
+export * from "@/lib/agent/enabled-agents";
 export * from "@/lib/agent/prompt-display";
 export * from "@/lib/agent/prompt-image";
 export * from "@/lib/agent/reasoning-effort";

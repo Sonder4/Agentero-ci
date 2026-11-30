@@ -85,6 +85,8 @@ export type AgentListResponse = {
 	agents: AgentDescriptor[];
 	defaultId: string | null;
 	enabled: boolean;
+	/** Enable-switch keys (template id, or agent id for custom agents). */
+	enabledAgents?: string[];
 };
 
 export type CatalogScanResponse = {
@@ -92,6 +94,8 @@ export type CatalogScanResponse = {
 	customAgents: AgentDescriptor[];
 	defaultId: string | null;
 	enabled: boolean;
+	/** Enable-switch keys (template id, or agent id for custom agents). */
+	enabledAgents?: string[];
 	proxyEnabled: boolean;
 	proxyUrl: string;
 	/** Optional ACP/Codex HTTP User-Agent override (empty = off). */
@@ -489,6 +493,17 @@ export async function ensureCatalogAgent(
 
 export async function removeAgent(id: string): Promise<void> {
 	await callApi(() => commands.agentRemoveAgent(id), AGENT_CALL_OPTS);
+}
+
+/** Settings → Agent → Common agents switch; key from `agentEnableKey`. */
+export async function setAgentEnabled(
+	key: string,
+	enabled: boolean,
+): Promise<AgentListResponse> {
+	return (await callApi(
+		() => commands.agentSetAgentEnabled(key, enabled),
+		AGENT_CALL_OPTS,
+	)) as AgentListResponse;
 }
 
 export async function setDefaultAgent(

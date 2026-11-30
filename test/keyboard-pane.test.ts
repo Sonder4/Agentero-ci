@@ -23,10 +23,12 @@ import { SHORTCUTS } from "@/lib/shell/shortcuts";
 const storage = vi.hoisted(() => ({ overrides: {} as ShortcutOverrides }));
 const native = vi.hoisted(() => ({
 	enabled: false,
+	tablet: false,
 	setRecording: vi.fn(),
 	notifyError: vi.fn(),
 }));
 vi.mock("@/lib/core/tauri", () => ({
+	isTabletWorkspace: () => native.tablet,
 	getPlatformOS: () => "macos",
 	isTauri: () => native.enabled,
 }));
@@ -114,6 +116,7 @@ beforeEach(async () => {
 	storage.overrides = {};
 	appShortcut.mockClear();
 	native.enabled = false;
+	native.tablet = false;
 	native.setRecording.mockReset();
 	native.setRecording.mockResolvedValue({ status: "ok", data: null });
 	native.notifyError.mockClear();
@@ -475,5 +478,49 @@ describe("native shortcut recording", () => {
 		await click(editor());
 		await press("F6");
 		expect(storage.overrides.settings).toMatchObject({ key: "F6" });
+	});
+});
+
+describe("desktop-only shortcut rows", () => {
+	const DESKTOP_ONLY = ["New window", "Open in Terminal"];
+	const rows = () =>
+		Array.from(container.querySelectorAll("button"))
+			.map((element) => element.getAttribute("aria-label") ?? "")
+			.filter((label) => label.startsWith("Change shortcut for "));
+	const revealRow = () =>
+		rows().some((label) =>
+			/fileTree\.show|Finder|Explorer|File Manager/.test(label),
+		);
+
+	async function remount(): Promise<void> {
+		await act(async () => root.unmount());
+		root = createRoot(container);
+		await act(async () =>
+			root.render(
+				createElement(
+					I18nextProvider,
+					{ i18n },
+					createElement(TooltipProvider, null, createElement(Fixture)),
+				),
+			),
+		);
+	}
+
+	it("lists new window, terminal and reveal on the desktop", () => {
+		for (const command of DESKTOP_ONLY) {
+			expect(rows(), command).toContain(`Change shortcut for ${command}`);
+		}
+		expect(revealRow()).toBe(true);
+	});
+
+	it("leaves them out on the tablet", async () => {
+		native.tablet = true;
+		await remount();
+		for (const command of DESKTOP_ONLY) {
+			expect(rows(), command).not.toContain(`Change shortcut for ${command}`);
+		}
+		expect(revealRow()).toBe(false);
+		// The rest of the list is still there.
+		expect(rows()).toContain("Change shortcut for Settings…");
 	});
 });

@@ -44,6 +44,7 @@ import {
 	type PdfNavigationIntent,
 } from "@/lib/pdf/pending-pdf-page";
 import { registerScrollSyncPair } from "@/lib/pdf/scroll-sync";
+import { releaseTranslationPane } from "@/lib/shell/doc-window-translation";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import {
 	cancelScheduledTexAutoBuild,
@@ -55,11 +56,11 @@ import { tryOpenWritingSource } from "@/lib/tex/editor-navigation";
 import { syncTexAfterBuild } from "@/lib/tex/synctex";
 import { isTexLiveRootActive } from "@/lib/tex-live/session";
 import {
+	createVaultFile,
 	ensureLocalFsScope,
 	joinVaultPath,
 	vaultPathExists,
 	vaultRelativePath,
-	writeVaultFile,
 } from "@/lib/vault";
 import { getVaultPath, refreshTree, vaultStore } from "@/lib/vault/store";
 import {
@@ -69,7 +70,7 @@ import {
 	type WikiNavTarget,
 	wikiNavigationDestination,
 } from "@/lib/wiki";
-import { rebuildWikiAndNotify } from "@/lib/wiki/store";
+import { rebuildWikiAndNotify, trackSelfWrittenPath } from "@/lib/wiki/store";
 import {
 	cacheActiveTabBeforeDock,
 	dockHandle,
@@ -763,6 +764,33 @@ export function openTranslationTab(
 }
 
 /**
+ * Close the rendered-translation pane paired with a paper body. Used by the
+ * reading-view switch when it leaves 对照; the tab is not pushed to ⇧⌘T
+ * history because switching views is not closing a document.
+ */
+export function closeTranslationTab(paperTabId: string): void {
+	const tabs = getTabs();
+	const paperTab =
+		tabs.find((t) => t.id === paperTabId) ??
+		tabs.find((t) => t.id === stripEmbedPdfRevision(paperTabId));
+	if (!paperTab) return;
+	const paperKey = normalizePath(paperTab.path);
+	const pane = tabs.find(
+		(t) => t.pane === "translation" && normalizePath(t.path) === paperKey,
+	);
+	if (!pane) return;
+	closeTab(pane.id, { remember: false });
+	// Scroll pair (by the pane's id, not a saved group id: the pane's viewer
+	// re-registers the pair when it mounts) and the layout result seeded for
+	// the pane, the same release a document window does. Its navigation cancel
+	// and annotation removal repeat what closeTab just did; both are idempotent.
+	releaseTranslationPane(pane.id);
+	// Closing the comparison pane returns the reader to the paper, not to the
+	// NOTES tab that shared the right column.
+	dockHandle()?.activatePanel(paperTab.id);
+}
+
+/**
  * If `href` carries a PDF citation fragment (`#page=` / `#section=` / …),
  * open via the shared citation jumper. Returns true when handled.
  */
@@ -1097,6 +1125,21 @@ function scheduleAnnotationJump(paperAbs: string, annotationId: string): void {
 	}, 2000);
 }
 
+/**
+ * Whether a wikilink create target is already present. Checks the loaded Vault
+ * tree first (covers remote Vaults) and then the disk.
+ */
+async function wikiCreateTargetExists(rel: string): Promise<boolean> {
+	if (vaultStore.getState().vaultWikiTargetFiles.includes(rel)) return true;
+	const vaultPath = getVaultPath();
+	if (!vaultPath) return false;
+	try {
+		return await vaultPathExists(joinVaultPath(vaultPath, rel));
+	} catch {
+		return false;
+	}
+}
+
 export async function navigateWiki(nav: WikiNavTarget): Promise<void> {
 	const vaultPath = getVaultPath();
 	// Invalid PDF anchors fail before opening/restoring an unrelated location.
@@ -1203,6 +1246,14 @@ export async function navigateWiki(nav: WikiNavTarget): Promise<void> {
 		return;
 	}
 	const createRel = missingNotePath(nav.targetRaw);
+	const full = joinVaultPath(vaultPath, createRel);
+	// The link can point at a note the resolver does not match (a hand-written
+	// name, or one the user already has). Open it instead of creating over it:
+	// overwriting here is exactly the data loss behind issue #1169.
+	if (await wikiCreateTargetExists(createRel)) {
+		openPath(full);
+		return;
+	}
 	const ok = window.confirm(
 		i18n.t("app:confirm.createNote", {
 			target: nav.targetRaw,
@@ -1212,10 +1263,15 @@ export async function navigateWiki(nav: WikiNavTarget): Promise<void> {
 	if (!ok) return;
 
 	const content = newNoteMarkdown(nav.targetRaw);
-	const full = joinVaultPath(vaultPath, createRel);
-
 	try {
-		await writeVaultFile(full, content);
+		if (!(await createVaultFile(full, content))) {
+			// Another window created it between the check and this write.
+			openPath(full);
+			return;
+		}
+		// Own write: the watcher must not treat it as an external edit and
+		// reseed an open editor from the seed this call just wrote (#1169).
+		trackSelfWrittenPath(full, content);
 		await rebuildWikiAndNotify(vaultPath);
 		await refreshTree(vaultPath);
 		openPath(full);

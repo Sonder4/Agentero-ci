@@ -137,7 +137,12 @@ export async function libraryExport(): Promise<void> {
 	}
 }
 
-export async function libraryImport(): Promise<void> {
+/**
+ * Import a bibliography file. `parentDir` pins the destination folder (the
+ * library folder the blank-area menu was opened in); omit it to keep the
+ * current lookup folder.
+ */
+export async function libraryImport(parentDir?: string): Promise<void> {
 	const vaultPath = getVaultPath();
 	if (!vaultPath || libraryStore.getState().ioBusy) return;
 	setLibraryIoBusy("import");
@@ -146,7 +151,7 @@ export async function libraryImport(): Promise<void> {
 			kind: "libraryIo",
 			vaultPath,
 			path: "",
-			params: { op: "import" },
+			params: { op: "import", parentDir: parentDir ?? null },
 		});
 	} catch (e) {
 		notifyError(errorText(e));

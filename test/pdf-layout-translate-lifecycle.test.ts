@@ -65,6 +65,7 @@ const io = vi.hoisted(() => ({
 	publishedLayouts: [] as PdfLayoutDocumentResult[],
 	layoutWrites: new Set<(path: string) => void>(),
 	cachedLayout: null as PdfLayoutSidecar | null,
+	layoutReadGate: null as Deferred | null,
 	translateSidecar: null as LayoutTranslateSidecar | null,
 	sharedJob: null as JobSnapshot | null,
 	sharedSnapshot: null as TranslationSnapshot | null,
@@ -121,7 +122,9 @@ vi.mock("@/lib/pdf/layout/translation-job", () => ({
 		io.observers.push(observer);
 		if (io.sharedGate) await io.sharedGate.promise;
 		if (io.sharedJob) observer.onJob?.(io.sharedJob.id);
-		if (!io.sharedJob || observer.signal.aborted) return null;
+		if (observer.signal.aborted) return null;
+		if (!io.sharedJob)
+			return observer.start ? null : { jobId: null, dispose() {} };
 		observer.onUpdate(io.sharedJob, io.sharedSnapshot);
 		return { jobId: io.sharedJob.id, dispose() {} };
 	},
@@ -131,6 +134,17 @@ vi.mock("@/lib/core/tasks", async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	cancelTask: (id: string) => {
 		io.cancels.push(id);
+	},
+}));
+
+vi.mock("@/lib/pdf/layout/translation-stop", () => ({
+	stopPaperTranslationJobs: async ({
+		knownJobIds,
+	}: {
+		knownJobIds: string[];
+	}) => {
+		io.cancels.push(...knownJobIds);
+		return knownJobIds.length;
 	},
 }));
 
@@ -145,6 +159,7 @@ vi.mock("@/lib/core/notify", () => ({
 
 vi.mock("@/lib/shell/settings-window", () => ({
 	openSettingsWindow: (surface: string) => io.openSettings.push(surface),
+	settingsOpener: (surface: string) => () => io.openSettings.push(surface),
 }));
 
 vi.mock("sonner", () => ({
@@ -164,6 +179,7 @@ vi.mock("@/lib/pdf/layout/io", async (importOriginal) => ({
 	// Real sidecar reads are file IO: settle on a macrotask so a cancel landing
 	// in the same tick still wins the race.
 	readLayoutSidecar: async () => {
+		if (io.layoutReadGate) await io.layoutReadGate.promise;
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		return io.cachedLayout;
 	},
@@ -345,6 +361,7 @@ function resetIo() {
 		list.length = 0;
 	io.layoutWrites.clear();
 	io.cachedLayout = null;
+	io.layoutReadGate = null;
 	io.translateSidecar = null;
 	io.sharedJob = null;
 	io.sharedSnapshot = null;
@@ -588,8 +605,9 @@ it("opens a cached paper translation pane before its layout store is populated",
 		translationPane: true,
 		layoutRawRegions: [],
 	});
-	await h.start();
-	expect(io.observers.length).toBe(0);
+	await h.flush();
+	expect(io.observers.length).toBeGreaterThanOrEqual(1);
+	expect(io.observers.every((observer) => !observer.start)).toBe(true);
 	expect(io.publishedLayouts.length).toBe(1);
 	expect(h.view.layoutTranslateStatus).toBe("done");
 	expect(io.reflowInput.length).toBe(2);
@@ -598,11 +616,13 @@ it("opens a cached paper translation pane before its layout store is populated",
 it("opens a partial paper cache with a warning and no automatic completion", async () => {
 	for (const translationPane of [false, true]) {
 		setCachedLayout([region(0), region(1)]);
-		setShared(sharedJob("queued"), null);
 		setTranslateSidecar([entry(0, "Cached")]);
 		const h = await mountHarness({ vaultPath: "/vault", translationPane });
-		await h.start();
-		expect(io.observers.length).toBe(0);
+		if (translationPane) await h.flush();
+		else await h.start();
+		expect(io.observers.map((observer) => observer.start)).toEqual(
+			translationPane ? [false] : [],
+		);
 		expect(io.runs.length).toBe(0);
 		expect(io.writes.length).toBe(0);
 		expect(h.view.layoutTranslateStatus).toBe("partial");
@@ -620,9 +640,9 @@ it("opens a partial paper cache with a warning and no automatic completion", asy
 		setSharedItems("running", doneItem(0, "Cached"), runningItem(1));
 		await h.run(() => h.partial.onCompleteMissing());
 		await h.flush();
-		expect(io.observers.length).toBe(1);
-		expect(io.observers[0].start).toBe(true);
-		expect(io.observers[0].force).toBe(false);
+		const starts = io.observers.filter((observer) => observer.start);
+		expect(starts).toHaveLength(1);
+		expect(starts[0].force).toBe(false);
 		expect(h.partial.open).toBe(false);
 		expect(h.view.layoutTranslatePageCounts?.total).toBe(1);
 		expect(io.runs.length).toBe(0);
@@ -781,7 +801,10 @@ it("routes shared job-level failures to the partial entry, not an error toast", 
 		await h.start();
 		expect(io.errors.length).toBe(0);
 		expect(h.view.layoutTranslateStatus).toBe("partial");
-		expect(h.partial.visible).toBe(withItems);
+		// A job-level failure surfaces on the PDF warning button and its popover,
+		// with or without published items, instead of toasting or staying in the
+		// corner task list.
+		expect(h.partial.visible).toBe(true);
 		await h.unmount();
 		resetIo();
 	}
@@ -1066,9 +1089,14 @@ it("loads the layout when a headless parse writes it without a viewer file event
 
 it("does not load a cached layout after the wait has been cancelled", async () => {
 	setCachedLayout([region(0)]);
+	const pendingRead = deferred();
+	io.layoutReadGate = pendingRead;
 	const h = await mountHarness({ layoutRawRegions: [] });
 	await h.toggle();
+	expect(h.view.layoutTranslateWaiting).toBe(true);
 	await h.toggle(); // cancel the wait
+	expect(h.view.layoutTranslateWaiting).toBe(false);
+	pendingRead.resolve();
 	await h.flush();
 	expect(io.publishedLayouts.length).toBe(0);
 	expect(io.runs.length).toBe(0);

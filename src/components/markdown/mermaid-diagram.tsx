@@ -600,7 +600,7 @@ function ZoomControls({
 				type="button"
 				variant="ghost"
 				size="sm"
-				className="h-6 min-w-11 px-1 font-mono text-[11px] tabular-nums"
+				className="h-6 min-w-11 px-1 font-mono text-caption tabular-nums"
 				aria-label={t("mermaid.resetZoom")}
 				title={t("mermaid.resetZoom")}
 				onClick={() => zoomRef.current?.reset()}
@@ -738,7 +738,7 @@ export function MermaidBlock({
 				{sourceShown ? (
 					<CodeBlock className="rounded-none border-0 bg-transparent">
 						<CodeBlockHeader className="h-11 border-b border-border/60 bg-muted/30 px-2.5 pt-0 pr-24">
-							<CodeBlockTitle className="font-mono text-[11px] leading-none text-muted-foreground">
+							<CodeBlockTitle className="font-mono text-caption leading-none text-muted-foreground">
 								mermaid
 							</CodeBlockTitle>
 						</CodeBlockHeader>

@@ -24,6 +24,7 @@ import type {
 import type { VisibleSelectionPage } from "@/lib/pdf/layout/visible-selection-rects";
 import type { PdfNavigationTarget } from "@/lib/pdf/pending-pdf-page";
 import type { PdfReloadPosition } from "@/lib/pdf/reload-position";
+import type { PinPlacement } from "@/lib/pdf/selection/pin";
 import type { PdfViewerHandle } from "@/lib/workspace/viewer/pdf-viewer-registry";
 
 export type { PdfViewerHandle };
@@ -97,14 +98,16 @@ export type PdfViewerProps = {
 	/** Called whenever visual agent-trace marks change (for the annotations panel) */
 	onVisualTracesChange?: (traces: PdfVisualSessionTrace[]) => void;
 	/**
-	 * Open a rendered-translation workspace tab split to the right.
-	 * Used when Settings → Translate → dualPaneTranslate is enabled.
+	 * Open a rendered-translation workspace tab split to the right. The reading
+	 * view switch calls this when the reader picks 对照.
 	 */
 	onOpenTranslationTab?: (
 		paperTabId: string,
 		paperAbsPath: string | null,
 		paperTitle?: string | null,
 	) => void;
+	/** Close the paired translation tab when the reader leaves 对照. */
+	onCloseTranslationTab?: (paperTabId: string) => void;
 	/**
 	 * Workspace active tab. Dock may keep inactive PDFs mounted (`keepMounted`);
 	 * only the active viewer should refresh marks/ (expensive base64 JSON list).
@@ -141,6 +144,11 @@ export type PdfViewerProps = {
 	pdfPath?: string | null;
 	/** Keep forward search on the writing preview instead of a reading tab. */
 	syncTexScope?: "writing";
+	cloudSyncBackward?: (
+		page: number,
+		x: number,
+		y: number,
+	) => Promise<{ path: string; line: number; column: number } | null>;
 	/**
 	 * Identifier used by the "Import to library" action for remote papers.
 	 * Usually the arXiv abs/source URL.
@@ -223,8 +231,9 @@ export type SelectionMenuState = {
 };
 
 /**
- * Right-rail editor opened from the selection toolbar. Commit uses snapped
- * `pages` even if focusing the editor cleared the live selection.
+ * Note editor opened from the selection toolbar. It opens beside the selection
+ * (`pin`); the saved note joins the comment rail. Commit uses snapped `pages`
+ * even if focusing the editor cleared the live selection.
  */
 export type SelectionCommentDraft = {
 	/** 1-based page number (matches `commentsByPage` keys). */
@@ -243,6 +252,14 @@ export type SelectionCommentDraft = {
 	 * English text-layer selection, which EmbedPDF already tints.
 	 */
 	visiblePages?: VisibleSelectionPage[];
+	/**
+	 * Normalized boxes of the selection on `page`: the translated boxes when the
+	 * note started on a translation, the region for a visual note. The editor
+	 * opens beside them instead of in the comment rail.
+	 */
+	rects?: PdfAskNormalizedRect[];
+	/** Where the note's gutter pin will sit; set by the viewer from `rects`. */
+	pin?: PinPlacement;
 };
 
 export type CitationPreviewState = {

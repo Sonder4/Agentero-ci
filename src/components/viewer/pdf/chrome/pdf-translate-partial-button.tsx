@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/popover";
 import type { PdfLayoutTranslatePartial } from "@/components/viewer/pdf/hooks/use-pdf-layout-translate";
 import { cn } from "@/lib/core/utils";
-import { openSettingsWindow } from "@/lib/shell/settings-window";
+import { settingsOpener } from "@/lib/shell/settings-window";
 
 type PdfTranslatePartialButtonProps = {
 	partial: PdfLayoutTranslatePartial;
@@ -32,6 +32,7 @@ type PdfTranslatePartialDialogProps = {
 	/** Localized page span, or null when nothing is pending. */
 	pages: string | null;
 	completionFailed: boolean;
+	failureMessage: string | null;
 	layoutWarningPages: string | null;
 	layoutWarningCount: number;
 	layoutPageCount: number | null;
@@ -75,6 +76,7 @@ export function PdfTranslatePartialDialog({
 	pendingRequired,
 	pages,
 	completionFailed,
+	failureMessage,
 	layoutWarningPages,
 	layoutWarningCount,
 	layoutPageCount,
@@ -90,6 +92,10 @@ export function PdfTranslatePartialDialog({
 	const hasLayoutWarning =
 		layoutWarningCount > 0 && Boolean(layoutWarningPages);
 	const warningsOnly = hasLayoutWarning && pendingRequired === 0;
+	const failureOnly =
+		Boolean(failureMessage) && pendingRequired === 0 && !hasLayoutWarning;
+	// None where this device cannot show the section (phone, tablet).
+	const openSettings = settingsOpener(warningsOnly ? "layout" : "translate");
 
 	if (confirming) {
 		return (
@@ -137,7 +143,9 @@ export function PdfTranslatePartialDialog({
 					<PopoverTitle>
 						{warningsOnly
 							? t("pdf.layoutTranslate.layoutWarningTitle")
-							: t("pdf.layoutTranslate.partialTitle")}
+							: failureOnly
+								? t("pdf.layoutTranslate.failed")
+								: t("pdf.layoutTranslate.partialTitle")}
 					</PopoverTitle>
 					<DialogCloseButton
 						label={t("pdf.layoutTranslate.close")}
@@ -152,6 +160,11 @@ export function PdfTranslatePartialDialog({
 								translated: translatedPageCount,
 								total: layoutPageCount ?? totalCount,
 							})}
+						</PopoverDescription>
+					) : null}
+					{failureMessage ? (
+						<PopoverDescription className="text-amber-700 dark:text-amber-400">
+							{failureMessage}
 						</PopoverDescription>
 					) : null}
 					{pendingRequired > 0 ? (
@@ -173,18 +186,18 @@ export function PdfTranslatePartialDialog({
 				</div>
 			</PopoverHeader>
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<Button
-					type="button"
-					size="sm"
-					variant="outline"
-					onClick={() =>
-						openSettingsWindow(warningsOnly ? "layout" : "translate")
-					}
-				>
-					{warningsOnly
-						? t("pdf.layoutTranslate.openLayoutSettings")
-						: t("pdf.layoutTranslate.openSettings")}
-				</Button>
+				{openSettings ? (
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						onClick={openSettings}
+					>
+						{warningsOnly
+							? t("pdf.layoutTranslate.openLayoutSettings")
+							: t("pdf.layoutTranslate.openSettings")}
+					</Button>
+				) : null}
 				<div className="ml-auto flex flex-wrap items-center gap-1.5">
 					{hasLayoutWarning ? (
 						<Button type="button" size="sm" onClick={onReparseAndTranslate}>
@@ -229,6 +242,7 @@ export const PdfTranslatePartialButton = memo(
 			pageRange,
 			open,
 			completionFailed,
+			failureMessage,
 			layoutWarningPages,
 			layoutWarningCount,
 			layoutPageCount,
@@ -249,8 +263,13 @@ export const PdfTranslatePartialButton = memo(
 						end: pageRange.end,
 					})
 			: null;
-		const label =
-			layoutWarningCount > 0 && pendingRequired === 0
+		const failureOnly =
+			Boolean(failureMessage) &&
+			pendingRequired === 0 &&
+			layoutWarningCount === 0;
+		const label = failureOnly
+			? t("pdf.layoutTranslate.failed")
+			: layoutWarningCount > 0 && pendingRequired === 0
 				? t("pdf.layoutTranslate.layoutWarningButton", {
 						count: layoutWarningCount,
 					})
@@ -298,6 +317,8 @@ export const PdfTranslatePartialButton = memo(
 						aria-label={label}
 						title={label}
 						className={cn(
+							// Join the surrounding chrome row: only the icon turns amber,
+							// with no material of its own.
 							"bg-transparent text-amber-600 hover:text-amber-700 active:text-amber-700 aria-expanded:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 dark:active:text-amber-300 dark:aria-expanded:text-amber-300",
 							className,
 						)}
@@ -321,6 +342,7 @@ export const PdfTranslatePartialButton = memo(
 						pendingRequired={pendingRequired}
 						pages={pages}
 						completionFailed={completionFailed}
+						failureMessage={failureMessage}
 						layoutWarningPages={layoutWarningPages}
 						layoutWarningCount={layoutWarningCount}
 						layoutPageCount={layoutPageCount}

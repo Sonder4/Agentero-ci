@@ -24,6 +24,7 @@ import {
 	hasTranscriptChips,
 	inlineMarkupToPlain,
 } from "@/lib/agent/composer-inline-tokens";
+import { isAgentEnabled } from "@/lib/agent/enabled-agents";
 import {
 	displayHistoryTitle,
 	isVisualAnnotationPromptText,
@@ -534,12 +535,19 @@ export function buildOptions(
 	const tail: AgentOption[] = [];
 	const seenIds = new Set<string>();
 	const catalogTemplateIds = new Set<string>();
+	// One source of truth for the enable switch: both responses carry the same
+	// Host list, but they are fetched separately, so prefer the catalog scan
+	// (refreshed together with the catalog rows) and fall back to listAgents.
+	const enabledKeys = catalog?.enabledAgents ?? registry?.enabledAgents;
 
 	if (catalog) {
 		for (const e of catalog.entries) {
 			const id = e.registeredId ?? null;
 			if (id) seenIds.add(id);
 			catalogTemplateIds.add(e.templateId);
+			// Settings → Agent → Common agents switch (still recorded above so the
+			// registry pass below does not re-add a switched-off catalog agent).
+			if (e.enabled === false) continue;
 			if (e.dismissed || (!id && !e.binaryAvailable && !e.acpCommandAvailable))
 				continue;
 			options.push({
@@ -556,6 +564,7 @@ export function buildOptions(
 		for (const a of catalog.customAgents) {
 			if (seenIds.has(a.id)) continue;
 			seenIds.add(a.id);
+			if (!isAgentEnabled(a, enabledKeys)) continue;
 			tail.push({
 				key: `reg:${a.id}`,
 				id: a.id,
@@ -576,6 +585,8 @@ export function buildOptions(
 				continue;
 			}
 			seenIds.add(a.id);
+			// Built-in Pi / Zhihu / custom agents not covered by the catalog pass.
+			if (!isAgentEnabled(a, enabledKeys)) continue;
 			tail.push({
 				key: `reg:${a.id}`,
 				id: a.id,
@@ -592,6 +603,21 @@ export function buildOptions(
 	options.sort((a, b) => a.name.localeCompare(b.name));
 	tail.sort((a, b) => a.name.localeCompare(b.name));
 	return [...options, ...tail];
+}
+
+/**
+ * Where to go when the selected agent is switched off: the first enabled
+ * option that works, else the first enabled option. `options` comes from
+ * `buildOptions`, which already drops disabled agents.
+ */
+export function fallbackEnabledAgentId(
+	options: AgentOption[],
+): string | undefined {
+	const withId = options.filter((option) => option.id);
+	return (
+		(withId.find((option) => !option.repairRequired) ?? withId[0])?.id ??
+		undefined
+	);
 }
 
 export function resolveSelected(

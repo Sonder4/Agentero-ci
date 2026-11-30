@@ -1,3 +1,4 @@
+import { isBridgeVaultPath } from "@/lib/bridge/vault-scope";
 import { commands } from "@/lib/core/bindings";
 import { callApi } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
@@ -23,8 +24,7 @@ export type ReadingHeatmapBatch = {
  * One-IPC batch read of `marks/*.json` reading activity for many papers
  * (Host `paper_reading_activity_batch`). Replaces the per-paper
  * highlights/asks/translates fan-out (3 IPC × N papers).
- * Non-Tauri and remote vaults resolve to empty activity (same as the old
- * per-paper reads, which also returned nothing there).
+ * SSH Vaults and browser previews have no reading activity endpoint.
  */
 async function fetchReadingActivityBatch(
 	vaultPath: string,
@@ -34,7 +34,8 @@ async function fetchReadingActivityBatch(
 	const { isRemoteVaultHandle } = await import(
 		"@/lib/vault/remote/remote-vault"
 	);
-	if (isRemoteVaultHandle(vaultPath)) return {};
+	if (isRemoteVaultHandle(vaultPath) && !isBridgeVaultPath(vaultPath))
+		return {};
 	try {
 		// Wire points type `y`/`weight` as nullable; JS arithmetic in the
 		// aggregator treats `null` as 0 (unchanged from the pre-binding cast).

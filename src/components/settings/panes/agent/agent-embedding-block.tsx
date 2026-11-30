@@ -15,12 +15,12 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { commands } from "@/lib/core/bindings";
+import { errorText } from "@/lib/core/error";
+import { callApi } from "@/lib/core/ipc";
+import { notifyError } from "@/lib/core/notify";
 import { isSecretMask } from "@/lib/core/secret-mask";
+import { isTauri, isWindows } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { probeEmbedding } from "@/lib/recommend";
 import type { AppSettings, EmbeddingSettings } from "@/lib/settings";
@@ -123,26 +123,24 @@ export function AgentEmbeddingBlock({
 					{t("agent.embedding.section")}
 				</SettingsSectionLabel>
 				{isCustomSource ? (
-					<div className="flex items-center gap-1.5">
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<span
-									role="status"
-									aria-label={t(
-										`agent.embedding.probeStatus.${embProbeStatus}` as "agent.embedding.probeStatus.idle",
-									)}
-									className={cn(
-										"size-1.5 shrink-0 rounded-full",
-										embProbeDotClass(embProbeStatus),
-									)}
-								/>
-							</TooltipTrigger>
-							<TooltipContent>
-								{t(
-									`agent.embedding.probeStatus.${embProbeStatus}` as "agent.embedding.probeStatus.idle",
+					<div className="flex items-center gap-2">
+						{/* Dot + visible label: a bare gray dot read as noise. */}
+						<span
+							role="status"
+							data-ui-action="settings.agent.embedding.probeStatus"
+							className="inline-flex items-center gap-1.5 text-muted-foreground text-xs"
+						>
+							<span
+								aria-hidden
+								className={cn(
+									"size-1.5 shrink-0 rounded-full",
+									embProbeDotClass(embProbeStatus),
 								)}
-							</TooltipContent>
-						</Tooltip>
+							/>
+							{t(
+								`agent.embedding.probeStatus.${embProbeStatus}` as "agent.embedding.probeStatus.idle",
+							)}
+						</span>
 						<Button
 							type="button"
 							variant="outline"
@@ -180,7 +178,7 @@ export function AgentEmbeddingBlock({
 						<SelectTrigger
 							id="agent-embedding-source"
 							size="sm"
-							className="min-w-[160px] max-w-[220px]"
+							className="w-56"
 						>
 							<SelectValue />
 						</SelectTrigger>
@@ -215,7 +213,7 @@ export function AgentEmbeddingBlock({
 								placeholder="https://api.openai.com/v1"
 								spellCheck={false}
 								autoComplete="off"
-								className="h-8 w-56 font-mono text-xs placeholder:text-muted-foreground/50"
+								className="h-8 w-56 text-xs placeholder:text-muted-foreground/50"
 							/>
 						</SettingsRow>
 						<SettingsRow
@@ -248,7 +246,7 @@ export function AgentEmbeddingBlock({
 								placeholder="sk-…"
 								spellCheck={false}
 								autoComplete="off"
-								className="h-8 w-56 font-mono text-xs placeholder:text-muted-foreground/50"
+								className="h-8 w-56 text-xs placeholder:text-muted-foreground/50"
 							/>
 						</SettingsRow>
 						<SettingsRow
@@ -273,12 +271,158 @@ export function AgentEmbeddingBlock({
 								placeholder="text-embedding-3-small"
 								spellCheck={false}
 								autoComplete="off"
-								className="h-8 w-56 font-mono text-xs placeholder:text-muted-foreground/50"
+								className="h-8 w-56 text-xs placeholder:text-muted-foreground/50"
 							/>
 						</SettingsRow>
 					</>
 				) : null}
 			</SettingsGroup>
+			{isTauri() && isWindows() ? <LocalEmbeddingSettings /> : null}
 		</>
+	);
+}
+
+function LocalEmbeddingSettings() {
+	const { t } = useTranslation("settings");
+	const [model, setModel] = useState("");
+	const [projector, setProjector] = useState("");
+	const [gpu, setGpu] = useState(true);
+	const [busy, setBusy] = useState(false);
+	const [dim, setDim] = useState<number | null>(null);
+	const [ready, setReady] = useState(false);
+	useEffect(() => {
+		let mounted = true;
+		const read = () => {
+			void callApi(() =>
+				commands.configureLocalEmbedding("status", null, null, false),
+			)
+				.then((value) => {
+					if (mounted) {
+						setDim(value);
+						setReady(true);
+					}
+				})
+				.catch(() => {
+					if (mounted) setReady(false);
+				});
+		};
+		read();
+		const interval = setInterval(read, 2000);
+		return () => {
+			mounted = false;
+			clearInterval(interval);
+		};
+	}, []);
+	const apply = async (action: "load" | "cancel" | "external") => {
+		if (action === "load") setBusy(true);
+		try {
+			const value = await callApi(() =>
+				commands.configureLocalEmbedding(
+					action,
+					model || null,
+					projector || null,
+					gpu,
+				),
+			);
+			if (action !== "cancel") setDim(value);
+		} catch (error) {
+			notifyError(t("agent.embedding.local.failed"), {
+				description: errorText(error),
+			});
+		} finally {
+			if (action === "load") setBusy(false);
+		}
+	};
+	return (
+		<div className="mt-4">
+			<SettingsSectionLabel>
+				{t("agent.embedding.local.title")}
+			</SettingsSectionLabel>
+			<SettingsGroup>
+				<SettingsRow
+					label={t("agent.embedding.local.model")}
+					htmlFor="local-embedding-model"
+				>
+					<Input
+						id="local-embedding-model"
+						data-ui-action="settings.embedding.local.model"
+						value={model}
+						onChange={(event) => setModel(event.target.value)}
+						disabled={busy}
+						spellCheck={false}
+					/>
+				</SettingsRow>
+				<SettingsRow
+					label={t("agent.embedding.local.projector")}
+					htmlFor="local-embedding-projector"
+				>
+					<Input
+						id="local-embedding-projector"
+						data-ui-action="settings.embedding.local.projector"
+						value={projector}
+						onChange={(event) => setProjector(event.target.value)}
+						disabled={busy}
+						spellCheck={false}
+					/>
+				</SettingsRow>
+				<SettingsRow
+					label={t("agent.embedding.local.gpu")}
+					htmlFor="local-embedding-gpu"
+				>
+					<input
+						id="local-embedding-gpu"
+						data-ui-action="settings.embedding.local.gpu"
+						type="checkbox"
+						checked={gpu}
+						onChange={(event) => setGpu(event.target.checked)}
+						disabled={busy}
+					/>
+				</SettingsRow>
+				<SettingsRow label={t("agent.embedding.local.title")}>
+					<div className="flex flex-wrap items-center gap-2">
+						<span
+							role="status"
+							data-ui-action="settings.embedding.local.status"
+							className="text-xs text-muted-foreground"
+						>
+							{busy
+								? t("agent.embedding.local.loading")
+								: dim
+									? t("agent.embedding.local.ready", { dim })
+									: ready
+										? t("agent.embedding.local.external")
+										: t("agent.embedding.local.unavailable")}
+						</span>
+						<Button
+							size="sm"
+							data-ui-action="settings.embedding.local.load"
+							disabled={busy || !model.trim()}
+							onClick={() => void apply("load")}
+						>
+							{t("agent.embedding.local.load")}
+						</Button>
+						{busy ? (
+							<Button
+								size="sm"
+								variant="outline"
+								data-ui-action="settings.embedding.local.cancel"
+								onClick={() => void apply("cancel")}
+							>
+								{t("agent.embedding.local.cancel")}
+							</Button>
+						) : (
+							<Button
+								size="sm"
+								variant="outline"
+								data-ui-action="settings.embedding.local.external"
+								onClick={() => void apply("external")}
+							>
+								{t("agent.embedding.local.useExternal")}
+							</Button>
+						)}
+					</div>
+				</SettingsRow>
+			</SettingsGroup>
+		</div>
 	);
 }

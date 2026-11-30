@@ -2,6 +2,7 @@ import {
 	BookOpen,
 	Bot,
 	ChevronRight,
+	Cloud,
 	Database,
 	Download,
 	Globe,
@@ -38,6 +39,7 @@ import { ProjectSettingsButton } from "@/components/writing/project-settings-but
 import { useWritingProject } from "@/hooks/use-writing-project";
 import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { cn } from "@/lib/core/utils";
+import { isDriveVirtualPath } from "@/lib/google-drive/tree";
 import { isPapersRoot } from "@/lib/paper";
 import { TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
 import {
@@ -240,7 +242,9 @@ export function NodeTreeRow({
 	const { t } = useTranslation("sidebar");
 	const lookup = useWritingProject(
 		vaultPath,
-		node.kind === "directory" ? node.path : null,
+		node.kind === "directory" && !isDriveVirtualPath(node.path)
+			? node.path
+			: null,
 		true,
 	);
 	if (
@@ -308,7 +312,10 @@ export function NodeTreeRow({
 									: (project?.manifest.name ?? node.name)
 					}
 					icon={
-						isLibraryRoot ? (
+						isDriveVirtualPath(node.path) &&
+						node.path.split("/").length === 2 ? (
+							<Cloud className="size-4 text-muted-foreground" aria-hidden />
+						) : isLibraryRoot ? (
 							<Library className="size-4 text-muted-foreground" />
 						) : isAgentRoot ? (
 							<Bot className="size-4 text-muted-foreground" aria-hidden />

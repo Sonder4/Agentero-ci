@@ -15,7 +15,7 @@ import i18n from "@/i18n";
 import { events } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { isTabletWorkspace, isTauri } from "@/lib/core/tauri";
 import { listenEventSafe } from "@/lib/core/tauri-events";
 import {
 	connectorSetEnabled,
@@ -35,7 +35,7 @@ export function useConnectorSync(): void {
 
 	// Sync active vault into the Connector server (save target).
 	useEffect(() => {
-		if (!isTauri()) return;
+		if (!isTauri() || isTabletWorkspace()) return;
 		void connectorSetVault(vaultPath).catch((e) => {
 			console.warn("[connector] setVault failed", e);
 		});
@@ -43,7 +43,7 @@ export function useConnectorSync(): void {
 
 	// Mirror Library folder scope → Connector default collection.
 	useEffect(() => {
-		if (!isTauri() || !connectorEnabled) return;
+		if (!isTauri() || isTabletWorkspace() || !connectorEnabled) return;
 		const scope = libraryScopePath
 			?.replace(/\\/g, "/")
 			.replace(/^\/+|\/+$/g, "");
@@ -58,7 +58,7 @@ export function useConnectorSync(): void {
 
 	// Restore Connector server from settings on launch / toggle.
 	useEffect(() => {
-		if (!isTauri()) return;
+		if (!isTauri() || isTabletWorkspace()) return;
 		void connectorSetEnabled(connectorEnabled)
 			.then(async (st) => {
 				const message = connectorStatusError(
@@ -85,6 +85,7 @@ export function useConnectorSync(): void {
 	// Refresh tree/library when the Connector saves into the vault; open the
 	// paper tab (same as magic-wand import).
 	useEffect(() => {
+		if (isTabletWorkspace()) return;
 		const offs = [
 			listenEventSafe(events.connectorItemSaved, (p) => {
 				const vault = getVaultPath();

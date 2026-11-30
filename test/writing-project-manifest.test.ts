@@ -5,7 +5,10 @@ const mocks = vi.hoisted(() => ({
 	readTextFile: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-fs", () => mocks);
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/core/tauri", () => ({
+	isTauri: () => true,
+	isTabletWorkspace: () => false,
+}));
 vi.mock("@/lib/vault/scope", () => ({ ensureLocalFsScope: async () => {} }));
 
 import {

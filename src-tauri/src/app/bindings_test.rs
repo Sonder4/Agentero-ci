@@ -4,13 +4,19 @@
 //! Coverage: every command registered for desktop in `app::handlers`
 //! (`common_commands!` + the desktop-only extras) is collected here, and every
 //! event emitted on desktop is declared in `app::events_contract`;
-//! `event_name` matches the emit literal, emit sites unchanged). The iOS-only
-//! bridge client commands (`integration::bridge::client_commands`) and client
-//! events (`bridge:status` / `bridge:progress` / `bridge:pair-pending`) are
-//! intentionally excluded: they are registered/emitted only in the iOS branch
-//! of `attach_handlers` / `integration::bridge::client`, and their
-//! `bridge_status` collides by command name with the desktop host
-//! `bridge_status`.
+//! `event_name` matches the emit literal, emit sites unchanged). Mobile-only
+//! commands are intentionally excluded, because bindings are generated from
+//! the desktop build where they do not exist:
+//! - the Bridge client commands (`integration::bridge::client_commands`) and
+//!   client events (`bridge:status` / `bridge:progress` /
+//!   `bridge:pair-pending`), registered in both the iOS and the Android
+//!   branch of `attach_handlers` and emitted by `integration::bridge::client`;
+//!   their `bridge_status` also collides by command name with the desktop
+//!   host `bridge_status`;
+//! - the 12 Android-only commands in `attach_handlers`:
+//!   `set_android_window_theme`, `set_android_tablet_fullscreen`,
+//!   `set_android_gesture_regions` (`app::android_theme`) and the nine
+//!   `android_storage_*` commands (`app::android_storage`).
 //!
 //! By default this only verifies the committed file matches the Rust
 //! signatures without overwriting it, so `cargo test` does not dirty the
@@ -45,6 +51,7 @@ pub(crate) fn export_typescript_bindings() {
             crate::features::agent::commands::agent_upsert_agent,
             crate::features::agent::commands::agent_ensure_catalog,
             crate::features::agent::commands::agent_remove_agent,
+            crate::features::agent::commands::agent_set_agent_enabled,
             crate::features::agent::commands::agent_set_default,
             crate::features::agent::commands::agent_set_user_agent,
             crate::features::agent::commands::agent_probe,
@@ -191,6 +198,8 @@ pub(crate) fn export_typescript_bindings() {
             crate::features::paper::discovery::recommend::commands::recommend_arxiv,
             crate::features::paper::discovery::recommend::commands::recommend_arxiv_last,
             crate::features::paper::discovery::recommend::commands::probe_embedding,
+            crate::features::paper::discovery::recommend::commands::configure_local_embedding,
+            crate::features::paper::discovery::recommend::commands::paper_semantic,
             crate::app::menu::set_locale,
             crate::app::menu::set_menu_shortcut_recording,
             crate::integration::plugins::plugin_editor_state,
@@ -210,6 +219,7 @@ pub(crate) fn export_typescript_bindings() {
             crate::integration::plugins::google_drive::gdrive_list,
             crate::integration::plugins::google_drive::gdrive_import,
             crate::integration::plugins::google_drive::gdrive_download,
+            crate::integration::plugins::google_drive::gdrive_cache_file,
             crate::integration::plugins::google_drive::gdrive_create_sync_folder,
             crate::integration::plugins::online::plugin_online_status,
             crate::integration::plugins::online::plugin_online_configure,
@@ -231,6 +241,7 @@ pub(crate) fn export_typescript_bindings() {
             crate::integration::bridge::commands::bridge_pair_respond,
             crate::integration::bridge::commands::bridge_devices,
             crate::integration::bridge::commands::bridge_revoke_device,
+            crate::integration::bridge::commands::system_host_name,
             crate::features::agent::commands::agent_run_tool_lifecycle,
             crate::features::agent::commands::agent_run_partial_uninstall,
             crate::features::agent::commands::agent_lifecycle_cancel,
@@ -278,9 +289,12 @@ pub(crate) fn export_typescript_bindings() {
             crate::features::agent::commands::remote_agent_open_install_terminal,
             crate::app::terminal::commands::path_open_in_terminal,
             crate::app::terminal::commands::terminal_apps_probe,
+            crate::app::open_with::commands::path_open_with_apps,
+            crate::app::open_with::commands::path_open_with,
             crate::app::window::commands::window_new,
             crate::app::window::commands::chatgpt_sidebar_open,
             crate::app::window::commands::chatgpt_sidebar_attach_quote,
+            crate::app::window::chatgpt_cli::chatgpt_sidebar_snapshot,
             crate::app::window::commands::chatgpt_sidebar_hide,
             crate::app::window::commands::chatgpt_sidebar_close,
             crate::app::window::commands::settings_window_open,
@@ -293,6 +307,9 @@ pub(crate) fn export_typescript_bindings() {
             crate::integration::sync::commands::sync_configure,
             crate::integration::sync::commands::sync_disconnect,
             crate::integration::sync::commands::sync_now,
+            crate::integration::sync::commands::sync_overwrite_preview,
+            crate::integration::sync::commands::sync_overwrite,
+            crate::integration::sync::commands::sync_acknowledge_skipped,
             crate::integration::sync::commands::sync_scope_sizes,
             crate::features::vault::watcher::commands::fs_watch_start,
             crate::features::vault::watcher::commands::fs_watch_stop,
@@ -414,6 +431,7 @@ pub(crate) fn export_typescript_bindings() {
             crate::app::events_contract::PluginsDataChangedEvent,
             crate::app::events_contract::SyncStateEvent,
             crate::app::events_contract::SyncProgressEvent,
+            crate::app::events_contract::SyncMirrorEvent,
             crate::app::events_contract::PaperImportedEvent,
             crate::app::events_contract::PaperAssetsReadyEvent,
             crate::app::events_contract::PaperRenamedEventPayload,
@@ -430,13 +448,6 @@ pub(crate) fn export_typescript_bindings() {
     let out_path = Path::new("../src/lib/core/bindings.ts");
     let update = std::env::var("AGENTERO_UPDATE_BINDINGS").is_ok();
 
-    if update {
-        builder
-            .export(specta_typescript::Typescript::default(), out_path)
-            .expect("export typescript bindings");
-        return;
-    }
-
     let temp_dir = std::env::temp_dir().join(format!("agentero-bindings-{}", std::process::id()));
     std::fs::create_dir_all(&temp_dir).expect("create temp dir");
     let temp_path = temp_dir.join("bindings.ts");
@@ -445,8 +456,36 @@ pub(crate) fn export_typescript_bindings() {
         .expect("export typescript bindings to temp");
 
     let expected = std::fs::read_to_string(&temp_path).expect("read temp bindings");
-    let actual = std::fs::read_to_string(out_path).expect("read committed bindings");
     let _ = std::fs::remove_dir_all(&temp_dir);
+
+    // Select the workspace transport without changing generated command types.
+    let native_core =
+        r#"import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";"#;
+    let native_events = r#"import * as __TAURI_EVENT from "@tauri-apps/api/event";"#;
+    assert!(expected.contains(native_core) && expected.contains(native_events));
+    let expected = expected
+        .replace(
+            native_core,
+            r#"import { Channel } from "@tauri-apps/api/core";
+import { invoke as __TAURI_INVOKE } from "./workspace-transport";"#,
+        )
+        .replace(
+            native_events,
+            r#"import * as __TAURI_EVENT from "./workspace-transport";"#,
+        )
+        .replace(
+            "target.listen(name, mapEvent(cb))",
+            "__TAURI_EVENT.listen(name, mapEvent(cb), target)",
+        )
+        .replace(
+            "target.once(name, mapEvent(cb))",
+            "__TAURI_EVENT.once(name, mapEvent(cb), target)",
+        );
+    if update {
+        std::fs::write(out_path, expected).expect("write typescript bindings");
+        return;
+    }
+    let actual = std::fs::read_to_string(out_path).expect("read committed bindings");
 
     fn normalize(s: &str) -> String {
         s.chars()

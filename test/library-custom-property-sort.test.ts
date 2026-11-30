@@ -7,6 +7,7 @@ import type { PaperLibraryRow } from "@/lib/paper";
 import { customPropertiesStore } from "@/lib/paper/custom-properties-store";
 
 vi.mock("@/lib/core/tauri", () => ({
+	isTabletWorkspace: () => false,
 	isTauri: () => false,
 	isMacOS: () => false,
 	isMobileApp: () => false,

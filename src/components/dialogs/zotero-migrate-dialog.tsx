@@ -112,11 +112,14 @@ export function ZoteroMigrateDialog({
 	open,
 	onOpenChange,
 	vaultPath,
+	initialParentDir = null,
 	onDone,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	vaultPath: string | null;
+	/** Folder captured with this open. Null keeps the remembered folder. */
+	initialParentDir?: string | null;
 	onDone: () => void;
 }) {
 	const { t } = useTranslation(["sidebar", "app"]);
@@ -134,6 +137,20 @@ export function ZoteroMigrateDialog({
 		saved.migrateAnnotations,
 	);
 	const [parentDir, setParentDir] = useState(saved.parentDir);
+	/**
+	 * The folder the dialog was opened from (library card view) wins over the
+	 * remembered one, but only for that open: applied while rendering, so the
+	 * first paint already shows the right destination.
+	 */
+	const [appliedOpen, setAppliedOpen] = useState(open);
+	if (open !== appliedOpen) {
+		setAppliedOpen(open);
+		if (open) {
+			const remembered = loadStoredOpts(OPTS_KEY, DEFAULT_OPTS).parentDir;
+			const captured = initialParentDir?.trim();
+			setParentDir(captured || remembered.trim() || "papers");
+		}
+	}
 	const [selectedItems, setSelectedItems] = useState<Set<number>>(new Set());
 	const [query, setQuery] = useState("");
 	const [collFilter, setCollFilter] = useState<number | "all">("all");

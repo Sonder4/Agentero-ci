@@ -63,6 +63,7 @@ import { displayPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { isPlazaVirtualPath } from "@/lib/plaza/sources";
+import { canOfferMoveToWindow } from "@/lib/shell/doc-window-tabs";
 import { moveDocToWindow } from "@/lib/shell/leaf";
 import { formatShortcutById } from "@/lib/shell/shortcuts";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
@@ -88,6 +89,7 @@ import { readDraggedVaultPaths } from "@/lib/workspace/tab-dnd";
 import {
 	type DocTab,
 	findCanonicalTab,
+	findTranslationSourceId,
 	type ReadingColumns,
 	type SplitDirection,
 	tabIsPaperNotes,
@@ -184,6 +186,7 @@ export type DockWorkspaceHandle = DockHandle;
 
 type WorkspaceCtx = {
 	tabsById: Map<string, DocTab>;
+	comparedSourceIds: ReadonlySet<string>;
 	activePanelId: string | null;
 	/** Window controls drawn at the right end of the top-right group header. */
 	windowControls: ReactNode;
@@ -207,8 +210,13 @@ function useWorkspace(): WorkspaceCtx {
 
 function WorkspacePane(props: IDockviewPanelProps<{ panelId: string }>) {
 	const immersiveReading = useStore(uiStore, (s) => s.immersiveReading);
+	const singleGroupReading = useStore(
+		uiStore,
+		(s) => s.layoutMode === "reading",
+	);
 	const {
 		tabsById,
+		comparedSourceIds,
 		activePanelId,
 		centerProps,
 		keepMountedIds,
@@ -227,9 +235,10 @@ function WorkspacePane(props: IDockviewPanelProps<{ panelId: string }>) {
 			activePanelId;
 	const focused = activePanelId === panelId;
 	const active = focused || notesActive;
+	const comparing = !singleGroupReading && comparedSourceIds.has(panelId);
 	return (
 		<div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
-			{!immersiveReading && !tab.writingRoot && (
+			{!immersiveReading && !tab.writingRoot && !comparing && (
 				<PaperPathBar tab={tab} vaultPath={centerProps.vaultPath} />
 			)}
 			<DocView
@@ -573,6 +582,7 @@ type DockWorkspaceProps = {
 	layout: unknown | null;
 	/** Panel ids whose heavyweight content (PDF viewer / Plate editor) stays mounted. */
 	keepMountedIds: string[];
+	visiblePanelIds: readonly string[];
 	centerProps: Omit<DocViewProps, "tab" | "active" | "keepMounted">;
 	onActivePanelChange: (panelId: string | null) => void;
 	onVisiblePanelIdsChange: (panelIds: string[]) => void;
@@ -603,6 +613,7 @@ export const DockWorkspace = memo(
 			activePanelId,
 			layout,
 			keepMountedIds,
+			visiblePanelIds: visibleIds,
 			centerProps,
 			windowControls,
 			sidebarControls,
@@ -785,9 +796,20 @@ export const DockWorkspace = memo(
 			return m;
 		}, [tabs]);
 
+		const comparedSourceIds = useMemo(() => {
+			const visible = new Set(visibleIds);
+			const sources = new Set<string>();
+			for (const translationId of visible) {
+				const sourceId = findTranslationSourceId(tabs, translationId);
+				if (sourceId && visible.has(sourceId)) sources.add(sourceId);
+			}
+			return sources;
+		}, [tabs, visibleIds]);
+
 		const ctx = useMemo<WorkspaceCtx>(
 			() => ({
 				tabsById,
+				comparedSourceIds,
 				activePanelId,
 				windowControls,
 				sidebarControls,
@@ -800,6 +822,7 @@ export const DockWorkspace = memo(
 			}),
 			[
 				tabsById,
+				comparedSourceIds,
 				activePanelId,
 				centerProps,
 				keepSet,
@@ -1289,13 +1312,9 @@ export const DockWorkspace = memo(
 						"separator",
 					);
 				}
-				const canMoveToWindow =
-					tab != null &&
-					tab.kind !== "library" &&
-					tab.kind !== "trash" &&
-					tab.kind !== "zen" &&
-					!isLibraryVirtualPath(tab.path) &&
-					!isTrashVirtualPath(tab.path);
+				// Same rule as the move itself: a 对照 pane, Library, Trash, and Zen
+				// stay, so the item is not offered for them.
+				const canMoveToWindow = canOfferMoveToWindow(tab);
 				if (canMoveToWindow && tab) {
 					menu.push({
 						label: t("tabs.contextMoveToNewWindow"),

@@ -836,7 +836,9 @@ async fn spawn_pdf_worker_with_dir(
     }
     let executable = std::env::current_exe()
         .map_err(|error| AppError::message(format!("resolve PDF parse worker: {error}")))?;
-    let worker_dir = std::env::temp_dir().join(format!(
+    // `tempfile` honors the Android app-private override set at startup; the
+    // std fallback there is /data/local/tmp, which app UIDs cannot write.
+    let worker_dir = tempfile::env::temp_dir().join(format!(
         "agentero-pdf-parse-{}-{}",
         std::process::id(),
         uuid::Uuid::new_v4().simple()

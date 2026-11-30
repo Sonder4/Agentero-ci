@@ -11,6 +11,7 @@ use crate::features::jobs::{
     emit_job_changed, JobCenter, JobKind, JobLane, RunOutcome, StartOutcome, StartedJob,
 };
 use crate::features::paper::catalog::CapsCache;
+use agentero_core::features::paper::import::preparation::PARSE_BODY_RUNS_LOCALLY;
 use std::sync::Arc;
 use tauri::Manager;
 
@@ -125,8 +126,12 @@ fn download_assets_runner(
                 // downloads (or a failed PDF attempt) must not enqueue layout /
                 // ParseBody — those jobs fail with "No local PDF".
                 // ParseBody from the plan is already queued; don't enqueue it twice.
+                // Android: no local body parse (`PARSE_BODY_RUNS_LOCALLY`).
                 let caps = cache.caps_for(&vault, &path);
-                if caps.needs_paper_md() && !downloaded.preparation.has_parse_body() {
+                if PARSE_BODY_RUNS_LOCALLY
+                    && caps.needs_paper_md()
+                    && !downloaded.preparation.has_parse_body()
+                {
                     let snap = center
                         .enqueue_parse_body(&vault, &path, JobLane::Normal, false, None)
                         .await;
@@ -266,14 +271,16 @@ fn recognize_metadata_runner(
                 .await;
         }
 
+        // Android: no local body parse (`PARSE_BODY_RUNS_LOCALLY`).
         let final_caps = cache.caps_for(&vault, &final_path);
-        if final_caps.needs_paper_md()
-            || crate::features::paper::catalog::papers::get_by_path(&vault, &final_path)
-                .ok()
-                .flatten()
-                .is_some_and(|paper| {
-                    agentero_core::features::paper::source::needs_preparation(&vault, &paper)
-                })
+        if PARSE_BODY_RUNS_LOCALLY
+            && (final_caps.needs_paper_md()
+                || crate::features::paper::catalog::papers::get_by_path(&vault, &final_path)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|paper| {
+                        agentero_core::features::paper::source::needs_preparation(&vault, &paper)
+                    }))
         {
             let snap = center
                 .enqueue_parse_body(&vault, &final_path, JobLane::Normal, false, None)

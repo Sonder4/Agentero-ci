@@ -36,6 +36,10 @@ pub fn build_log_plugin() -> tauri_plugin_log::Builder {
         .level_for("rustls", log::LevelFilter::Info)
         .level_for("reqwest", log::LevelFilter::Info)
         .level_for("selectors", log::LevelFilter::Warn)
+        // Debug lines from these two name the keychain user (the Google Drive
+        // account id) and every host the connection pool talks to.
+        .level_for("keyring_core", log::LevelFilter::Info)
+        .level_for("hyper_util::client::legacy::pool", log::LevelFilter::Info)
         .timezone_strategy(tauri_plugin_log::TimezoneStrategy::UseLocal)
         // Keep log footprint small: 2 MB per file and at most 5 recent files.
         .max_file_size(2_000_000)

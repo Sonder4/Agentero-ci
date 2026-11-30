@@ -3,6 +3,8 @@ import {
 	ChevronRight,
 	ExternalLink,
 	Info,
+	Loader2,
+	PlugZap,
 	RotateCcw,
 	Trash2,
 } from "lucide-react";
@@ -46,7 +48,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { hasSecret, isSecretMask, maskSecret } from "@/lib/core/secret-mask";
 import { isTauri } from "@/lib/core/tauri";
@@ -59,6 +61,7 @@ import type {
 	TranslateTargetLang,
 } from "@/lib/settings";
 import { saveSettingsAsync } from "@/lib/settings";
+import { settingsSectionOnThisDevice } from "@/lib/shell/settings-sections";
 import {
 	COMMERCIAL_MT_DEFAULT_BASE_URLS,
 	COMMERCIAL_MT_DOCS_URLS,
@@ -73,7 +76,6 @@ import {
 	isFreeMtProvider,
 	probeCommercialMtProvider,
 	probeFreeMtProviders,
-	TRANSLATE_SERVICES,
 	translateSystemTemplateIssue,
 	translateUserTemplateIssue,
 } from "@/lib/translate";
@@ -83,6 +85,12 @@ import {
 	TRANSLATE_CONCURRENCY_CHOICES,
 } from "@/lib/translate/defaults";
 import { clearDictionaryCache } from "@/lib/translate/dictionary-cache";
+import { displayTranslateError } from "@/lib/translate/errors";
+import { testTranslateConnection } from "@/lib/translate/probe";
+import {
+	defaultServiceNoteKey,
+	listDefaultServiceOptions,
+} from "@/lib/translate/provider-options";
 import { extraRequestBodyIssue } from "@/lib/translate/request-options";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
@@ -178,18 +186,59 @@ export function TranslatePane({
 		[tr.providerConfigs],
 	);
 	/**
-	 * Free MT and Agent always; hosted Agentero only in account-enabled builds;
-	 * commercial only when configured (or currently selected).
+	 * Every engine is listed; unconfigured commercial ones are greyed out and
+	 * open their card below instead of becoming the default.
 	 */
 	const providers = useMemo(
 		() =>
-			TRANSLATE_SERVICES.filter((s) => {
-				if (!isCommercialTranslateProvider(s.id)) return true;
-				if (tr.provider === s.id) return true;
-				return isCommercialProviderConfigured(s.id, getProviderConfig(s.id));
+			listDefaultServiceOptions(tr.provider, getProviderConfig, {
+				agent: settingsSectionOnThisDevice("agent"),
 			}),
 		[getProviderConfig, tr.provider],
 	);
+	/** Engine whose card to open once the default-service list has closed. */
+	const pendingConfigRef = useRef<CommercialTranslateProviderId | null>(null);
+	const focusProviderConfig = useCallback(
+		(id: CommercialTranslateProviderId) => {
+			const input = document.getElementById(`translate-provider-${id}-api-key`);
+			if (!input) return;
+			const reduceMotion = window.matchMedia?.(
+				"(prefers-reduced-motion: reduce)",
+			).matches;
+			input.scrollIntoView({
+				block: "center",
+				behavior: reduceMotion ? "auto" : "smooth",
+			});
+			input.focus({ preventScroll: true });
+		},
+		[],
+	);
+	const noteKey = defaultServiceNoteKey(tr.provider);
+	/** Explicit connection test of the saved default service. */
+	const [testingProvider, setTestingProvider] = useState(false);
+	const testCurrentProvider = useCallback(async () => {
+		const id = tr.provider;
+		if (id === "agent") return;
+		setTestingProvider(true);
+		try {
+			const result = await testTranslateConnection(
+				id,
+				isCommercialTranslateProvider(id) ? getProviderConfig(id) : undefined,
+			);
+			if (result.ok) {
+				notifySuccess(t("translate.provider.testOk"), {
+					id: "translate-provider-test",
+				});
+			} else {
+				notifyError(t("translate.provider.testFailed"), {
+					id: "translate-provider-test",
+					description: displayTranslateError(result.error),
+				});
+			}
+		} finally {
+			setTestingProvider(false);
+		}
+	}, [getProviderConfig, t, tr.provider]);
 	/** Free-MT probe status (Agent never probed here). */
 	const [probeMap, setProbeMap] = useState<FreeMtProbeMap>({});
 	const probeAbortRef = useRef<AbortController | null>(null);
@@ -419,53 +468,113 @@ export function TranslatePane({
 		<>
 			<PageTitle title={t("translate.title")} />
 			<SettingsGroup>
-				<SettingsRow label={t("translate.provider.label")}>
-					<Select
-						value={tr.provider}
-						onValueChange={(v) =>
-							patchTranslate({ provider: v as TranslateProviderId })
-						}
-						onOpenChange={(open) => {
-							if (!open) return;
-							runFreeMtProbe();
-							runConfiguredCommercialProbes();
-						}}
-					>
-						<SelectTrigger
-							aria-label={t("translate.provider.label")}
-							size="sm"
-							className="min-w-[200px] max-w-[280px]"
+				<SettingsRow
+					label={t("translate.provider.label")}
+					description={noteKey ? t(noteKey) : undefined}
+				>
+					<div className="flex items-center gap-1.5">
+						<Select
+							value={tr.provider}
+							onValueChange={(v) => {
+								const picked = providers.find((p) => p.service.id === v);
+								if (picked?.needsConfig && isCommercialTranslateProvider(v)) {
+									pendingConfigRef.current = v;
+									return;
+								}
+								patchTranslate({ provider: v as TranslateProviderId });
+							}}
+							onOpenChange={(open) => {
+								if (!open) return;
+								runFreeMtProbe();
+								runConfiguredCommercialProbes();
+							}}
 						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent className="max-h-72">
-							{providers.map((s) => {
-								const status: FreeMtProbeStatus | undefined = isFreeMtProvider(
-									s.id,
-								)
-									? (probeMap[s.id] ?? "idle")
-									: isCommercialTranslateProvider(s.id)
-										? (commercialProbeMap[s.id] ?? "idle")
-										: undefined;
-								const statusLabel =
-									status != null ? t(PROBE_LABEL_KEYS[status]) : null;
-								return (
-									<SelectItem key={s.id} value={s.id}>
-										<span className="flex min-w-0 items-center gap-1.5">
-											{status != null && statusLabel != null ? (
-												<ProviderStatusDot kind={status} label={statusLabel} />
-											) : null}
-											<span className="truncate">
-												{t(
-													`translate.provider.${s.nameKey}` as "translate.provider.tencenttransmart",
-												)}
+							<SelectTrigger
+								aria-label={t("translate.provider.label")}
+								size="sm"
+								className="min-w-[200px] max-w-[280px]"
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent
+								className="max-h-72"
+								onCloseAutoFocus={(event) => {
+									const id = pendingConfigRef.current;
+									if (!id) return;
+									pendingConfigRef.current = null;
+									event.preventDefault();
+									focusProviderConfig(id);
+								}}
+							>
+								{providers.map(({ service: s, needsConfig, needsLabelKey }) => {
+									const status: ProviderStatusKind | undefined = needsConfig
+										? "unconfigured"
+										: isFreeMtProvider(s.id)
+											? (probeMap[s.id] ?? "idle")
+											: isCommercialTranslateProvider(s.id)
+												? (commercialProbeMap[s.id] ?? "idle")
+												: undefined;
+									const statusLabel =
+										status == null
+											? null
+											: status === "unconfigured"
+												? t("translate.providerConfig.notConfigured")
+												: t(PROBE_LABEL_KEYS[status]);
+									return (
+										<SelectItem
+											key={s.id}
+											value={s.id}
+											aria-disabled={needsConfig || undefined}
+											data-needs-config={needsConfig ? "true" : undefined}
+											className={needsConfig ? "opacity-60" : undefined}
+										>
+											<span className="flex min-w-0 items-center gap-1.5">
+												{status != null && statusLabel != null ? (
+													<ProviderStatusDot
+														kind={status}
+														label={statusLabel}
+													/>
+												) : null}
+												<span className="truncate">
+													{t(
+														`translate.provider.${s.nameKey}` as "translate.provider.tencenttransmart",
+													)}
+												</span>
+												{needsLabelKey ? (
+													<span className="shrink-0 text-muted-foreground text-xs">
+														{t(needsLabelKey)}
+													</span>
+												) : null}
 											</span>
-										</span>
-									</SelectItem>
-								);
-							})}
-						</SelectContent>
-					</Select>
+										</SelectItem>
+									);
+								})}
+							</SelectContent>
+						</Select>
+						{tr.provider === "agent" ? null : (
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-sm"
+										aria-label={t("translate.provider.test")}
+										data-ui-action="settings.translate.provider.test"
+										disabled={testingProvider}
+										aria-busy={testingProvider || undefined}
+										onClick={() => void testCurrentProvider()}
+									>
+										{testingProvider ? (
+											<Loader2 className="animate-spin" aria-hidden />
+										) : (
+											<PlugZap aria-hidden />
+										)}
+									</Button>
+								</TooltipTrigger>
+								<TooltipContent>{t("translate.provider.test")}</TooltipContent>
+							</Tooltip>
+						)}
+					</div>
 				</SettingsRow>
 				<SettingsRow label={t("translate.targetLang.label")}>
 					<Select
@@ -537,32 +646,6 @@ export function TranslatePane({
 							patchTranslate({ dismissSelectionOnOutsideClick: v })
 						}
 					/>
-				</SettingsRow>
-				<SettingsRow label={t("translate.displayMode.label")}>
-					<Select
-						value={tr.displayMode}
-						onValueChange={(v) =>
-							patchTranslate({
-								displayMode: v === "dualPane" ? "dualPane" : "overlay",
-							})
-						}
-					>
-						<SelectTrigger
-							aria-label={t("translate.displayMode.label")}
-							size="sm"
-							className="min-w-[160px] max-w-[220px]"
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="overlay">
-								{t("translate.displayMode.overlay")}
-							</SelectItem>
-							<SelectItem value="dualPane">
-								{t("translate.displayMode.dualPane")}
-							</SelectItem>
-						</SelectContent>
-					</Select>
 				</SettingsRow>
 			</SettingsGroup>
 

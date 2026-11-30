@@ -4,11 +4,13 @@
  */
 
 import type { CatalogEntry, ProbeResult } from "@/lib/agent/api-types";
+import { invokeVaultRpc, isBridgeVaultPath } from "@/lib/bridge/vault-scope";
 import {
 	commands,
 	type FsDirEntry,
 	type RemoteSessionInfo,
 	type SshConfigHost_Serialize,
+	type VaultTreeNode_Serialize,
 } from "@/lib/core/bindings";
 import { callApiResult } from "@/lib/core/ipc";
 import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
@@ -24,7 +26,7 @@ export function isRemoteVaultHandle(path: string | null | undefined): boolean {
 }
 
 export function remoteSessionIdFromHandle(handle: string): string | null {
-	if (!isRemoteVaultHandle(handle)) return null;
+	if (!isRemoteVaultHandle(handle) || isBridgeVaultPath(handle)) return null;
 	const id = handle.slice(REMOTE_PREFIX.length).trim();
 	return id || null;
 }
@@ -126,6 +128,7 @@ export async function remoteEnsureVault(
 }
 
 export async function remoteDisconnect(sessionId: string): Promise<void> {
+	if (isBridgeVaultPath(REMOTE_PREFIX + sessionId)) return;
 	if (!isTauri()) return;
 	await callApiResult(() => commands.remoteDisconnect({ sessionId }), {
 		fallback: "Failed to disconnect",
@@ -136,6 +139,20 @@ export async function remoteList(
 	sessionId: string,
 	path = "",
 ): Promise<RemoteDirEntry[]> {
+	const handle = REMOTE_PREFIX + sessionId;
+	if (isBridgeVaultPath(handle)) {
+		const nodes = await invokeVaultRpc<VaultTreeNode_Serialize[]>(
+			handle,
+			"vault_tree_children",
+			{ dirPath: path },
+		);
+		return nodes.map(({ name, path, kind }) => ({
+			name,
+			path,
+			isDir: kind === "directory",
+			isFile: kind === "file",
+		}));
+	}
 	return callApiResult(() => commands.remoteList({ sessionId, path }), {
 		fallback: "Failed to list remote directory",
 	});
@@ -203,6 +220,9 @@ export async function remotePaperGet(
 	sessionId: string,
 	args: { path?: string; id?: string },
 ): Promise<unknown> {
+	const handle = REMOTE_PREFIX + sessionId;
+	if (isBridgeVaultPath(handle))
+		return invokeVaultRpc(handle, "paper_get", args);
 	return callApiResult(
 		() =>
 			commands.remotePaperGet({

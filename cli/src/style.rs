@@ -123,6 +123,11 @@ impl Style {
         self.bright_red(&self.bold(s))
     }
 
+    /// Warning prefix: the command still succeeded.
+    pub fn warn_label(self, s: &str) -> String {
+        self.bright_yellow(&self.bold(s))
+    }
+
     /// Key in `key=value` style lines.
     pub fn key(self, s: &str) -> String {
         self.dim(s)

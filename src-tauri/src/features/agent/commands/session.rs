@@ -173,17 +173,39 @@ pub async fn agent_warm(
     pool: State<'_, Arc<AgentWarmPool>>,
     request: WarmRequest,
 ) -> Result<ApiResult<WarmResult>, String> {
+    let events = AgentEventEmitter::new(window.app_handle().clone(), window.label());
+    Ok(ApiResult::ok(
+        warm_with_events(
+            events,
+            &registry,
+            remote_registry.inner().as_ref(),
+            &warm_gate,
+            pool.inner().clone(),
+            request,
+        )
+        .await,
+    ))
+}
+
+pub(crate) async fn warm_with_events(
+    events: AgentEventEmitter,
+    registry: &AgentRegistry,
+    remote_registry: &dyn RemoteAgentHosts,
+    warm_gate: &AgentWarmGate,
+    pool: Arc<AgentWarmPool>,
+    request: WarmRequest,
+) -> WarmResult {
     let desc = match registry.resolve_default(request.agent_id.as_deref()) {
         Ok(d) => d,
         Err(e) => {
-            return Ok(ApiResult::ok(WarmResult {
+            return WarmResult {
                 agent_id: request.agent_id.unwrap_or_default(),
                 ok: false,
                 models: None,
                 usage_used: None,
                 usage_size: None,
                 error: Some(e.to_string()),
-            }));
+            };
         }
     };
 
@@ -193,7 +215,6 @@ pub async fn agent_warm(
         desc.template,
         crate::features::agent::models::AgentTemplate::Zhihu
     ) {
-        let events = AgentEventEmitter::new(window.app_handle().clone(), window.label());
         crate::features::zhihu::emit_warm_events(&events, &desc.id, request.model_id.as_deref());
         let current = request
             .model_id
@@ -201,7 +222,7 @@ pub async fn agent_warm(
             .map(str::trim)
             .filter(|m| !m.is_empty())
             .unwrap_or(crate::features::zhihu::ZHIHU_MODEL_ID);
-        return Ok(ApiResult::ok(WarmResult {
+        return WarmResult {
             agent_id: desc.id.clone(),
             ok: true,
             models: Some(crate::features::zhihu::models_event(
@@ -210,18 +231,18 @@ pub async fn agent_warm(
             usage_used: None,
             usage_size: None,
             error: None,
-        }));
+        };
     }
 
     if let Some(error) = warm_gate.blocked(&desc.id) {
-        return Ok(ApiResult::ok(WarmResult {
+        return WarmResult {
             agent_id: desc.id,
             ok: false,
             models: None,
             usage_used: None,
             usage_size: None,
             error: Some(error),
-        }));
+        };
     }
 
     let remote = match remote_registry
@@ -230,18 +251,17 @@ pub async fn agent_warm(
     {
         Ok(t) => t,
         Err(e) => {
-            return Ok(ApiResult::ok(WarmResult {
+            return WarmResult {
                 agent_id: desc.id,
                 ok: false,
                 models: None,
                 usage_used: None,
                 usage_size: None,
                 error: Some(e.to_string()),
-            }));
+            };
         }
     };
 
-    let events = AgentEventEmitter::new(window.app_handle().clone(), window.label());
     let agent_id = desc.id.clone();
     let result = warm_agent(
         events,
@@ -250,7 +270,7 @@ pub async fn agent_warm(
         request.model_id,
         request.collaboration_mode_id,
         remote,
-        pool.inner().clone(),
+        pool,
     )
     .await;
     if result.ok {
@@ -263,5 +283,5 @@ pub async fn agent_warm(
             result.error.as_deref().unwrap_or("agent warm failed"),
         );
     }
-    Ok(ApiResult::ok(result))
+    result
 }

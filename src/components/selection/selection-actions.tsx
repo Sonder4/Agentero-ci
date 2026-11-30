@@ -18,7 +18,7 @@ import { isVaultSelection } from "@/lib/agent/selection-source-kind";
 import type { SelectionContext } from "@/lib/agent/selection-store";
 import { openChatGptQuote } from "@/lib/chatgpt/window";
 import { copyTextToClipboard } from "@/lib/core/clipboard";
-import { openSettingsWindow } from "@/lib/shell/settings-window";
+import { settingsOpener } from "@/lib/shell/settings-window";
 import {
 	isCommentableTexPath,
 	TEX_ADD_COMMENT_EVENT,
@@ -218,7 +218,9 @@ export function SelectionActions({
 					streaming={translation.translation.streaming}
 					error={translation.translation.error}
 					onHide={close}
-					onOpenSettings={() => openSettingsWindow("translate")}
+					// Same rule as the PDF reader's card: no button where Translate
+					// settings are not on this device (phone, tablet).
+					onOpenSettings={settingsOpener("translate")}
 				/>
 			)}
 		</div>

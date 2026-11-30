@@ -5,11 +5,22 @@ import { openSettingsWindow } from "@/lib/shell/settings-window";
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
-vi.mock("@/lib/shell/settings-window", () => ({
+const device = vi.hoisted(() => ({ mobile: false, tablet: false }));
+vi.mock("@/lib/core/tauri", async (original) => ({
+	...(await original<typeof import("@/lib/core/tauri")>()),
+	isMobileApp: () => device.mobile,
+	isTabletWorkspace: () => device.tablet,
+}));
+vi.mock("@/lib/shell/settings-window", async (original) => ({
+	...(await original<typeof import("@/lib/shell/settings-window")>()),
 	openSettingsWindow: vi.fn(),
 }));
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+	vi.clearAllMocks();
+	device.mobile = false;
+	device.tablet = false;
+});
 
 describe("GitHub download errors", () => {
 	it.each([
@@ -43,5 +54,36 @@ describe("GitHub download errors", () => {
 			"Install failed",
 			expect.objectContaining({ description: error, action: undefined }),
 		);
+	});
+});
+
+describe("GitHub download errors on other devices", () => {
+	it("shows the network message without a settings action on the phone", () => {
+		device.mobile = true;
+		notifyReleaseDownloadError(
+			"Install failed",
+			new Error("connection refused"),
+		);
+
+		expect(toast.error).toHaveBeenCalledTimes(1);
+		const [title, options] = vi.mocked(toast.error).mock.calls[0];
+		expect(title).toBe("settings:about.downloadNetworkError.title");
+		expect(options?.action).toBeUndefined();
+		expect(openSettingsWindow).not.toHaveBeenCalled();
+	});
+
+	it("keeps the settings action on the tablet", () => {
+		device.mobile = true;
+		device.tablet = true;
+		notifyReleaseDownloadError(
+			"Install failed",
+			new Error("connection refused"),
+		);
+
+		const [, options] = vi.mocked(toast.error).mock.calls[0];
+		const action = options?.action as { onClick: () => void };
+		expect(action).toBeDefined();
+		action.onClick();
+		expect(openSettingsWindow).toHaveBeenCalledWith("general");
 	});
 });

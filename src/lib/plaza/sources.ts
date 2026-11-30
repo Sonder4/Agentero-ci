@@ -58,10 +58,9 @@ function sourcePath(id: string): string {
 
 /** Custom-scheme origin, spelled the way each platform's WebView expects. */
 function schemeOrigin(scheme: string): string {
-	// Windows WebView2 intercepts http(s)://<scheme>.localhost; the filter is
-	// registered as http:// unless useHttpsSchemeForCustomProtocol is set.
-	return navigator.userAgent.includes("Windows")
-		? `http://${scheme}.localhost`
+	// Wry intercepts HTTP(S) aliases on WebView2 and Android WebView.
+	return /Windows|Android/.test(navigator.userAgent)
+		? `${location.protocol === "https:" ? "https" : "http"}://${scheme}.localhost`
 		: `${scheme}://localhost`;
 }
 

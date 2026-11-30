@@ -24,6 +24,11 @@ pub mod snapshot;
 mod store;
 mod webdav;
 
+/// Wire code for the conditional-write hard stop: the store ignores
+/// `If-Match` / `If-None-Match` and the device has not opted into the
+/// degraded protocol. Localized by the settings pane.
+pub const SYNC_NO_CONDITIONAL_WRITES: &str = "sync_no_conditional_writes";
+
 pub fn writing_cloud_database(vault: &std::path::Path) -> std::path::PathBuf {
     vault.join(".agentero").join("writing-cloud.sqlite")
 }

@@ -11,6 +11,57 @@ const ORIGIN: &str = "https://chatgpt.com";
 const SCRIPT: &str = include_str!("chatgpt-cli.js");
 static PAGE_ACTION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+#[derive(serde::Deserialize, serde::Serialize, specta::Type)]
+pub(crate) struct ChatGptSidebarSnapshot {
+    path: String,
+    title: String,
+    messages: Vec<ChatGptSidebarMessage>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize, specta::Type)]
+struct ChatGptSidebarMessage {
+    role: ChatGptSidebarRole,
+    text: String,
+    images: Vec<ChatGptSidebarImage>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+enum ChatGptSidebarRole {
+    User,
+    Assistant,
+}
+
+#[derive(serde::Deserialize, serde::Serialize, specta::Type)]
+struct ChatGptSidebarImage {
+    alt: String,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn chatgpt_sidebar_snapshot(
+    app: AppHandle,
+    caller: tauri::Webview,
+) -> Result<Option<ChatGptSidebarSnapshot>, String> {
+    if caller.label() != "main" {
+        return Err("chatgpt_sidebar_snapshot_requires_main_window".into());
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let result = dispatch(&app, &id, Some(r#"{"operation":"snapshot"}"#)).await?;
+    if let Some(error) = result["error"].as_str() {
+        return Err(error.into());
+    }
+    if result.as_object().is_some_and(serde_json::Map::is_empty) {
+        return Ok(None);
+    }
+    if result.to_string().len() > 1024 * 1024 {
+        return Err("chatgpt_sidebar_snapshot_too_large".into());
+    }
+    serde_json::from_value(result)
+        .map(Some)
+        .map_err(|_| "chatgpt_sidebar_snapshot_invalid".into())
+}
+
 pub(crate) async fn handle<R: Runtime>(app: &AppHandle<R>, request: UiRequestPayload) {
     let Some(id) = request.reference.as_deref() else {
         return;

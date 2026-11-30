@@ -1,57 +1,35 @@
-import { Circle } from "lucide-react";
 import type { ReactNode } from "react";
-import type { BridgeClientStatus } from "@/lib/bridge/client";
-import { cn } from "@/lib/core/utils";
 
+/**
+ * Phone pane header in the desktop shell's language: one compact row on the
+ * sidebar surface (like the desktop rail / Dock header), small ghost icon
+ * buttons, 14px text. Slightly taller than the desktop 36px row so every
+ * control keeps a comfortable touch target.
+ *
+ * The native shell already pads the WebView below the status bar and above
+ * the gesture bar, so this sits in normal flow — no `fixed` positioning and
+ * no safe-area math here.
+ */
 export function MobileHeader({
-	title,
-	status,
-	statusLabel,
-	brand,
-	brandButtonLabel,
-	onBrandClick,
-	showBrand = true,
 	leading,
+	children,
 	trailing,
 }: {
-	title: string;
-	status: BridgeClientStatus;
-	statusLabel: string;
-	brand: ReactNode;
-	brandButtonLabel?: string;
-	onBrandClick?: () => void;
-	showBrand?: boolean;
 	leading?: ReactNode;
+	children?: ReactNode;
 	trailing?: ReactNode;
 }) {
 	return (
-		<header className="fixed inset-x-0 top-0 z-30 flex h-16 shrink-0 select-none items-center gap-3 border-b bg-background px-4 md:static md:h-auto md:min-h-16 md:px-6">
+		<header className="flex h-12 shrink-0 select-none items-center gap-1.5 border-b bg-sidebar px-2 text-sm leading-none md:h-11 md:px-3">
 			{leading}
-			<div className="flex min-w-0 flex-1 items-center gap-2">
-				<div className={cn("md:hidden", !showBrand && "hidden")}>
-					{onBrandClick ? (
-						<button
-							type="button"
-							className="rounded-md outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring active:opacity-70"
-							aria-label={brandButtonLabel}
-							onClick={onBrandClick}
-						>
-							{brand}
-						</button>
-					) : (
-						brand
-					)}
-				</div>
-				<span className="truncate font-semibold text-base">{title}</span>
-				<Circle
-					className={cn(
-						"size-2.5 shrink-0 fill-current",
-						status.connected ? "text-emerald-500" : "text-muted-foreground",
-					)}
-					aria-label={statusLabel}
-				/>
+			<div className="flex h-full min-w-0 flex-1 items-center gap-2">
+				{children}
 			</div>
-			{trailing}
+			{trailing ? (
+				<div className="flex h-full shrink-0 items-center gap-1">
+					{trailing}
+				</div>
+			) : null}
 		</header>
 	);
 }

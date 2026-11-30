@@ -703,6 +703,12 @@ pub(super) async fn run_latexmk(
             })
             .collect(),
     };
+    center
+        .merge_running_job_params(
+            &result.job_id,
+            serde_json::json!({"compileResult": &result}),
+        )
+        .await;
     let _ = app.emit("compile:finished", result);
     outcome
 }

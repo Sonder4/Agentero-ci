@@ -1214,6 +1214,8 @@ export const ChatTranscript = memo(function ChatTranscript({
 	onAgentLogin,
 	onOpenSource,
 	agentTemplate = null,
+	suggestionsDisabled = false,
+	emptyNotice = null,
 	paper = null,
 	phase = null,
 }: {
@@ -1248,6 +1250,13 @@ export const ChatTranscript = memo(function ChatTranscript({
 	onOpenSource?: (source: string) => void;
 	/** Active agent template — chat-only built-ins (Zhihu) get a bespoke empty state. */
 	agentTemplate?: string | null;
+	/** Hide the starter prompts (tablet without a computer connection). */
+	suggestionsDisabled?: boolean;
+	/**
+	 * Notice shown centered in the empty conversation area (tablet bridge
+	 * notice). Only rendered while there are no messages.
+	 */
+	emptyNotice?: ReactNode;
 	/** Focused paper metadata, used by the Zhihu empty-state discussion cards. */
 	paper?: PaperMetadata | null;
 	/** Loading phase of the in-flight turn (starting / waiting-model / reconnecting). */
@@ -1263,6 +1272,8 @@ export const ChatTranscript = memo(function ChatTranscript({
 	// Chat-only built-ins (Zhihu) replace the generic suggestions with their own
 	// empty state.
 	const zhihuEmpty = isChatOnlyAgentTemplate(agentTemplate);
+	const centerEmptyNotice =
+		Boolean(emptyNotice) && !restoringHistorySession && lines.length === 0;
 
 	// Lifted Reasoning/Tool/Plan open state so virtualized rows keep their
 	// fold state across unmount/remount. Keyed by `${rowKey}:${part.id}`.
@@ -1346,7 +1357,15 @@ export const ChatTranscript = memo(function ChatTranscript({
 	return (
 		<Conversation className="min-h-0 flex-1">
 			<ConversationContent
-				className={cn("mx-auto w-full max-w-[35rem]", wide && "px-5")}
+				className={cn(
+					"mx-auto w-full max-w-[35rem]",
+					wide && "px-5",
+					// Center the empty-state notice in the conversation area instead
+					// of leaving it to stack against the composer.
+					// h-full gives the empty column a definite height so the
+					// content's min-h-full resolves and justify-center applies.
+					centerEmptyNotice && "h-full",
+				)}
 				scrollClassName={
 					compact
 						? "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -1361,7 +1380,9 @@ export const ChatTranscript = memo(function ChatTranscript({
 						</MessageScrollerItem>
 					</MessageScrollerContent>
 				) : lines.length === 0 ? (
-					<MessageScrollerContent>
+					<MessageScrollerContent
+						className={centerEmptyNotice ? "justify-center" : undefined}
+					>
 						<MessageScrollerItem className="flex w-full flex-col gap-6">
 							<ConversationEmptyState
 								className={
@@ -1380,7 +1401,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 											<Shimmer className="text-sm">
 												{t("empty.waiting")}
 											</Shimmer>
-										) : (
+										) : suggestionsDisabled ? null : (
 											<>
 												<h3 className="mb-0.5 px-2 font-medium text-muted-foreground text-xs">
 													{t("suggestions.heading")}
@@ -1393,6 +1414,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 															suggestion={label}
 															variant="ghost"
 															data-ui-action={`agent.suggestion.${item.key}`}
+															data-agent-suggestion=""
 															className="h-auto w-full justify-start whitespace-normal rounded-md px-2 py-1 text-left font-normal text-muted-foreground text-xs leading-5 hover:bg-muted/55 hover:text-foreground"
 															onClick={(value) =>
 																onSendSuggestion(value, item.workflow)
@@ -1406,6 +1428,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 									</div>
 								) : null}
 							</ConversationEmptyState>
+							{emptyNotice}
 						</MessageScrollerItem>
 					</MessageScrollerContent>
 				) : (

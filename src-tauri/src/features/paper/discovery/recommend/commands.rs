@@ -2,7 +2,7 @@
 
 use super::{
     last_result, probe_embedding_endpoint, recommend, ProbeEmbeddingResult, RecommendResult,
-    ERR_NO_EMBEDDING,
+    RecommendationEmbedding, ERR_NO_EMBEDDING,
 };
 use crate::app::command_util::try_vault;
 use crate::core::blocking::run_blocking;
@@ -37,7 +37,29 @@ pub async fn recommend_arxiv(
 ) -> ApiResult<RecommendResult> {
     let vault = try_vault!(&args.vault_path);
     // Read managed state before awaiting: the guard must not cross an await.
-    let embedding = app.state::<AppSettingsStore>().embedding_config();
+    let external = || {
+        app.state::<AppSettingsStore>()
+            .embedding_config()
+            .map(|(base_url, api_key, model)| RecommendationEmbedding {
+                identity: model.clone(),
+                config: agentero_core::features::paper::discovery::embeddings::EmbeddingConfig {
+                    base_url,
+                    api_key,
+                    model,
+                },
+                expected_dim: None,
+            })
+    };
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    let embedding = match app
+        .state::<super::managed_embedding::ManagedEmbedding>()
+        .endpoint()
+    {
+        Ok(local) => local.or_else(external),
+        Err(error) => return map_err(error),
+    };
+    #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+    let embedding = external();
     match recommend(&vault, args.categories, args.top_n, args.force, embedding).await {
         Ok(result) => ApiResult::ok(result),
         Err(e) => map_err(e),
@@ -133,5 +155,118 @@ pub async fn probe_embedding(
     match probe_embedding_endpoint(&resolved_base, resolved_key.as_deref(), &resolved_model).await {
         Ok(result) => ApiResult::ok(result),
         Err(e) => map_err(e),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn configure_local_embedding(
+    app: AppHandle,
+    action: String,
+    model_path: Option<String>,
+    projector_path: Option<String>,
+    prefer_gpu: bool,
+) -> ApiResult<Option<u32>> {
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    {
+        match super::managed_embedding::configure(
+            &app,
+            &action,
+            model_path,
+            projector_path,
+            prefer_gpu,
+        )
+        .await
+        {
+            Ok(dim) => ApiResult::ok(dim.map(|value| value as u32)),
+            Err(error) => map_err(error),
+        }
+    }
+    #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+    {
+        let _ = (app, action, model_path, projector_path, prefer_gpu);
+        ApiResult::err(AppError::message("recommend.local_embedding_unsupported"))
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn paper_semantic(
+    app: AppHandle,
+    vault_path: String,
+    action: String,
+    input: String,
+    offset: u32,
+    limit: u32,
+) -> ApiResult<agentero_core::json::JsonValue> {
+    let vault = try_vault!(&vault_path);
+    match semantic_dispatch(
+        &app,
+        &vault,
+        &action,
+        &input,
+        offset as usize,
+        limit as usize,
+        false,
+    )
+    .await
+    {
+        Ok(value) => ApiResult::ok(agentero_core::json::JsonValue(value)),
+        Err(error) => map_err(error),
+    }
+}
+
+pub(crate) async fn semantic_dispatch(
+    app: &AppHandle,
+    vault: &std::path::Path,
+    action: &str,
+    input: &str,
+    offset: usize,
+    limit: usize,
+    force: bool,
+) -> Result<serde_json::Value, AppError> {
+    use agentero_core::features::paper::discovery::semantic_index;
+    if action == "status" {
+        return Ok(serde_json::to_value(semantic_index::status(vault, None)?)?);
+    }
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    {
+        let service = app.state::<super::managed_embedding::ManagedEmbedding>();
+        if action == "cancel" {
+            service.cancel_index(vault);
+            return Ok(serde_json::Value::Null);
+        }
+        let endpoint = service.endpoint()?.ok_or_else(|| {
+            AppError::domain(
+                "paper_semantic_model_missing",
+                "local embedding model is not selected",
+            )
+        })?;
+        let model = semantic_index::SemanticModel {
+            config: endpoint.config,
+            identity: endpoint.identity,
+            dim: endpoint
+                .expected_dim
+                .ok_or_else(|| AppError::message("missing local embedding dimension"))?,
+        };
+        match action {
+            "rebuild" => Ok(serde_json::to_value(
+                service
+                    .rebuild_index(vault, &model, input, offset, limit, force)
+                    .await?,
+            )?),
+            "query" => Ok(serde_json::to_value(
+                semantic_index::query(vault, &model, input, limit).await?,
+            )?),
+            _ => Err(AppError::message("unknown paper semantic action")),
+        }
+    }
+    #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+    {
+        let _ = (app, input, offset, limit, force);
+        Err(AppError::domain(
+            "paper_semantic_unsupported",
+            "local embedding requires Windows x64",
+        ))
     }
 }

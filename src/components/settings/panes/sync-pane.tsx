@@ -1,4 +1,15 @@
-import { ChevronRight, CloudUpload, LoaderCircle, Unplug } from "lucide-react";
+import {
+	ArrowDownToLine,
+	ArrowUpFromLine,
+	ChevronRight,
+	CloudUpload,
+	LoaderCircle,
+	Plus,
+	Trash2,
+	TriangleAlert,
+	Unplug,
+	X,
+} from "lucide-react";
 import type { ComponentType } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -26,6 +37,14 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
 	Select,
@@ -44,32 +63,53 @@ import { formatLocaleTimestamp } from "@/i18n";
 import { formatBytes } from "@/lib/core/background-tasks";
 import { events } from "@/lib/core/bindings";
 import type { ApiError } from "@/lib/core/ipc";
-import { errorMessage, notifyError, notifySuccess } from "@/lib/core/notify";
+import {
+	errorMessage,
+	notifyError,
+	notifySuccess,
+	notifyWarning,
+} from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { displayPath } from "@/lib/core/path";
+import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { isTauri } from "@/lib/core/tauri";
 import { toSafeDisposer } from "@/lib/core/tauri-events";
 import { cn } from "@/lib/core/utils";
 import { gdriveCreateSyncFolder } from "@/lib/google-drive/api";
 import {
 	emptySyncConfig,
+	isSyncMirrorPhase,
 	isSyncProgressPhase,
 	SYNC_INTERVAL_CHOICES,
 	type SyncBackendConfig,
+	type SyncMirrorStatus,
+	type SyncOverwriteDirection,
+	type SyncOverwritePreview,
 	type SyncProgressEvent,
 	type SyncScopeSizes,
 	type SyncStateEvent,
 	type SyncStatus,
+	syncAcknowledgeSkipped,
 	syncConfigure,
 	syncDisconnect,
 	syncGetStatus,
 	syncNow,
+	syncOverwrite,
+	syncOverwritePreview,
 	syncScopeSizes,
 } from "@/lib/sync/api";
+import {
+	type SyncErrorText,
+	syncErrorText,
+	syncErrorTitle,
+} from "@/lib/sync/sync-errors";
 import { vaultDisplayName } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getRecentVaults } from "@/lib/vault/session";
-import { DriveAccountSelect, useDriveAccounts } from "./general/drive-accounts";
+import {
+	SyncDriveAccountSelect,
+	useDriveAccounts,
+} from "./general/drive-accounts";
 
 type SyncProviderLink = {
 	id: string;
@@ -163,6 +203,10 @@ const BACKEND_OPTIONS = [
 	{ value: "googleDrive", labelKey: "sync.backendGoogleDrive" },
 ] as const;
 
+/** Dismissing the conditional-writes notice is a permanent, device-local choice. */
+const DEGRADED_NOTICE_DISMISSED_KEY =
+	"agentero.sync.degradedNoticeDismissed.v1";
+
 /** Local Vaults this pane can edit: the opener plus the shared MRU list. */
 function localVaultChoices(primary: string | null): string[] {
 	const out: string[] = [];
@@ -223,7 +267,11 @@ function VaultSyncForm({
 	setSelectedVault: (vault: string | null) => void;
 }) {
 	const { t } = useTranslation("settings");
-	const { accounts: driveAccounts } = useDriveAccounts();
+	const {
+		accounts: driveAccounts,
+		setAccounts: setDriveAccounts,
+		loading: driveAccountsLoading,
+	} = useDriveAccounts();
 	const formVersion = useRef(0);
 	const requestId = useRef(0);
 
@@ -232,9 +280,30 @@ function VaultSyncForm({
 	const [saving, setSaving] = useState(false);
 	const [syncing, setSyncing] = useState(false);
 	const [progress, setProgress] = useState<SyncProgressEvent | null>(null);
-	const [syncError, setSyncError] = useState<string | null>(null);
+	/** Localized message shown in the pane, plus the Host's raw text for hover. */
+	const [syncError, setSyncError] = useState<SyncErrorText | null>(null);
 	const [advancedOpen, setAdvancedOpen] = useState(false);
 	const [scopeSizes, setScopeSizes] = useState<SyncScopeSizes | null>(null);
+
+	const [overwriteDialog, setOverwriteDialog] = useState<{
+		direction: SyncOverwriteDirection;
+		preview: SyncOverwritePreview;
+	} | null>(null);
+	const [overwriting, setOverwriting] = useState(false);
+	/** Dismissing the conditional-writes notice is a permanent, device-local choice. */
+	const [degradedNoticeDismissed, setDegradedNoticeDismissed] = useState(() =>
+		readJsonStorage<boolean>(DEGRADED_NOTICE_DISMISSED_KEY, false),
+	);
+	/** Read-only mirrors edited in the form; saved together with the primary. */
+	const [mirrors, setMirrors] = useState<SyncBackendConfig[]>([]);
+	const [mirrorsDirty, setMirrorsDirty] = useState(false);
+	/** Read inside `refresh` without re-registering the callback on every edit. */
+	const mirrorsDirtyRef = useRef(false);
+	mirrorsDirtyRef.current = mirrorsDirty;
+	/** Live per-mirror state from `sync:mirror`, replaced by the persisted one. */
+	const [mirrorLive, setMirrorLive] = useState<Record<number, MirrorLiveState>>(
+		{},
+	);
 
 	const refresh = useCallback(async () => {
 		if (!localVault) return;
@@ -245,6 +314,10 @@ function VaultSyncForm({
 		setSyncing(next.running);
 		if (formVersion.current !== 0) return;
 		formVersion.current++;
+		// An in-progress mirror edit must not be overwritten by a status refresh.
+		if (!mirrorsDirtyRef.current) {
+			setMirrors((next.mirrors ?? []).map((mirror) => mirror.config));
+		}
 		if (next.config) {
 			setForm(next.config);
 			// Surface the advanced group when it holds non-default values.
@@ -279,7 +352,9 @@ function VaultSyncForm({
 					setSyncing(payload.status === "syncing");
 					setSyncError(
 						payload.status === "error"
-							? (payload.error ?? t("sync.statusError"))
+							? payload.error
+								? syncErrorText(payload.errorCode, payload.error, t)
+								: { message: t("sync.statusError"), detail: null }
 							: null,
 					);
 					if (payload.status !== "syncing") {
@@ -294,6 +369,20 @@ function VaultSyncForm({
 					if (vaultPath === localVault && isSyncProgressPhase(phase)) {
 						setProgress({ vaultPath, phase, current, total });
 					}
+				}),
+			),
+			toSafeDisposer(
+				events.syncMirror.listen((event) => {
+					const { vaultPath, index, status, error, errorCode } = event.payload;
+					if (vaultPath !== localVault) return;
+					setMirrorLive((prev) => ({
+						...prev,
+						[index]: {
+							status: isSyncMirrorPhase(status) ? status : "error",
+							error: error ? syncErrorText(errorCode, error, t) : undefined,
+						},
+					}));
+					if (status !== "started") void refresh().catch(() => undefined);
 				}),
 			),
 		];
@@ -351,27 +440,24 @@ function VaultSyncForm({
 	const reportSyncError = (error: unknown) => {
 		const detail = errorMessage(error);
 		const code = error instanceof Error ? (error as ApiError).code : undefined;
-		const message =
-			code === "git_auth_failed"
-				? t("sync.gitAuthFailed", { detail })
-				: code === "git_tls_failed"
-					? t("sync.gitTlsFailed", { detail })
-					: detail;
-		setSyncError(message);
-		notifyError(message);
+		const text = syncErrorText(code, detail, t);
+		setSyncError(text);
+		notifyError(text.message);
 	};
 
 	const save = async () => {
 		const version = formVersion.current;
 		setSaving(true);
 		try {
-			const next = await syncConfigure(localVault, form);
+			const next = await syncConfigure(localVault, form, mirrors);
 			requestId.current++;
 			setStatus(next);
 			if (next.config && formVersion.current === version) {
 				formVersion.current++;
 				setForm(next.config);
 			}
+			setMirrors((next.mirrors ?? []).map((mirror) => mirror.config));
+			setMirrorsDirty(false);
 			setSyncError(null);
 			notifySuccess(t("sync.saved"));
 		} catch (error) {
@@ -379,6 +465,40 @@ function VaultSyncForm({
 		} finally {
 			setSaving(false);
 		}
+	};
+
+	/** At most five names, then "and N more". */
+	const listFiles = (files: string[]) => {
+		const shown = files.slice(0, 5).join(", ");
+		const rest = files.length - 5;
+		return rest > 0
+			? `${shown} ${t("sync.moreFiles", { count: rest })}`
+			: shown;
+	};
+
+	/** One warning listing every name a pass skipped; silent when there are none. */
+	const notifySkipped = (outcome: {
+		unstorable: string[];
+		ignoredNames: string[];
+	}) => {
+		const parts: string[] = [];
+		if (outcome.unstorable.length > 0) {
+			parts.push(
+				t("sync.unstorable", {
+					count: outcome.unstorable.length,
+					files: listFiles(outcome.unstorable),
+				}),
+			);
+		}
+		if (outcome.ignoredNames.length > 0) {
+			parts.push(
+				t("sync.ignoredNames", {
+					count: outcome.ignoredNames.length,
+					files: listFiles(outcome.ignoredNames),
+				}),
+			);
+		}
+		if (parts.length > 0) notifyWarning(parts.join(" "));
 	};
 
 	const runSync = async () => {
@@ -396,6 +516,15 @@ function VaultSyncForm({
 				notifySuccess(
 					t("sync.conflicts", { count: outcome.conflictCopies.length }),
 				);
+			}
+			// Once per list: the pane records what it showed, so an unseen
+			// auto-sync or CLI pass cannot swallow the notice.
+			if (outcome.skippedChanged) {
+				notifySkipped(outcome);
+				void syncAcknowledgeSkipped(localVault, [
+					...outcome.unstorable,
+					...outcome.ignoredNames,
+				]).catch(() => undefined);
 			}
 		} catch (error) {
 			reportSyncError(error);
@@ -417,6 +546,54 @@ function VaultSyncForm({
 			void refresh().catch(() => undefined);
 		} catch (error) {
 			reportSyncError(error);
+		}
+	};
+
+	const openOverwrite = async (direction: SyncOverwriteDirection) => {
+		try {
+			const preview = await syncOverwritePreview(localVault, direction);
+			setOverwriteDialog({ direction, preview });
+		} catch (error) {
+			reportSyncError(error);
+		}
+	};
+
+	const confirmOverwrite = async () => {
+		if (!overwriteDialog) return;
+		setOverwriting(true);
+		try {
+			const outcome = await syncOverwrite(
+				localVault,
+				overwriteDialog.direction,
+			);
+			setOverwriteDialog(null);
+			setSyncError(null);
+			notifySuccess(
+				[
+					t("sync.overwriteDone", {
+						version: outcome.version,
+						up: outcome.uploaded,
+						down: outcome.downloaded,
+						deleted: outcome.deletedLocal,
+					}),
+					// What the push actually removed: a retry re-reads the remote,
+					// so it can differ from the count the dialog showed.
+					outcome.droppedUnsafe > 0
+						? t("sync.overwriteDroppedUnsafe", {
+								count: outcome.droppedUnsafe,
+							})
+						: null,
+				]
+					.filter(Boolean)
+					.join(" "),
+			);
+			// An overwrite lists every skipped name each time and records none.
+			notifySkipped(outcome);
+		} catch (error) {
+			reportSyncError(error);
+		} finally {
+			setOverwriting(false);
+			void refresh().catch(() => undefined);
 		}
 	};
 
@@ -463,7 +640,10 @@ function VaultSyncForm({
 			: status?.configured
 				? "bg-emerald-500"
 				: "bg-muted-foreground/35";
-	const configChanged = JSON.stringify(form) !== JSON.stringify(status?.config);
+	const configChanged =
+		JSON.stringify(form) !== JSON.stringify(status?.config) ||
+		JSON.stringify(mirrors) !==
+			JSON.stringify((status?.mirrors ?? []).map((mirror) => mirror.config));
 	const primaryAction =
 		!status?.configured || configChanged ? (
 			<Button
@@ -503,7 +683,7 @@ function VaultSyncForm({
 							<span
 								role="status"
 								aria-label={syncStatusLabel}
-								title={syncError ?? syncStatusLabel}
+								title={syncError ? syncErrorTitle(syncError) : syncStatusLabel}
 								className={cn("size-2 rounded-full", syncStatusDotClass)}
 							/>
 						</span>
@@ -671,30 +851,125 @@ function VaultSyncForm({
 					</SettingsRow>
 				</SettingsGroup>
 			) : isWebdav ? (
-				<SettingsGroup>
-					<SettingsRow label={t("sync.serverUrl")} htmlFor="sync-webdavUrl">
-						{field("webdavUrl", {
-							placeholder: "https://dav.jianguoyun.com/dav/agentero",
-						})}
-					</SettingsRow>
-					<SettingsRow label={t("sync.username")} htmlFor="sync-webdavUsername">
-						{field("webdavUsername")}
-					</SettingsRow>
-					<SettingsRow label={t("sync.password")} htmlFor="sync-webdavPassword">
-						{field("webdavPassword", { type: "password" })}
-					</SettingsRow>
-				</SettingsGroup>
+				<>
+					{status?.configured &&
+					!form.conditionalWrites &&
+					!degradedNoticeDismissed ? (
+						<div className="mb-3 flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/5 px-3.5 py-2 text-xs">
+							<TriangleAlert
+								className="size-4 shrink-0 text-amber-600 dark:text-amber-500"
+								aria-hidden
+							/>
+							<span className="min-w-0 flex-1">
+								{t("sync.noConditionalWritesShort")}
+							</span>
+							<button
+								type="button"
+								data-ui-action="settings.sync.dismiss-degraded-notice"
+								className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+								aria-label={t("sync.dismissNotice")}
+								onClick={() => {
+									writeJsonStorage(DEGRADED_NOTICE_DISMISSED_KEY, true);
+									setDegradedNoticeDismissed(true);
+								}}
+							>
+								<X className="size-3.5" aria-hidden />
+							</button>
+						</div>
+					) : null}
+					<SettingsGroup>
+						<SettingsRow label={t("sync.serverUrl")} htmlFor="sync-webdavUrl">
+							{field("webdavUrl", {
+								placeholder: "https://dav.jianguoyun.com/dav/agentero",
+							})}
+						</SettingsRow>
+						<SettingsRow
+							label={t("sync.username")}
+							htmlFor="sync-webdavUsername"
+						>
+							{field("webdavUsername")}
+						</SettingsRow>
+						<SettingsRow
+							label={t("sync.password")}
+							htmlFor="sync-webdavPassword"
+						>
+							{field("webdavPassword", { type: "password" })}
+						</SettingsRow>
+						{status?.configured && !form.conditionalWrites ? (
+							<SettingsRow
+								label={
+									<HelpLabel
+										label={t("sync.allowDegradedSync")}
+										help={t("sync.degradedSyncRisk")}
+									/>
+								}
+								htmlFor="sync-allowDegradedSync"
+							>
+								<Switch
+									id="sync-allowDegradedSync"
+									data-ui-action="settings.sync.allow-degraded"
+									checked={form.allowDegradedSync}
+									onCheckedChange={(value) =>
+										patch({ allowDegradedSync: value })
+									}
+									disabled={syncing || saving}
+								/>
+							</SettingsRow>
+						) : null}
+						{status?.configured && !configChanged ? (
+							<div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5">
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									data-ui-action="settings.sync.overwrite-pull"
+									disabled={syncing || saving}
+									onClick={() => void openOverwrite("remoteToLocal")}
+								>
+									<ArrowDownToLine data-icon="inline-start" />
+									{t("sync.overwritePull")}
+								</Button>
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									data-ui-action="settings.sync.overwrite-push"
+									disabled={syncing || saving}
+									onClick={() => void openOverwrite("localToRemote")}
+								>
+									<ArrowUpFromLine data-icon="inline-start" />
+									{t("sync.overwritePush")}
+								</Button>
+							</div>
+						) : null}
+					</SettingsGroup>
+				</>
 			) : isGoogleDrive ? (
 				<SettingsGroup>
 					<SettingsRow label={t("sync.driveAccount")}>
-						<DriveAccountSelect
+						<SyncDriveAccountSelect
 							accounts={driveAccounts}
 							value={form.googleDriveAccountId}
 							onChange={(googleDriveAccountId) =>
 								patch({ googleDriveAccountId, googleDriveFolderId: "" })
 							}
+							onConnected={(account) => {
+								setDriveAccounts((items) => [
+									...items.filter((item) => item.id !== account.id),
+									account,
+								]);
+								formVersion.current++;
+								setForm((current) => ({
+									...current,
+									googleDriveAccountId: account.id,
+									googleDriveFolderId:
+										current.googleDriveAccountId === account.id
+											? current.googleDriveFolderId
+											: "",
+								}));
+							}}
 							action="settings.sync.googleDrive.account"
-							disabled={backendLocked}
+							disabled={backendLocked || driveAccountsLoading}
 						/>
 					</SettingsRow>
 					<SettingsRow
@@ -891,6 +1166,16 @@ function VaultSyncForm({
 				</Collapsible>
 			) : null}
 
+			<MirrorSection
+				mirrors={mirrors}
+				statuses={status?.mirrors ?? []}
+				live={mirrorLive}
+				onChange={(next) => {
+					setMirrorsDirty(true);
+					setMirrors(next);
+				}}
+			/>
+
 			<div className="flex items-center gap-2">
 				{status?.configured ? (
 					<Button
@@ -905,6 +1190,302 @@ function VaultSyncForm({
 					</Button>
 				) : null}
 			</div>
+			<Dialog
+				open={overwriteDialog !== null}
+				onOpenChange={(open) => {
+					if (!open && !overwriting) setOverwriteDialog(null);
+				}}
+			>
+				<DialogContent className="sm:max-w-md">
+					<DialogHeader>
+						<DialogTitle>
+							{overwriteDialog?.direction === "remoteToLocal"
+								? t("sync.overwritePullTitle")
+								: t("sync.overwritePushTitle")}
+						</DialogTitle>
+						<DialogDescription>
+							{overwriteDialog?.direction === "remoteToLocal"
+								? t("sync.overwritePullBody", {
+										delete: overwriteDialog.preview.willDeleteLocal,
+										download: overwriteDialog.preview.willDownload,
+										version: overwriteDialog.preview.remoteVersion,
+									})
+								: overwriteDialog
+									? [
+											t("sync.overwritePushBody", {
+												upload: overwriteDialog.preview.willUpload,
+												remove: overwriteDialog.preview.willRemoveRemote,
+												version: overwriteDialog.preview.remoteVersion,
+											}),
+											// Names no device can hold go too; the user sees how many.
+											overwriteDialog.preview.droppedUnsafe > 0
+												? t("sync.overwritePushUnsafe", {
+														count: overwriteDialog.preview.droppedUnsafe,
+													})
+												: null,
+										]
+											.filter(Boolean)
+											.join(" ")
+									: null}
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => setOverwriteDialog(null)}
+							disabled={overwriting}
+						>
+							{t("sync.cancel")}
+						</Button>
+						<Button
+							type="button"
+							variant="destructive"
+							data-ui-action="settings.sync.overwrite-confirm"
+							onClick={() => void confirmOverwrite()}
+							disabled={overwriting}
+						>
+							{overwriting ? (
+								<LoaderCircle
+									data-icon="inline-start"
+									className="animate-spin"
+								/>
+							) : null}
+							{t("sync.overwriteConfirm")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</section>
+	);
+}
+
+/** True when two bindings point at the same mirror store (compare like
+ * `remote_identity` does: backend + address + account, never secrets). */
+function sameMirrorTarget(a: SyncBackendConfig, b: SyncBackendConfig): boolean {
+	if (a.backend !== b.backend) return false;
+	if (a.backend === "webdav") {
+		return (
+			a.webdavUrl.trim().replace(/\/+$/, "") ===
+				b.webdavUrl.trim().replace(/\/+$/, "") &&
+			a.webdavUsername.trim() === b.webdavUsername.trim()
+		);
+	}
+	if (a.backend === "git") {
+		return (
+			a.gitRemote.trim() === b.gitRemote.trim() &&
+			a.gitBranch.trim() === b.gitBranch.trim()
+		);
+	}
+	if (a.backend === "s3") {
+		return (
+			a.endpoint.trim() === b.endpoint.trim() &&
+			a.bucket.trim() === b.bucket.trim() &&
+			a.prefix.trim() === b.prefix.trim() &&
+			a.accessKey.trim() === b.accessKey.trim()
+		);
+	}
+	return false;
+}
+
+/** Read-only mirrors: published after each primary pass, never read back. */
+/** One mirror's live `sync:mirror` state; `error` keeps the raw text for hover. */
+type MirrorLiveState = {
+	status: "started" | "published" | "error";
+	error?: SyncErrorText;
+};
+
+function MirrorSection({
+	mirrors,
+	statuses,
+	live,
+	onChange,
+}: {
+	mirrors: SyncBackendConfig[];
+	statuses: SyncMirrorStatus[];
+	live: Record<number, MirrorLiveState>;
+	onChange: (next: SyncBackendConfig[]) => void;
+}) {
+	const { t } = useTranslation("settings");
+	const patch = (index: number, partial: Partial<SyncBackendConfig>) =>
+		onChange(
+			mirrors.map((mirror, i) =>
+				i === index ? { ...mirror, ...partial } : mirror,
+			),
+		);
+
+	const field = (
+		index: number,
+		key: keyof SyncBackendConfig,
+		label: string,
+		type: "text" | "password" = "text",
+		placeholder?: string,
+	) => (
+		<Input
+			key={String(key)}
+			type={type}
+			value={String(mirrors[index][key] ?? "")}
+			onChange={(event) =>
+				patch(index, {
+					[key]: event.target.value,
+				} as Partial<SyncBackendConfig>)
+			}
+			placeholder={placeholder}
+			aria-label={label}
+			className="h-8 text-xs"
+		/>
+	);
+
+	return (
+		<>
+			<SettingsSectionLabel className="mt-4">
+				<HelpLabel label={t("sync.mirrors")} help={t("sync.mirrorsHint")} />
+			</SettingsSectionLabel>
+			<SettingsGroup>
+				{mirrors.map((mirror, index) => {
+					const status = statuses.find((entry) =>
+						sameMirrorTarget(entry.config, mirror),
+					);
+					const liveState = live[index];
+					const liveStatus = liveState?.status;
+					const dot =
+						liveStatus === "error" || status?.lastError
+							? "bg-destructive"
+							: liveStatus === "started"
+								? "bg-sky-500"
+								: liveStatus === "published" || status?.lastSyncAt
+									? "bg-emerald-500"
+									: "bg-muted-foreground/35";
+					const statusLabel =
+						liveStatus === "started"
+							? t("sync.mirrorPublishing")
+							: liveStatus === "error"
+								? (liveState?.error?.message ?? t("sync.mirrorError"))
+								: status?.lastError
+									? t("sync.mirrorError")
+									: status?.lastSyncAt
+										? t("sync.mirrorLastPublished", {
+												time: formatLocaleTimestamp(status.lastSyncAt),
+											})
+										: t("sync.mirrorNeverPublished");
+					const statusTitle =
+						liveStatus === "error"
+							? liveState?.error
+								? syncErrorTitle(liveState.error)
+								: statusLabel
+							: (status?.lastError ?? statusLabel);
+					return (
+						<div
+							// biome-ignore lint/suspicious/noArrayIndexKey: controlled rows, append/remove only
+							key={`${mirror.backend}-${index}`}
+							className="space-y-2 border-border/50 border-t px-3 py-2 first:border-t-0"
+						>
+							<div className="flex flex-wrap items-center gap-2">
+								<Select
+									value={mirror.backend}
+									onValueChange={(value) => {
+										if (
+											value !== "s3" &&
+											value !== "webdav" &&
+											value !== "git"
+										) {
+											return;
+										}
+										patch(index, { ...emptySyncConfig(value) });
+									}}
+								>
+									<SelectTrigger
+										size="sm"
+										className="w-36"
+										aria-label={t("sync.mirrorBackend")}
+									>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="webdav">
+											{t("sync.backendWebdav")}
+										</SelectItem>
+										<SelectItem value="git">{t("sync.backendGit")}</SelectItem>
+										<SelectItem value="s3">{t("sync.backendS3")}</SelectItem>
+									</SelectContent>
+								</Select>
+								<span
+									role="status"
+									aria-label={statusLabel}
+									title={statusTitle}
+									className={cn("size-2 rounded-full", dot)}
+								/>
+								<span className="text-muted-foreground text-xs">
+									{t("sync.mirrorReadOnly")}
+								</span>
+								<Button
+									type="button"
+									size="icon"
+									variant="ghost"
+									className="ml-auto"
+									aria-label={t("sync.mirrorRemove")}
+									onClick={() =>
+										onChange(mirrors.filter((_, i) => i !== index))
+									}
+								>
+									<Trash2 className="size-4" />
+								</Button>
+							</div>
+							<div className="grid gap-2 sm:grid-cols-2">
+								{mirror.backend === "webdav" ? (
+									<>
+										{field(
+											index,
+											"webdavUrl",
+											t("sync.serverUrl"),
+											"text",
+											"https://dav.example.com/dav/agentero/",
+										)}
+										{field(index, "webdavUsername", t("sync.username"))}
+										{field(
+											index,
+											"webdavPassword",
+											t("sync.password"),
+											"password",
+										)}
+									</>
+								) : mirror.backend === "git" ? (
+									<>
+										{field(
+											index,
+											"gitRemote",
+											t("sync.gitRemote"),
+											"text",
+											"git@github.com:you/vault.git",
+										)}
+										{field(index, "gitBranch", t("sync.gitBranch"))}
+									</>
+								) : (
+									<>
+										{field(index, "endpoint", t("sync.endpoint"))}
+										{field(index, "bucket", t("sync.bucket"))}
+										{field(index, "prefix", t("sync.prefix"))}
+										{field(index, "accessKey", t("sync.accessKey"))}
+										{field(index, "secretKey", t("sync.secretKey"), "password")}
+									</>
+								)}
+							</div>
+						</div>
+					);
+				})}
+				<div className="px-3 py-2">
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						onClick={() => onChange([...mirrors, emptySyncConfig("webdav")])}
+						disabled={mirrors.length >= 3}
+					>
+						<Plus data-icon="inline-start" />
+						{t("sync.mirrorAdd")}
+					</Button>
+				</div>
+			</SettingsGroup>
+		</>
 	);
 }

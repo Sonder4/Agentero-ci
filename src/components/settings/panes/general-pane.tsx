@@ -30,7 +30,7 @@ import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApi, callResult } from "@/lib/core/ipc";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { isTabletWorkspace, isTauri } from "@/lib/core/tauri";
 import {
 	PAPER_TREE_LABEL_MODES,
 	PAPER_TREE_SORT_MODES,
@@ -43,9 +43,11 @@ import {
 	type AutoUpdateInternalLinks,
 	PAPER_NOTE_MODES,
 	type PaperNoteMode,
+	PDF_COMMENT_DISPLAY_MODES,
 	PDF_SCROLL_STRATEGIES,
 	PDF_SPREAD_MODES,
 	PDF_TRANSLATE_TAB_MODES,
+	type PdfCommentDisplay,
 	type PdfScrollStrategy,
 	type PdfSpreadMode,
 	type PdfTranslateTabMode,
@@ -75,6 +77,9 @@ export function GeneralPane({
 	vaultPath?: string | null;
 }) {
 	const { t } = useTranslation("settings");
+	// The tablet imports nothing itself and runs no local servers, terminal or
+	// login windows: paper import, integrations and MCP live on the computer.
+	const tablet = isTabletWorkspace();
 	const [proxyUrlDraft, setProxyUrlDraft] = useState(settings.networkProxyUrl);
 	const [easyScholarKeyDraft, setEasyScholarKeyDraft] = useState(
 		settings.easyScholarKey,
@@ -140,7 +145,7 @@ export function GeneralPane({
 		testInstitutionProxy,
 	]);
 	useEffect(() => {
-		if (!isTauri()) return;
+		if (!isTauri() || isTabletWorkspace()) return;
 		let cancelled = false;
 		void commands.institutionProxyPresets().then((result) => {
 			if (cancelled || !result.ok || !result.data) return;
@@ -354,7 +359,7 @@ export function GeneralPane({
 						</SelectContent>
 					</Select>
 				</SettingsRow>
-				{settings.paperNoteMode === "custom" ? (
+				{settings.paperNoteMode === "custom" && !tablet ? (
 					<SettingsRow
 						label={
 							<code className="font-mono text-muted-foreground text-xs">
@@ -390,17 +395,19 @@ export function GeneralPane({
 						onCheckedChange={(v) => patch({ autoOpenPaperNotes: v })}
 					/>
 				</SettingsRow>
-				<SettingsRow
-					label={t("general.autoIngest.label")}
-					htmlFor="auto-ingest"
-				>
-					<Switch
-						data-ui-action="settings.general.auto-ingest"
-						id="auto-ingest"
-						checked={settings.autoIngest}
-						onCheckedChange={(v) => patch({ autoIngest: v })}
-					/>
-				</SettingsRow>
+				{!tablet && (
+					<SettingsRow
+						label={t("general.autoIngest.label")}
+						htmlFor="auto-ingest"
+					>
+						<Switch
+							data-ui-action="settings.general.auto-ingest"
+							id="auto-ingest"
+							checked={settings.autoIngest}
+							onCheckedChange={(v) => patch({ autoIngest: v })}
+						/>
+					</SettingsRow>
+				)}
 				<SettingsRow
 					label={t("general.replaceCurrentTabOnOpenPaper.label")}
 					htmlFor="replace-current-tab-on-open-paper"
@@ -412,58 +419,62 @@ export function GeneralPane({
 						onCheckedChange={(v) => patch({ replaceCurrentTabOnOpenPaper: v })}
 					/>
 				</SettingsRow>
-				<SettingsRow label={t("general.autoUpdateInternalLinks.label")}>
-					<Select
-						value={settings.autoUpdateInternalLinks}
-						onValueChange={(value) =>
-							patch({
-								autoUpdateInternalLinks: value as AutoUpdateInternalLinks,
-							})
-						}
-					>
-						<SelectTrigger
-							data-ui-action="settings.general.auto-update-internal-links"
-							aria-label={t("general.autoUpdateInternalLinks.label")}
-							size="sm"
-							className="min-w-[180px] max-w-[240px]"
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{AUTO_UPDATE_INTERNAL_LINKS.map((mode) => (
-								<SelectItem key={mode} value={mode}>
-									{t(`general.autoUpdateInternalLinks.${mode}`)}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</SettingsRow>
-				<SettingsRow label={t("general.batchImportConcurrency.label")}>
-					<Select
-						value={String(settings.batchImportConcurrency)}
-						onValueChange={(value) =>
-							patch({ batchImportConcurrency: Number(value) })
-						}
-					>
-						<SelectTrigger
-							data-ui-action="settings.general.batch-import-concurrency"
-							aria-label={t("general.batchImportConcurrency.label")}
-							size="sm"
-							className="min-w-[180px] max-w-[240px]"
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{Array.from({ length: 10 }, (_, index) => index + 1).map(
-								(value) => (
-									<SelectItem key={value} value={String(value)}>
-										{t("general.batchImportConcurrency.value", { value })}
-									</SelectItem>
-								),
-							)}
-						</SelectContent>
-					</Select>
-				</SettingsRow>
+				{!tablet && (
+					<>
+						<SettingsRow label={t("general.autoUpdateInternalLinks.label")}>
+							<Select
+								value={settings.autoUpdateInternalLinks}
+								onValueChange={(value) =>
+									patch({
+										autoUpdateInternalLinks: value as AutoUpdateInternalLinks,
+									})
+								}
+							>
+								<SelectTrigger
+									data-ui-action="settings.general.auto-update-internal-links"
+									aria-label={t("general.autoUpdateInternalLinks.label")}
+									size="sm"
+									className="min-w-[180px] max-w-[240px]"
+								>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{AUTO_UPDATE_INTERNAL_LINKS.map((mode) => (
+										<SelectItem key={mode} value={mode}>
+											{t(`general.autoUpdateInternalLinks.${mode}`)}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</SettingsRow>
+						<SettingsRow label={t("general.batchImportConcurrency.label")}>
+							<Select
+								value={String(settings.batchImportConcurrency)}
+								onValueChange={(value) =>
+									patch({ batchImportConcurrency: Number(value) })
+								}
+							>
+								<SelectTrigger
+									data-ui-action="settings.general.batch-import-concurrency"
+									aria-label={t("general.batchImportConcurrency.label")}
+									size="sm"
+									className="min-w-[180px] max-w-[240px]"
+								>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{Array.from({ length: 10 }, (_, index) => index + 1).map(
+										(value) => (
+											<SelectItem key={value} value={String(value)}>
+												{t("general.batchImportConcurrency.value", { value })}
+											</SelectItem>
+										),
+									)}
+								</SelectContent>
+							</Select>
+						</SettingsRow>
+					</>
+				)}
 			</SettingsGroup>
 
 			<SettingsSectionLabel className="mt-4">
@@ -585,6 +596,45 @@ export function GeneralPane({
 						</SelectContent>
 					</Select>
 				</SettingsRow>
+				<SettingsRow
+					label={t("general.pdfSentenceHover.label")}
+					description={t("general.pdfSentenceHover.description")}
+					htmlFor="pdf-sentence-hover"
+				>
+					<Switch
+						data-ui-action="settings.general.pdf-sentence-hover"
+						id="pdf-sentence-hover"
+						checked={settings.pdfSentenceHover}
+						onCheckedChange={(checked) => patch({ pdfSentenceHover: checked })}
+					/>
+				</SettingsRow>
+				<SettingsRow
+					label={t("general.pdfCommentDisplay.label")}
+					description={t("general.pdfCommentDisplay.description")}
+				>
+					<Select
+						value={settings.pdfCommentDisplay}
+						onValueChange={(value) =>
+							patch({ pdfCommentDisplay: value as PdfCommentDisplay })
+						}
+					>
+						<SelectTrigger
+							data-ui-action="settings.general.pdf-comment-display"
+							aria-label={t("general.pdfCommentDisplay.label")}
+							size="sm"
+							className="min-w-[180px] max-w-[240px]"
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{PDF_COMMENT_DISPLAY_MODES.map((mode) => (
+								<SelectItem key={mode} value={mode}>
+									{t(`general.pdfCommentDisplay.${mode}`)}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</SettingsRow>
 			</SettingsGroup>
 
 			<SettingsSectionLabel className="mt-4">
@@ -601,16 +651,20 @@ export function GeneralPane({
 				</SettingsRow>
 			</SettingsGroup>
 
-			<SettingsSectionLabel className="mt-4">
-				{t("general.sections.system")}
-			</SettingsSectionLabel>
-			<SettingsGroup>
-				<TerminalAppRow
-					value={settings.terminalApp}
-					onChange={(terminalApp) => patch({ terminalApp })}
-				/>
-				<FinderIntegrationRow />
-			</SettingsGroup>
+			{!tablet && (
+				<>
+					<SettingsSectionLabel className="mt-4">
+						{t("general.sections.system")}
+					</SettingsSectionLabel>
+					<SettingsGroup>
+						<TerminalAppRow
+							value={settings.terminalApp}
+							onChange={(terminalApp) => patch({ terminalApp })}
+						/>
+						<FinderIntegrationRow />
+					</SettingsGroup>
+				</>
+			)}
 
 			<SettingsSectionLabel className="mt-4">
 				{t("general.sections.network")}
@@ -640,44 +694,50 @@ export function GeneralPane({
 					}
 				/>
 			</SettingsGroup>
-			<SettingsGroup>
-				<InstitutionProxyRow
-					htmlFor="institution-proxy-prefix"
-					label={t("general.institutionProxy.label")}
-					prefix={institutionProxyPrefixDraft}
-					cookie={institutionProxyCookieDraft}
-					typeRow={institutionProxyTypeRow}
-					prefixPlaceholder={
-						settings.institutionProxyType === "ezproxy"
-							? "https://webvpn.example.edu/login?url="
-							: "https://webvpn.example.edu"
-					}
-					cookiePlaceholder={t("general.institutionProxy.cookiePlaceholder")}
-					cookieLabel={t("general.institutionProxy.cookieLabel")}
-					loginLabel={t("general.institutionProxy.login")}
-					testLabel={t("general.institutionProxy.test")}
-					testingLabel={t("general.institutionProxy.testing")}
-					presetsLabel={t("general.institutionProxy.presetsLabel")}
-					presets={institutionProxyPresets}
-					onPrefixChange={setInstitutionProxyPrefixDraft}
-					onCookieChange={setInstitutionProxyCookieDraft}
-					onPresetSelect={selectInstitutionProxyPreset}
-					onCommit={commitInstitutionProxy}
-					onTest={() => void testInstitutionProxy()}
-					onLogin={() => void openInstitutionLogin()}
-					testing={institutionProxyTesting}
-					probeStatus={institutionProxyProbeStatus}
-					probeLabel={institutionProxyProbeLabel}
-					probeDetail={institutionProxyResult?.message}
-				/>
-			</SettingsGroup>
+			{!tablet && (
+				<SettingsGroup>
+					<InstitutionProxyRow
+						htmlFor="institution-proxy-prefix"
+						label={t("general.institutionProxy.label")}
+						prefix={institutionProxyPrefixDraft}
+						cookie={institutionProxyCookieDraft}
+						typeRow={institutionProxyTypeRow}
+						prefixPlaceholder={
+							settings.institutionProxyType === "ezproxy"
+								? "https://webvpn.example.edu/login?url="
+								: "https://webvpn.example.edu"
+						}
+						cookiePlaceholder={t("general.institutionProxy.cookiePlaceholder")}
+						cookieLabel={t("general.institutionProxy.cookieLabel")}
+						loginLabel={t("general.institutionProxy.login")}
+						testLabel={t("general.institutionProxy.test")}
+						testingLabel={t("general.institutionProxy.testing")}
+						presetsLabel={t("general.institutionProxy.presetsLabel")}
+						presets={institutionProxyPresets}
+						onPrefixChange={setInstitutionProxyPrefixDraft}
+						onCookieChange={setInstitutionProxyCookieDraft}
+						onPresetSelect={selectInstitutionProxyPreset}
+						onCommit={commitInstitutionProxy}
+						onTest={() => void testInstitutionProxy()}
+						onLogin={() => void openInstitutionLogin()}
+						testing={institutionProxyTesting}
+						probeStatus={institutionProxyProbeStatus}
+						probeLabel={institutionProxyProbeLabel}
+						probeDetail={institutionProxyResult?.message}
+					/>
+				</SettingsGroup>
+			)}
 			<SettingsSectionLabel className="mt-4">
 				{t("general.sections.integrations")}
 			</SettingsSectionLabel>
-			<ConnectorSettingsBlock settings={settings} patch={patch} />
-			<GoogleDriveSettingsBlock vaultPath={vaultPath} />
-			{hostContext.kind === "local" && (
-				<GitHubSettings savedToken={settings.githubToken} />
+			{!tablet && (
+				<>
+					<ConnectorSettingsBlock settings={settings} patch={patch} />
+					<GoogleDriveSettingsBlock />
+					{hostContext.kind === "local" && (
+						<GitHubSettings savedToken={settings.githubToken} />
+					)}
+				</>
 			)}
 			<EasyScholarSettingsBlock
 				savedKey={settings.easyScholarKey}
@@ -695,12 +755,18 @@ export function GeneralPane({
 					setEasyScholarKeyDraft(next.easyScholarKey);
 				}}
 			/>
-			<SettingsSectionLabel>{t("general.sections.mcp")}</SettingsSectionLabel>
-			<McpSettingsBlock
-				settings={settings}
-				patch={patch}
-				disabled={hostContext.kind === "remote"}
-			/>
+			{!tablet && (
+				<>
+					<SettingsSectionLabel>
+						{t("general.sections.mcp")}
+					</SettingsSectionLabel>
+					<McpSettingsBlock
+						settings={settings}
+						patch={patch}
+						disabled={hostContext.kind === "remote"}
+					/>
+				</>
+			)}
 			<PrivacySettingsBlock settings={settings} patch={patch} />
 		</>
 	);

@@ -114,29 +114,37 @@ pub async fn embed_batch(
         .get("data")
         .and_then(|d| d.as_array())
         .ok_or_else(|| AppError::message("embeddings response has no data array"))?;
-    let mut out = Vec::with_capacity(data.len());
-    for entry in data {
+    let indexed = data.iter().any(|entry| entry.get("index").is_some());
+    let mut out = vec![None; texts.len()];
+    for (position, entry) in data.iter().enumerate() {
+        let index = if indexed {
+            entry
+                .get("index")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|n| usize::try_from(n).ok())
+        } else {
+            Some(position)
+        };
+        let slot = index
+            .and_then(|index| out.get_mut(index))
+            .filter(|slot| slot.is_none())
+            .ok_or_else(|| AppError::message("invalid embeddings response index"))?;
         let vector: Vec<f32> = entry
             .get("embedding")
             .and_then(|e| e.as_array())
             .ok_or_else(|| AppError::message("embeddings entry has no embedding"))?
             .iter()
-            .filter_map(|v| v.as_f64())
-            .map(|v| v as f32)
-            .collect();
+            .map(|v| v.as_f64().map(|v| v as f32).filter(|v| v.is_finite()))
+            .collect::<Option<_>>()
+            .ok_or_else(|| AppError::message("invalid embeddings response number"))?;
         if vector.is_empty() {
             return Err(AppError::message("embeddings entry is empty"));
         }
-        out.push(vector);
+        *slot = Some(vector);
     }
-    if out.len() != texts.len() {
-        return Err(AppError::message(format!(
-            "embeddings returned {} vectors for {} inputs",
-            out.len(),
-            texts.len()
-        )));
-    }
-    Ok(out)
+    out.into_iter()
+        .collect::<Option<_>>()
+        .ok_or_else(|| AppError::message("embeddings response omitted an input"))
 }
 
 /// True when a failed response looks like "too many inputs for one request".

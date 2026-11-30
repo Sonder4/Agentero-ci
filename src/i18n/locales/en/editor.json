@@ -369,5 +369,11 @@
 		"preview": "HTML preview",
 		"closePreview": "Close preview",
 		"placeholder": "<div align=\"center\">…</div>"
+	},
+	"openWith": {
+		"openWith": "Open with",
+		"more": "More open options",
+		"reveal": "Show in file manager",
+		"fileManager": "File manager"
 	}
 }

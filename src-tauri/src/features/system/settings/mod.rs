@@ -1102,6 +1102,9 @@ fn normalize(s: &mut AppSettings) {
     if !["hover", "always", "hidden"].contains(&s.pdf_translate_tab.as_str()) {
         s.pdf_translate_tab = default_pdf_translate_tab();
     }
+    if !["rail", "gutter"].contains(&s.pdf_comment_display.as_str()) {
+        s.pdf_comment_display = default_pdf_comment_display();
+    }
 
     // Library columns: drop unknown/duplicate keys, append missing ones
     // with their default visibility, and keep `title` visible.

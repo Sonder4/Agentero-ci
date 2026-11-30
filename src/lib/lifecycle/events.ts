@@ -30,6 +30,15 @@ export type LifecycleEventMap = {
 		outcome: string;
 		/** Markdown sources whose internal links the rename transaction rewrote. */
 		updatedSources: string[];
+		/** `merged` only: `notes` | `marks` | `source` | `attachments` moved over besides the PDF. */
+		mergedContent: string[];
+		/**
+		 * Semantically `none` | `trashed` | `kept`: after a merge, the placeholder
+		 * folder is gone, went to the recycle bin, or stays at `oldPath` with
+		 * its catalog row because the recycle bin refused it. Always `none`
+		 * for `renamed`.
+		 */
+		leftover: string;
 		timestamp: number;
 	};
 	"paper:opened": { paperId: string; timestamp: number };

@@ -30,6 +30,7 @@ pub const LAYOUT_SIDEBAR_MIN_SCORE: f64 = 0.3;
 /// partially ordered: `NaN` must fail the gate instead of slipping through a
 /// negated comparison, and `clippy::neg_cmp_op_on_partial_ord` rejects the
 /// negated form outright.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) fn is_usable_dimension(value: impl Into<f64>) -> bool {
     let value = value.into();
     value.is_finite() && value > 0.0
@@ -37,6 +38,7 @@ pub(crate) fn is_usable_dimension(value: impl Into<f64>) -> bool {
 
 /// True when a confidence score clears `min`; `NaN` (unset provider score)
 /// fails the gate.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) fn reaches_min_score(score: f64, min: f64) -> bool {
     score.is_finite() && score >= min
 }

@@ -186,6 +186,8 @@ export type AgentComposerProps = {
 	compact?: boolean;
 	/** Full-page surface: extra horizontal inset around the input shell. */
 	wide?: boolean;
+	/** Tablet without a computer connection: input, add menu and send are off. */
+	unavailable?: boolean;
 	activeTabIsRunning: boolean;
 	switching: boolean;
 	submitting: boolean;
@@ -248,6 +250,7 @@ export function AgentComposer(props: AgentComposerProps) {
 		fillHeight = false,
 		compact = false,
 		wide = false,
+		unavailable = false,
 		activeTabIsRunning,
 		switching,
 		submitting,
@@ -482,6 +485,7 @@ export function AgentComposer(props: AgentComposerProps) {
 						onDragOver={onFileDragOver}
 						onDrop={onFileDropHighlightEnd}
 						onSubmit={async ({ files }) => {
+							if (unavailable) return;
 							const images = fileUiPartsToPromptImages(files);
 							// Prefer controlled draft (includes inline token markers).
 							await onSubmit(composerText, images.length ? images : undefined);
@@ -607,7 +611,7 @@ export function AgentComposer(props: AgentComposerProps) {
 											value={composerText}
 											onValueChange={onComposerTextChange}
 											onKeyDown={onComposerKeyDown}
-											disabled={switching}
+											disabled={switching || unavailable}
 											labelForPath={props.labelForPath}
 											visualDrafts={visualDrafts}
 											onSelectionPointer={(phase, id, anchor) =>
@@ -650,11 +654,13 @@ export function AgentComposer(props: AgentComposerProps) {
 															: undefined
 											}
 											placeholder={
-												activeTabIsRunning
-													? ""
-													: reviewing
-														? tSidebar("writing.review.placeholder")
-														: t("composer.placeholder")
+												unavailable
+													? t("bridge.composerPlaceholder")
+													: activeTabIsRunning
+														? ""
+														: reviewing
+															? tSidebar("writing.review.placeholder")
+															: t("composer.placeholder")
 											}
 										/>
 									</ComposerDropTarget>
@@ -664,7 +670,7 @@ export function AgentComposer(props: AgentComposerProps) {
 						<PromptInputFooter className="@container/composer shrink-0 flex-nowrap items-center gap-1 px-2 pb-2">
 							<PromptInputTools className="min-w-0 flex-1 flex-nowrap gap-1">
 								<ComposerAddMenu
-									disabled={switching}
+									disabled={switching || unavailable}
 									onReference={(trigger) => {
 										const prefix =
 											composerText && !/\s$/.test(composerText) ? " " : "";
@@ -713,6 +719,7 @@ export function AgentComposer(props: AgentComposerProps) {
 							<ComposerSubmitControl
 								canSubmitBase={canSubmitBase}
 								switching={switching}
+								unavailable={unavailable}
 								submitting={submitting}
 								activeTabIsRunning={activeTabIsRunning}
 								onCancelRun={onCancelRun}

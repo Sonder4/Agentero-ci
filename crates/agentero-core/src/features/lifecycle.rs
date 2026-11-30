@@ -52,10 +52,23 @@ pub struct PaperRenamedEvent {
     /// Final vault-relative folder path.
     pub new_path: String,
     /// `renamed` = folder moved to the canonical id; `merged` = the
-    /// placeholder was merged into an existing entry and removed.
+    /// placeholder was merged into an existing entry and its folder removed
+    /// (or moved to the recycle bin / kept in place, see `leftover`).
     pub outcome: String,
     /// Markdown sources whose internal links the rename transaction rewrote.
     pub updated_sources: Vec<String>,
+    /// `merged` only: what moved over besides the PDF — `notes`, `marks`,
+    /// `source` and/or `attachments`.
+    pub merged_content: Vec<String>,
+    /// What became of the placeholder folder after a merge:
+    /// - `none`: nothing was left behind; the folder and its catalog row are gone
+    ///   (always `none` for `renamed`);
+    /// - `trashed`: part of it could not be merged, so the folder and its row
+    ///   went to the recycle bin;
+    /// - `kept`: part of it could not be merged and moving it to the recycle bin
+    ///   failed (or the leftover folder could not be removed), so the folder and
+    ///   its catalog row stay at `old_path`.
+    pub leftover: String,
 }
 
 pub fn emit_paper_renamed(app: Option<&AppHandle>, vault: &Path, event: PaperRenamedEvent) {

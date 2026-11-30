@@ -1,0 +1,778 @@
+/*
+ * Tablet design tokens. The numbers code needs and the audit that checks a
+ * rendered surface against them live in src/lib/ui/tablet-sizing.ts; the
+ * type and control ranges are pinned by test/tablet-sizing.test.ts.
+ *
+ * Scope: `:root[data-tablet-ui]`, set in main.tsx only when
+ * isTabletWorkspace(). Desktop and phone never match these selectors.
+ *
+ * Values are rem so the user's UI zoom (uiScale → root font-size) still
+ * applies. On tablets, 100% uses a 13.6 dp rem. The unscaled unit keeps
+ * touch geometry independent of the chrome density.
+ *
+ * Cascade: component rules below are unlayered, so they win over Tailwind
+ * utilities (which live in @layer utilities) without !important. Rules that
+ * must lose to an explicit utility (position) live in @layer base.
+ *
+ * Hit areas grow through an absolutely positioned ::after that never paints,
+ * so the visual layout is unchanged. Insets use min(0px, …) so a control that
+ * is already large enough does not shrink its hit area.
+ */
+
+:root[data-tablet-ui] {
+	--tablet-ui-scale: 0.85;
+	--tablet-icon-scale: 0.95;
+	--tablet-original-rem: calc(1rem / var(--tablet-ui-scale));
+	--tablet-icon-rem: calc(
+		var(--tablet-original-rem) *
+		var(--tablet-icon-scale)
+	);
+
+	/* Type scale: size / line height. Weights stay on the rules. */
+	--tablet-text-display: 1.75rem; /* 28 */
+	--tablet-text-display-lh: 1.2;
+	--tablet-text-title: 1.375rem; /* 22 */
+	--tablet-text-title-lh: 1.27;
+	--tablet-text-section: 1.125rem; /* 18 */
+	--tablet-text-section-lh: 1.35;
+	--tablet-text-card: 1rem; /* 16 */
+	--tablet-text-card-lh: 1.4;
+	--tablet-text-body: 0.9375rem; /* 15 */
+	--tablet-text-body-lh: 1.5;
+	--tablet-text-control: 0.9375rem; /* 15 */
+	--tablet-text-nav: 0.875rem; /* 14 */
+	--tablet-text-compact: 0.8125rem; /* 13 */
+	--tablet-text-caption: 0.75rem; /* 12 before density scaling */
+	--tablet-text-caption-lh: 1.35;
+
+	/* Controls */
+	--tablet-btn-l-h: 3.25rem; /* 52 */
+	--tablet-btn-h: 2.75rem; /* 44 */
+	--tablet-btn-s-h: 2.25rem; /* 36 */
+	--tablet-icon-btn: calc(2.25 * var(--tablet-icon-rem));
+	--tablet-icon-only: calc(1.25 * var(--tablet-icon-rem));
+	--tablet-icon: 1.25rem; /* 20 */
+	--tablet-icon-s: 1rem; /* 16 */
+	--tablet-row-h: calc(
+		2.75 *
+		var(--tablet-original-rem)
+	); /* TABLET_TREE_ROW_PX */
+	--tablet-tab-h: var(--tablet-hit);
+	--tablet-segment-h: 2.5rem; /* 40 */
+	--tablet-chip-h: 2rem; /* 32 */
+	--tablet-input-h: var(--tablet-hit);
+	--tablet-header-h: calc(2.25 * var(--tablet-original-rem));
+	--tablet-toolbar-h: var(--tablet-hit);
+	--tablet-statusbar-h: 2.25rem; /* 36 */
+
+	/* Touch */
+	--tablet-hit: calc(2.75 * var(--tablet-original-rem));
+	--tablet-hit-icon-w: var(--tablet-hit);
+	--tablet-hit-icon-h: calc(3 * var(--tablet-original-rem));
+
+	/* Radius */
+	--tablet-radius-l: 0.75rem; /* 12 */
+	--tablet-radius-m: 0.625rem; /* 10 */
+	--tablet-radius-s: 0.5rem; /* 8 */
+
+	/* Spacing */
+	--tablet-gap-icon-group: calc(
+		var(--tablet-hit-icon-w) -
+		var(--tablet-icon-btn) +
+		0.25 *
+		var(--tablet-original-rem)
+	);
+	--tablet-gap-group: 0.5rem; /* 8 */
+	--tablet-gap-section: 1rem; /* 16 */
+
+	/* Dockview tab strip */
+	--dv-tabs-and-actions-container-height: var(--tablet-tab-h);
+	--dv-tabs-and-actions-container-font-size: var(--tablet-text-nav);
+	--dv-tab-group-chip-font-size: var(--tablet-text-caption);
+}
+
+/* Positioning context for ::after hit areas. Layered so `absolute`/`fixed`
+ * utilities on a control still win. */
+@layer base {
+	:root[data-tablet-ui]
+		:is(
+			[data-slot="button"],
+			[data-slot="toolbar-button"],
+			[data-slot="badge"],
+			[role="tablist"] > button[role="tab"],
+			.dv-default-tab-action
+		) {
+		position: relative;
+	}
+}
+
+/* --- Typography floor ------------------------------------------------------
+ * Arbitrary sub-12 sizes in the codebase, lifted to the caption rung here
+ * instead of in each business component. The audit catches new ones. */
+:root[data-tablet-ui]
+	:is(
+		.text-\[8px\],
+		.text-\[9px\],
+		.text-\[10px\],
+		.text-\[10\.5px\],
+		.text-\[11px\],
+		.text-\[11\.5px\],
+		.text-\[0\.5rem\],
+		.text-\[0\.55rem\],
+		.text-\[0\.6rem\],
+		.text-\[0\.625rem\],
+		.text-\[0\.65rem\],
+		.text-\[0\.6875rem\],
+		.text-\[0\.7rem\]
+	) {
+	font-size: var(--tablet-text-caption);
+	line-height: var(--tablet-text-caption-lh);
+}
+
+/* Counts, page numbers, sizes, percentages. */
+:root[data-tablet-ui]
+	:is(
+		[data-editor-status-bar],
+		[data-pdf-chrome],
+		[data-tablet-numeric],
+		[role="progressbar"]
+	) {
+	font-variant-numeric: tabular-nums;
+}
+
+/* --- Buttons ------------------------------------------------------------- */
+:root[data-tablet-ui] [data-slot="button"] {
+	gap: var(--tablet-gap-group);
+}
+
+:root[data-tablet-ui]
+	[data-slot="button"]:is([data-size="default"], [data-size="lg"]) {
+	height: var(--tablet-btn-h);
+	min-width: min(var(--tablet-hit), 100%);
+	padding-inline: 0.8em;
+	text-align: center;
+	border-radius: var(--tablet-radius-m);
+	font-size: var(--tablet-text-control);
+}
+
+:root[data-tablet-ui] [data-slot="button"][data-size="lg"] {
+	height: var(--tablet-btn-l-h);
+	padding-inline: 0.95em;
+	border-radius: var(--tablet-radius-l);
+	font-size: var(--tablet-text-card);
+}
+
+:root[data-tablet-ui]
+	[data-slot="button"]:is([data-size="default"], [data-size="lg"])
+	svg:not([data-keep-size]) {
+	width: var(--tablet-icon);
+	height: var(--tablet-icon);
+}
+
+:root[data-tablet-ui]
+	[data-slot="button"]:is([data-size="sm"], [data-size="xs"]) {
+	height: var(--tablet-btn-s-h);
+	padding-inline: 0.7em;
+	text-align: center;
+	gap: 0.375rem;
+	border-radius: var(--tablet-radius-s);
+	font-size: var(--tablet-text-nav);
+}
+
+:root[data-tablet-ui] [data-slot="button"][data-size="xs"] {
+	font-size: var(--tablet-text-compact);
+}
+
+:root[data-tablet-ui]
+	[data-slot="button"]:is([data-size="sm"], [data-size="xs"])
+	svg:not([data-keep-size]) {
+	width: var(--tablet-icon-s);
+	height: var(--tablet-icon-s);
+}
+
+/* Icon-only buttons use the 95% visual scale. */
+:root[data-tablet-ui]
+	:is([data-slot="button"][data-size^="icon"], [data-slot="toolbar-button"]) {
+	width: var(--tablet-icon-btn);
+	min-width: var(--tablet-icon-btn);
+	height: var(--tablet-icon-btn);
+	padding: 0;
+	border-radius: var(--tablet-radius-s);
+}
+
+:root[data-tablet-ui]
+	:is([data-slot="button"][data-size^="icon"], [data-slot="toolbar-button"])
+	svg:not([data-keep-size]) {
+	width: var(--tablet-icon-only);
+	height: var(--tablet-icon-only);
+	stroke-width: 1.85;
+}
+
+/* Labelled toolbar actions follow the text scale and fit their content. */
+:root[data-tablet-ui] [data-slot="toolbar-button"]:has(> span:not(.sr-only)) {
+	width: auto;
+	min-width: 0;
+	height: var(--tablet-btn-s-h);
+	padding-inline: 0.7em;
+	text-align: center;
+	font-size: var(--tablet-text-nav);
+}
+
+/* Keep a 44 dp touch height when the visible text control shrinks. */
+:root[data-tablet-ui] [data-slot="button"]:not([data-size^="icon"])::after {
+	content: "";
+	position: absolute;
+	top: min(0px, calc((100% - var(--tablet-hit)) / 2));
+	bottom: min(0px, calc((100% - var(--tablet-hit)) / 2));
+	left: min(0px, calc((100% - var(--tablet-hit)) / 2));
+	right: min(0px, calc((100% - var(--tablet-hit)) / 2));
+}
+
+:root[data-tablet-ui]
+	:is(
+		[data-slot="button"][data-size^="icon"],
+		[data-slot="toolbar-button"]
+	)::after {
+	content: "";
+	position: absolute;
+	top: min(0px, calc((100% - var(--tablet-hit-icon-h)) / 2));
+	bottom: min(0px, calc((100% - var(--tablet-hit-icon-h)) / 2));
+	left: min(0px, calc((100% - var(--tablet-hit-icon-w)) / 2));
+	right: min(0px, calc((100% - var(--tablet-hit-icon-w)) / 2));
+}
+
+/* Preserve 4 dp between adjacent icon-button hit areas. */
+:root[data-tablet-ui]
+	:has(
+		> :is([data-slot="button"][data-size^="icon"], [data-slot="toolbar-button"])
+			~ :is(
+				[data-slot="button"][data-size^="icon"],
+				[data-slot="toolbar-button"]
+			)
+	) {
+	column-gap: var(--tablet-gap-icon-group);
+}
+
+/* --- Toolbars, headers, status bar ---------------------------------------- */
+:root[data-tablet-ui] [data-titlebar] {
+	height: var(--tablet-header-h);
+}
+
+:root[data-tablet-ui] [data-sidebar-navigation="rail"] {
+	height: var(--tablet-tab-h);
+}
+
+:root[data-tablet-ui] .agentero-dockview-theme {
+	--dv-tabs-and-actions-container-height: var(--tablet-tab-h);
+}
+
+:root[data-tablet-ui] [data-pdf-global-pointer],
+:root[data-tablet-ui] [data-pdf-page-pointer] {
+	/* biome-ignore lint/complexity/noImportantStyles: Override the inline touch-action written by EmbedPDF. */
+	touch-action: pan-x pan-y pinch-zoom !important;
+}
+
+:root[data-tablet-ui] [data-slot="toolbar"] {
+	min-height: var(--tablet-toolbar-h);
+	padding-inline: 0.25rem;
+}
+
+:root[data-tablet-ui] [data-editor-status-bar] {
+	height: var(--tablet-statusbar-h);
+	font-size: var(--tablet-text-compact);
+	gap: var(--tablet-gap-section);
+}
+
+:root[data-tablet-ui] [data-editor-status-bar] svg {
+	width: var(--tablet-icon-s);
+	height: var(--tablet-icon-s);
+}
+
+/* Status bar buttons extend to the standard touch height. */
+:root[data-tablet-ui] [data-editor-status-bar] [data-slot="button"] {
+	height: 100%;
+	min-width: 0;
+	padding-inline: 0.5rem;
+	font-size: var(--tablet-text-compact);
+}
+
+:root[data-tablet-ui] [data-editor-status-bar] [data-slot="button"]::after {
+	content: "";
+	position: absolute;
+	top: min(0px, calc((100% - var(--tablet-hit)) / 2));
+	bottom: min(0px, calc((100% - var(--tablet-hit)) / 2));
+	left: 0;
+	right: 0;
+}
+
+/* PDF floating chrome grows to fit its icon buttons. */
+:root[data-tablet-ui] [data-pdf-side-panel] {
+	/* Top offset, touch button, chip padding and border, then a gap. */
+	padding-top: calc(var(--tablet-icon-btn) + 1.5rem);
+}
+
+:root[data-tablet-ui] [data-pdf-chrome]:not([data-pdf-side-panel]) {
+	height: auto;
+	min-height: calc(var(--tablet-icon-btn) + 0.5rem);
+	padding: 0.25rem;
+	border-radius: var(--tablet-radius-m);
+	font-size: var(--tablet-text-compact);
+}
+
+:root[data-tablet-ui] [data-pdf-chrome] .h-6 {
+	height: var(--tablet-icon-btn);
+}
+
+:root[data-tablet-ui] [data-pdf-chrome] .size-6 {
+	width: var(--tablet-icon-btn);
+	height: var(--tablet-icon-btn);
+}
+
+/* --- Segmented controls and tabs ----------------------------------------- */
+:root[data-tablet-ui] [data-slot="tabs-list"] {
+	height: auto;
+	border-radius: var(--tablet-radius-m);
+}
+
+:root[data-tablet-ui] [data-slot="tabs-trigger"] {
+	min-height: var(--tablet-tab-h);
+	padding-inline: 0.75em;
+	justify-content: center;
+	text-align: center;
+	font-size: var(--tablet-text-nav);
+	border-radius: var(--tablet-radius-s);
+}
+
+/* Custom tablists (workspace mode switch). */
+:root[data-tablet-ui] [role="tablist"] > button[role="tab"]:not([data-slot]) {
+	height: var(--tablet-segment-h);
+	min-width: var(--tablet-icon-btn);
+	padding-inline: 0.75em;
+	justify-content: center;
+	text-align: center;
+	font-size: var(--tablet-text-nav);
+	border-radius: var(--tablet-radius-s);
+}
+
+:root[data-tablet-ui]
+	[role="tablist"]
+	> button[role="tab"]:not([data-slot])
+	svg {
+	width: var(--tablet-icon-s);
+	height: var(--tablet-icon-s);
+}
+
+:root[data-tablet-ui]
+	[role="tablist"]
+	> button[role="tab"]:not([data-slot])::after {
+	content: "";
+	position: absolute;
+	top: min(0px, calc((100% - var(--tablet-hit)) / 2));
+	bottom: min(0px, calc((100% - var(--tablet-hit)) / 2));
+	left: 0;
+	right: 0;
+}
+
+/* Compact workspace tabs contain only a visible glyph. */
+:root[data-tablet-ui]
+	[role="tablist"]
+	> button[role="tab"]:not([data-slot]):has(> .sr-only) {
+	height: calc(2.5 * var(--tablet-icon-rem));
+	padding-inline: calc(0.875 * var(--tablet-icon-rem));
+}
+
+:root[data-tablet-ui]
+	[role="tablist"]
+	> button[role="tab"]:not([data-slot]):has(> .sr-only)
+	> svg {
+	width: var(--tablet-icon-rem);
+	height: var(--tablet-icon-rem);
+}
+
+/* Document tabs. */
+:root[data-tablet-ui] .agentero-dockview .dv-tab {
+	max-width: 15rem;
+	padding-inline: 0.875rem;
+}
+
+:root[data-tablet-ui] .agentero-dockview .dv-tab .dv-default-tab-action {
+	padding: 0.375rem;
+	margin-inline-start: 0.25rem;
+}
+
+:root[data-tablet-ui] .agentero-dockview .dv-tab .dv-default-tab-action::after {
+	content: "";
+	position: absolute;
+	inset: -0.5rem -0.25rem;
+}
+
+/* --- Menus and lists ----------------------------------------------------- */
+:root[data-tablet-ui]
+	:is(
+		[data-slot="dropdown-menu-item"],
+		[data-slot="dropdown-menu-radio-item"],
+		[data-slot="dropdown-menu-checkbox-item"],
+		[data-slot="context-menu-item"],
+		[data-slot="context-menu-checkbox-item"],
+		[data-slot="context-menu-radio-item"],
+		[data-slot="select-item"],
+		[data-slot="command-item"]
+	) {
+	min-height: var(--tablet-row-h);
+	padding-block: 0;
+	padding-inline-start: 0.875rem;
+	gap: 0.625rem;
+	border-radius: var(--tablet-radius-s);
+	font-size: var(--tablet-text-control);
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: disjoint from the button icon rules; a button nested in a menu row keeps its own button icon size */
+:root[data-tablet-ui]
+	:is(
+		[data-slot="dropdown-menu-item"],
+		[data-slot="dropdown-menu-radio-item"],
+		[data-slot="dropdown-menu-checkbox-item"],
+		[data-slot="context-menu-item"],
+		[data-slot="context-menu-checkbox-item"],
+		[data-slot="context-menu-radio-item"],
+		[data-slot="select-item"],
+		[data-slot="command-item"]
+	)
+	svg:not([data-keep-size]) {
+	width: var(--tablet-icon);
+	height: var(--tablet-icon);
+}
+
+:root[data-tablet-ui]
+	:is([data-slot="dropdown-menu-label"], [data-slot="context-menu-label"]) {
+	padding-inline: 0.875rem;
+	font-size: var(--tablet-text-compact);
+}
+
+:root[data-tablet-ui]
+	:is(
+		[data-slot="dropdown-menu-separator"],
+		[data-slot="context-menu-separator"]
+	) {
+	margin: 0.375rem 0.5rem;
+}
+
+:root[data-tablet-ui] [data-slot="context-menu-shortcut"] {
+	font-size: var(--tablet-text-caption);
+}
+
+/* Vault file tree rows (folder and file) and the inline create row. */
+:root[data-tablet-ui] [data-path][draggable] {
+	height: var(--tablet-row-h);
+	min-height: var(--tablet-row-h);
+	padding-inline-start: 0.875rem;
+	gap: 0.625rem;
+	border-radius: var(--tablet-radius-s);
+	font-size: var(--tablet-text-control);
+}
+
+:root[data-tablet-ui] [data-path][draggable] > svg,
+:root[data-tablet-ui] [data-path][draggable] > span > svg {
+	width: var(--tablet-icon);
+	height: var(--tablet-icon);
+}
+
+/* --- Form controls ------------------------------------------------------- */
+/* Multi-row groups (block-start / block-end addons, e.g. the Agent composer)
+ * size to their content; a fixed 44 px height made their rows overlap. */
+:root[data-tablet-ui]
+	:is(
+		[data-slot="input"],
+		[data-slot="input-group"]:not(:has(> [data-align^="block-"]))
+	) {
+	height: var(--tablet-input-h);
+	border-radius: var(--tablet-radius-m);
+	font-size: var(--tablet-text-control);
+}
+
+:root[data-tablet-ui] [data-slot="input"] {
+	padding-inline: 0.875rem;
+}
+
+:root[data-tablet-ui] [data-slot="input-group-control"],
+:root[data-tablet-ui] [data-slot="textarea"],
+:root[data-tablet-ui] [data-slot="command-input"] {
+	font-size: var(--tablet-text-control);
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: addon glyphs only; an InputGroupButton inside the addon keeps the button icon size */
+:root[data-tablet-ui]
+	[data-slot="input-group-addon"]
+	svg:not([data-keep-size]) {
+	width: 1.125rem;
+	height: 1.125rem;
+}
+
+:root[data-tablet-ui] [data-slot="textarea"] {
+	padding: 0.625rem 0.875rem;
+	border-radius: var(--tablet-radius-m);
+}
+
+:root[data-tablet-ui] [data-slot="select-trigger"] {
+	height: var(--tablet-input-h);
+	padding-inline: 0.875rem 0.625rem;
+	border-radius: var(--tablet-radius-m);
+	font-size: var(--tablet-text-control);
+}
+
+:root[data-tablet-ui] [data-slot="command"] [data-slot="input-group"] {
+	height: var(--tablet-input-h);
+}
+
+/* Switch: 48×28 track, 22 thumb, 48×48 hit. */
+:root[data-tablet-ui] [data-slot="switch"] {
+	width: 3rem;
+	height: 1.75rem;
+}
+
+:root[data-tablet-ui] [data-slot="switch"]::after {
+	top: -0.625rem;
+	bottom: -0.625rem;
+	left: 0;
+	right: 0;
+}
+
+:root[data-tablet-ui] [data-slot="switch-thumb"] {
+	width: 1.375rem;
+	height: 1.375rem;
+	translate: 0.125rem 0;
+}
+
+:root[data-tablet-ui] [data-slot="switch-thumb"][data-state="checked"],
+:root[data-tablet-ui] [data-slot="switch-thumb"][data-checked] {
+	/* 48 track − 2 border − 22 thumb − 2 inset */
+	translate: 1.375rem 0;
+}
+
+/* Checkbox / radio: 20 visual, 44×44 hit. */
+:root[data-tablet-ui] [data-slot="checkbox"] {
+	width: 1.25rem;
+	height: 1.25rem;
+	border-radius: 0.3125rem;
+}
+
+:root[data-tablet-ui] [data-slot="checkbox"]::after {
+	inset: -0.75rem;
+}
+
+:root[data-tablet-ui] [data-slot="checkbox-indicator"] svg {
+	width: 1rem;
+	height: 1rem;
+}
+
+/* Native range sliders (PDF zoom, page scrubber). */
+:root[data-tablet-ui] input[type="range"] {
+	height: var(--tablet-hit);
+	min-width: var(--tablet-hit);
+}
+
+:root[data-tablet-ui] input[type="range"]::-webkit-slider-runnable-track {
+	height: 0.3125rem;
+	border-radius: 999px;
+}
+
+:root[data-tablet-ui] input[type="range"]::-webkit-slider-thumb {
+	width: 1.25rem;
+	height: 1.25rem;
+	margin-top: -0.46875rem;
+}
+
+/* Chips and badges. Static badges use the compact text rung; interactive
+ * ones get the full chip height and a 44 hit. */
+:root[data-tablet-ui] [data-slot="badge"] {
+	height: auto;
+	min-height: 1.5rem;
+	justify-content: center;
+	padding-inline: 0.6em;
+	text-align: center;
+	font-size: var(--tablet-text-compact);
+}
+
+:root[data-tablet-ui] :is(a, button)[data-slot="badge"] {
+	min-height: var(--tablet-chip-h);
+	padding-inline: 0.75rem;
+	border-radius: var(--tablet-radius-s);
+}
+
+:root[data-tablet-ui] :is(a, button)[data-slot="badge"]::after {
+	content: "";
+	position: absolute;
+	top: min(0px, calc((100% - var(--tablet-hit)) / 2));
+	bottom: min(0px, calc((100% - var(--tablet-hit)) / 2));
+	left: 0;
+	right: 0;
+}
+
+/* --- Dialogs, overlays, toast -------------------------------------------- */
+:root[data-tablet-ui] [data-slot="dialog-content"] {
+	gap: 1.25rem;
+	padding: 1.5rem;
+	border-radius: 1rem;
+	font-size: var(--tablet-text-body);
+}
+
+:root[data-tablet-ui] [data-slot="dialog-title"] {
+	font-size: var(--tablet-text-section);
+	line-height: var(--tablet-text-section-lh);
+	font-weight: 600;
+}
+
+:root[data-tablet-ui] [data-slot="dialog-description"] {
+	font-size: var(--tablet-text-body);
+	line-height: var(--tablet-text-body-lh);
+}
+
+:root[data-tablet-ui] [data-slot="dialog-footer"] {
+	margin: 0 -1.5rem -1.5rem;
+	padding: 1rem 1.5rem;
+	gap: var(--tablet-gap-group);
+}
+
+:root[data-tablet-ui] [data-slot="tooltip-content"] {
+	font-size: var(--tablet-text-compact);
+	padding: 0.375rem 0.625rem;
+}
+
+:root[data-tablet-ui] [data-slot="popover-content"] {
+	font-size: var(--tablet-text-control);
+}
+
+:root[data-tablet-ui] [data-sonner-toast] {
+	min-height: 3.25rem;
+	padding: 0.875rem 1rem;
+	font-size: var(--tablet-text-control);
+}
+
+:root[data-tablet-ui] [data-sonner-toast] [data-description] {
+	font-size: var(--tablet-text-nav);
+}
+
+:root[data-tablet-ui] [data-sonner-toast] [data-button] {
+	height: var(--tablet-btn-s-h);
+	padding-inline: 0.75rem;
+	font-size: var(--tablet-text-nav);
+}
+
+:root[data-tablet-ui] [data-sonner-toast] [data-close-button] {
+	width: 1.75rem;
+	height: 1.75rem;
+}
+
+:root[data-tablet-ui] [data-sonner-toast] [data-close-button]::after {
+	content: "";
+	position: absolute;
+	inset: -0.5rem;
+}
+
+/* --- Typography roles ---------------------------------------------------- */
+:root[data-tablet-ui] [data-tablet-text="display"] {
+	font-size: var(--tablet-text-display);
+	line-height: var(--tablet-text-display-lh);
+	font-weight: 700;
+}
+
+:root[data-tablet-ui] [data-tablet-text="title"] {
+	font-size: var(--tablet-text-title);
+	line-height: var(--tablet-text-title-lh);
+	font-weight: 600;
+}
+
+:root[data-tablet-ui] [data-tablet-text="section"] {
+	font-size: var(--tablet-text-section);
+	line-height: var(--tablet-text-section-lh);
+	font-weight: 600;
+}
+
+:root[data-tablet-ui] [data-tablet-text="body"] {
+	font-size: var(--tablet-text-body);
+	line-height: var(--tablet-text-body-lh);
+}
+
+:root[data-tablet-ui] [data-tablet-text="caption"] {
+	font-size: var(--tablet-text-caption);
+	line-height: var(--tablet-text-caption-lh);
+}
+
+/* --- Agent panel ----------------------------------------------------------
+ * Starter prompts wrap and size to their content. */
+:root[data-tablet-ui]
+	[data-agent-panel]
+	[data-agent-suggestion][data-slot="button"] {
+	height: auto;
+	min-height: var(--tablet-hit);
+	padding-block: 0.5rem;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	text-align: start;
+	line-height: var(--tablet-text-body-lh);
+}
+
+/* Lead / worker session tabs next to "+". */
+:root[data-tablet-ui] [data-agent-panel] [data-agent-team-tab] {
+	min-height: var(--tablet-hit);
+	padding-inline: 0.5rem;
+	font-size: var(--tablet-text-nav);
+}
+
+/* Working-directory trigger is a plain button: give it the icon-button box. */
+:root[data-tablet-ui]
+	[data-agent-panel]
+	[data-ui-action="agent.workingDir.current"] {
+	position: relative;
+	height: var(--tablet-icon-btn);
+	min-width: var(--tablet-icon-btn);
+	justify-content: center;
+}
+
+:root[data-tablet-ui]
+	[data-agent-panel]
+	[data-ui-action="agent.workingDir.current"]::after {
+	content: "";
+	position: absolute;
+	top: min(0px, calc((100% - var(--tablet-hit-icon-h)) / 2));
+	bottom: min(0px, calc((100% - var(--tablet-hit-icon-h)) / 2));
+	left: min(0px, calc((100% - var(--tablet-hit-icon-w)) / 2));
+	right: min(0px, calc((100% - var(--tablet-hit-icon-w)) / 2));
+}
+
+/* --- Settings dialog ------------------------------------------------------
+ * The tablet opens Settings as a dialog around the same SettingsContent the
+ * desktop window uses. The generic dialog padding and gap above would inset
+ * the sidebar and push the pane below it, so the settings shell keeps the
+ * desktop window's edge-to-edge sidebar + content layout. */
+:root[data-tablet-ui] [data-slot="dialog-content"][data-tablet-settings] {
+	gap: 0;
+	padding: 0;
+	overflow: hidden;
+}
+
+/* Same look as the desktop sidebar, finger-sized rows: the desktop's 31px
+ * mouse rows are too short to hit reliably on glass. The selection pill is
+ * measured from the button, so it follows the taller row. */
+:root[data-tablet-ui]
+	[data-tablet-settings]
+	[data-settings-sidebar]
+	button[id^="settings-nav-"] {
+	min-block-size: 2.5rem;
+}
+
+/* Icon-only row actions (e.g. unbind a shortcut) render at 28px; widen the
+ * hit area to 36px without changing the icon. */
+:root[data-tablet-ui]
+	[data-tablet-settings]
+	[data-settings-pane]
+	[data-slot="tooltip-trigger"] {
+	min-block-size: 2.25rem;
+	min-inline-size: 2.25rem;
+}
+
+/* Search fields with a leading icon (`pl-8`): the tablet input padding above
+ * would put the placeholder under the icon. */
+:root[data-tablet-ui] [data-slot="input"]:is(.pl-8, .pl-9) {
+	padding-inline-start: 2.25rem;
+}

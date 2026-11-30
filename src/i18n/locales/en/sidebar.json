@@ -2,6 +2,10 @@
 	"newTableLabel": "New research table",
 	"newExperimentLabel": "New experiment",
 	"fileTree": {
+		"driveRefresh": "Refresh folder",
+		"driveDownload": "Download to Vault",
+		"driveDownloadHint": "Enter an existing folder relative to the Vault, or leave it empty to use the Vault root.",
+		"driveDestination": "Vault folder",
 		"empty": "Empty folder",
 		"newFile": "New file",
 		"untitledNote": "Untitled",
@@ -124,8 +128,32 @@
 	"zen": {
 		"title": "Zen"
 	},
+	"paperSemantic": {
+		"title": "Semantic search",
+		"query": "Semantic search query",
+		"search": "Search",
+		"rebuild": "Index prepared papers",
+		"next": "Index next batch",
+		"stop": "Stop indexing",
+		"running": "Working with the local model…",
+		"report": "Indexed {{indexed}}, reused {{reused}}, skipped {{skipped}}, failed {{failed}}. {{fragments}} passages at {{dimension}} dimensions.",
+		"status": "Stored index across model profiles · {{documents}} papers · {{fragments}} passages",
+		"empty": "No passages found for the selected model.",
+		"hit": "{{path}} · line {{line}} · {{score}}",
+		"error": "Semantic search operation failed"
+	},
 	"papersLibrary": {
 		"title": "Library",
+		"tableView": "Table view",
+		"cardView": "Card view",
+		"cardActions": "More actions for {{title}}",
+		"folderPath": "Library folder path",
+		"folderName": "Folder name",
+		"folders": "Folders",
+		"papers": "Papers",
+		"folderPaperCount_one": "{{count, number}} paper",
+		"folderPaperCount_other": "{{count, number}} papers",
+		"addedOn": "Added {{date}}",
 		"loading": "Loading papers…",
 		"rowOpen": "Open",
 		"rowEditMeta": "Edit metadata",
@@ -184,6 +212,7 @@
 		},
 		"selection": {
 			"selectRow": "Select {{title}}",
+			"deselectItem": "Deselect {{title}}",
 			"selectAll": "Select all",
 			"count": "{{count}} selected",
 			"countWithTotal": "{{selected}} of {{total}} selected",
@@ -214,9 +243,19 @@
 		"importDone": "Imported {{count}} papers",
 		"importPdfDone": "Imported {{count}} PDFs",
 		"importPdfVaultChanged": "The active Vault changed. Select the PDF again in the current Vault.",
+		"pairedPdfTooLarge": "The paired vault accepts PDFs up to 8 MiB: {{name}}",
 		"importPdfMerged": "Merged PDF into existing entry: “{{title}}”",
 		"importPdfMergedMany": "Merged {{count}} PDFs into existing entries",
 		"recognizeMerged": "Matched PDF merged into existing entry: {{id}}",
+		"recognizeMergedContent": "Matched PDF merged into existing entry {{id}}, along with your {{content}}",
+		"recognizeMergedTrashed": "Matched PDF merged into existing entry {{id}}. Part of the original entry could not be merged, so its folder was moved to the recycle bin",
+		"recognizeMergedKept": "Matched PDF merged into existing entry {{id}}. Part of the original entry could not be merged and was kept in place: {{path}}",
+		"recognizeMergedKinds": {
+			"notes": "notes",
+			"marks": "annotations",
+			"source": "parsed text",
+			"attachments": "other files"
+		},
 		"recognizeArxivRateLimited": "arXiv is rate-limiting metadata lookups ({{id}}). Title/authors were not filled — try Refresh metadata later.",
 		"importFailed": "Import failed",
 		"exportFailed": "Export failed",
@@ -248,7 +287,8 @@
 			"deleteOption": "Delete option",
 			"clearValue": "Clear value",
 			"noOptions": "No options"
-		}
+		},
+		"syncZoteroExisting": "Sync with Zotero (updates existing items)"
 	},
 	"plaza": {
 		"plaza": "Plaza",
@@ -276,6 +316,7 @@
 			"idle": "No recommendations yet. Refresh to rank today's arXiv papers against your library.",
 			"needsEmbedding": "Configure an embedding model first — recommendations compare abstracts against your library.",
 			"probeFailed": "Embedding endpoint is unreachable. Re-check the Base URL / API key / Model.",
+			"unavailableHere": "arXiv Daily needs an embedding model, which this device cannot set up. Use arXiv Daily on your computer.",
 			"needsCorpus": "No library abstracts to compare against. Import a few papers first.",
 			"noCandidates": "No new arXiv papers found for the selected categories.",
 			"openSettings": "Open Agent settings",

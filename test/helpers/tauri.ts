@@ -15,6 +15,7 @@ export function makeTauriPlatform(overrides: PlatformOverrides = {}) {
 		isMacOS: () => overrides.isMacOS ?? platformOS === "macos",
 		isWindows: () => overrides.isWindows ?? platformOS === "windows",
 		isMobileApp: () => overrides.isMobileApp ?? false,
+		isTabletWorkspace: () => false,
 		isWebKitEngine: () => overrides.isWebKitEngine ?? false,
 	};
 }

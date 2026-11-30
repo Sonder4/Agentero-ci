@@ -19,6 +19,19 @@ impl SidecarLock {
     ///
     /// This blocks until another Agentero process releases the lock.
     pub fn acquire(target: &Path) -> Result<Self, AppError> {
+        let file = Self::open(target)?;
+        file.lock_exclusive()?;
+        Ok(Self { file })
+    }
+
+    /// Acquire only if another operation is not already holding this lock.
+    pub fn try_acquire(target: &Path) -> Result<Self, AppError> {
+        let file = Self::open(target)?;
+        FileExt::try_lock_exclusive(&file)?;
+        Ok(Self { file })
+    }
+
+    fn open(target: &Path) -> Result<File, AppError> {
         let path = lock_path(target)?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -29,8 +42,7 @@ impl SidecarLock {
             .create(true)
             .truncate(false)
             .open(path)?;
-        file.lock_exclusive()?;
-        Ok(Self { file })
+        Ok(file)
     }
 }
 

@@ -9,6 +9,46 @@ use std::path::PathBuf;
 fn main() {
     generate_onboarding_templates();
     generate_skill_templates();
+    forward_oauth_client();
+}
+
+/// Forward the built-in Google OAuth client to `rustc`.
+///
+/// `features::google_drive` reads these with `option_env!`, so they must be
+/// present in *this* crate's build environment. An explicit env var wins;
+/// otherwise the repo-root `.env` (gitignored) supplies them. Absent both, the
+/// build has no built-in client and the settings pane offers the user's own.
+fn forward_oauth_client() {
+    const KEYS: &[&str] = &["AGENTERO_GDRIVE_CLIENT_ID", "AGENTERO_GDRIVE_CLIENT_SECRET"];
+    let manifest_dir = PathBuf::from(
+        env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is set by Cargo"),
+    );
+    let dotenv = manifest_dir.join("../../.env");
+    for key in KEYS {
+        println!("cargo:rerun-if-env-changed={key}");
+    }
+    println!("cargo:rerun-if-changed={}", dotenv.display());
+    if KEYS.iter().all(|key| env::var(key).is_ok()) {
+        return;
+    }
+    let Ok(content) = fs::read_to_string(&dotenv) else {
+        return;
+    };
+    for key in KEYS {
+        if env::var(key).is_ok() {
+            continue;
+        }
+        let prefix = format!("{key}=");
+        let Some(value) = content.lines().find_map(|line| {
+            line.trim()
+                .strip_prefix(prefix.as_str())
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+        }) else {
+            continue;
+        };
+        println!("cargo:rustc-env={key}={value}");
+    }
 }
 
 fn generate_onboarding_templates() {

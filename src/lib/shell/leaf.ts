@@ -8,17 +8,23 @@
  */
 
 import i18n from "@/i18n";
-import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
-import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { removeTabAnnotations } from "@/lib/pdf/annotations-store";
+import { clearLayoutDocumentResult } from "@/lib/pdf/layout/store";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
+import { unregisterScrollSyncPairsFor } from "@/lib/pdf/scroll-sync";
 import {
 	docWindowLabel,
+	emitDocMoveCommit,
 	openDocWindow,
 	requestDocMoveAccept,
 } from "@/lib/shell/doc-window";
+import {
+	canMoveDocViewToWindow,
+	planDocMove,
+} from "@/lib/shell/doc-window-tabs";
+import { releaseTranslationPane } from "@/lib/shell/doc-window-translation";
 import {
 	type FeatureViewType,
 	openFeatureWindow,
@@ -42,33 +48,34 @@ type PreparedDocMove = {
 	path: string;
 	mode: string;
 	title: string | null;
+	/** Views that leave this window: the clicked one, plus its 对照 pane. */
+	viewIds: string[];
+	withTranslation: boolean;
 };
 
 /**
  * Prepare: the source window label and the clicked view.
  * The path is only for the target window's identity (its label is the path hash).
- * Library, Trash, and Zen stay here. Plaza may move.
+ * Library, Trash, and Zen stay here. Plaza may move. A 对照 pane does not
+ * move on its own: it shares the body's path, so a target already showing
+ * the body would accept and the pane would vanish without being reopened.
+ * It moves only with its body.
  */
 function prepareDocMove(viewId: string): PreparedDocMove | null {
-	const tab = getTabs().find((candidate) => candidate.id === viewId);
+	const tabs = getTabs();
+	const tab = tabs.find((candidate) => candidate.id === viewId);
 	if (!tab) return null;
 	if (!tab.path.trim()) return null;
-	if (
-		tab.kind === "library" ||
-		tab.kind === "trash" ||
-		tab.kind === "zen" ||
-		isLibraryVirtualPath(tab.path) ||
-		isTrashVirtualPath(tab.path) ||
-		isZenVirtualPath(tab.path)
-	) {
-		return null;
-	}
+	if (!canMoveDocViewToWindow(tab)) return null;
+	const plan = planDocMove(tabs, viewId);
 	return {
 		sourceLabel: currentWindowLabel(),
 		viewId,
 		path: tab.path,
 		mode: tab.mode,
 		title: tab.title ?? null,
+		viewIds: plan.viewIds,
+		withTranslation: plan.withTranslation,
 	};
 }
 
@@ -95,8 +102,18 @@ function commitMovedDocView(viewId: string): void {
 	const removed = getTabs().find((tab) => tab.id === viewId) ?? null;
 	setTabs((prev) => tabsAfterMovedView(prev, viewId));
 	if (removed) revokeTabMediaSources(removed);
-	cancelPdfNavigationForTab(viewId);
-	removeTabAnnotations([viewId]);
+	if (removed?.pane === "translation") {
+		// Scroll pair, layout result, navigation, and annotations of the pane.
+		releaseTranslationPane(viewId);
+	} else {
+		// The body's scroll pair would otherwise outlive it in this window.
+		unregisterScrollSyncPairsFor(viewId);
+		// Its layout result is keyed by this view id, which no later view in
+		// this window reuses (a reopen gets a fresh id), so it is not a cache.
+		clearLayoutDocumentResult(viewId);
+		cancelPdfNavigationForTab(viewId);
+		removeTabAnnotations([viewId]);
+	}
 	dockHandle()?.removePanel(viewId);
 }
 
@@ -124,11 +141,15 @@ export async function moveDocToWindow(viewId: string): Promise<void> {
 	if (!opened) return;
 
 	let outcome: Awaited<ReturnType<typeof requestDocMoveAccept>>;
+	let targetLabel: string;
+	const requestId = moveRequestId();
 	try {
-		outcome = await requestDocMoveAccept(await docWindowLabel(prepared.path), {
-			requestId: moveRequestId(),
+		targetLabel = await docWindowLabel(prepared.path);
+		outcome = await requestDocMoveAccept(targetLabel, {
+			requestId,
 			path: prepared.path,
 			sourceLabel: prepared.sourceLabel,
+			withTranslation: prepared.withTranslation,
 		});
 	} catch (error) {
 		notifyError(errorText(error));
@@ -144,7 +165,21 @@ export async function moveDocToWindow(viewId: string): Promise<void> {
 
 	const current = getTabs().find((tab) => tab.id === prepared.viewId);
 	if (!current || current.path !== prepared.path) return;
-	commitMovedDocView(prepared.viewId);
+	// The 对照 pane leaves with its body; if it was closed meanwhile, only
+	// the body goes.
+	let paneLeft = false;
+	for (const id of prepared.viewIds) {
+		if (!getTabs().some((tab) => tab.id === id)) continue;
+		commitMovedDocView(id);
+		if (id !== prepared.viewId) paneLeft = true;
+	}
+	// The target opens the 对照 pane only now, after the views really left
+	// this window. A timeout, failed flush, or closed view returns above
+	// without a commit, so the pane is never open in both windows.
+	void emitDocMoveCommit(targetLabel, {
+		requestId,
+		withTranslation: prepared.withTranslation && paneLeft,
+	});
 }
 
 function moveRequestId(): string {

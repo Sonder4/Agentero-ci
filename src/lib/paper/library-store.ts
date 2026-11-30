@@ -5,6 +5,7 @@
  */
 
 import { createStore } from "zustand/vanilla";
+import { isBridgeVaultPath } from "@/lib/bridge/vault-scope";
 import { perfWait } from "@/lib/core/perf";
 import { isTauri } from "@/lib/core/tauri";
 import { listPapers, rescanPapers, setPaperTags } from "@/lib/paper/api";
@@ -222,7 +223,7 @@ export async function runLibraryRefresh(): Promise<void> {
 		// External moves (especially cross-directory drags in Finder) may not
 		// arrive as a trustworthy rename pair. Rebuild catalog rows from disk
 		// sidecars first so titles/metadata follow the new paths, then list.
-		await rescanPapers(vaultPath);
+		if (!isBridgeVaultPath(vaultPath)) await rescanPapers(vaultPath);
 		if (!stillCurrent()) return;
 		const papers = await listPapers(vaultPath);
 		if (stillCurrent()) setLibraryPapers(papers);

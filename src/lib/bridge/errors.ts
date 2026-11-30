@@ -13,8 +13,11 @@ const messageKeys = {
 	bridge_marks_too_large: "mobile:bridgeErrors.marksTooLarge",
 	writing_too_large: "mobile:bridgeErrors.writingTooLarge",
 	bridge_unsupported: "mobile:bridgeErrors.unsupported",
-	bridge_outcome_unknown: "mobile:bridgeErrors.outcomeUnknown",
+	// Any RPC can lose its answer; the "result unknown, refresh first" notice
+	// is only for the deduplicated writes (`outcomeUnknownMessage`).
+	bridge_outcome_unknown: "mobile:bridgeErrors.connectionDropped",
 	requests_busy: "mobile:bridgeErrors.requestsBusy",
+	bridge_operations_busy: "mobile:bridgeErrors.operationsBusy",
 	pairing_cooldown: "mobile:bridgeErrors.pairingCooldown",
 	pairing_busy: "mobile:bridgeErrors.pairingBusy",
 	pairing_replaced: "mobile:bridgeErrors.pairingReplaced",

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Google Drive start entries: My Drive / Shared with me / Shared drives, in the
-// desktop Settings browser and in the bridge panel the phone and tablet share.
+// desktop Vault tree and in the bridge panel the phone and tablet share.
 // Switching an entry asks for that entry's list and leaves any open folder;
 // an open folder and "Load more" keep the entry the list came from.
 import { act, createElement } from "react";
@@ -10,12 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
 	bridgeRpc: vi.fn(),
 	gdriveList: vi.fn(),
+	gdriveAccounts: vi.fn(),
+	t: (key: string) => key,
 	notifyError: vi.fn(),
 }));
 
 vi.mock("react-i18next", async (importOriginal) => ({
 	...(await importOriginal<typeof import("react-i18next")>()),
-	useTranslation: () => ({ t: (key: string) => key }),
+	useTranslation: () => ({ t: h.t }),
 }));
 vi.mock("@/lib/bridge/client", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/bridge/client")>()),
@@ -24,6 +26,7 @@ vi.mock("@/lib/bridge/client", async (importOriginal) => ({
 vi.mock("@/lib/google-drive/api", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/google-drive/api")>()),
 	gdriveList: h.gdriveList,
+	gdriveAccounts: h.gdriveAccounts,
 }));
 vi.mock("@/lib/core/notify", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/core/notify")>()),
@@ -31,7 +34,7 @@ vi.mock("@/lib/core/notify", async (importOriginal) => ({
 }));
 
 import { DriveFiles } from "@/components/mobile/mobile-drive";
-import { GoogleDriveBrowser } from "@/components/settings/panes/general/google-drive-browser";
+import { useDriveTree } from "@/hooks/use-drive-tree";
 import type { DriveAccount } from "@/lib/core/bindings";
 import { DRIVE_SCOPES } from "@/lib/google-drive/scope";
 
@@ -70,6 +73,9 @@ let root: Root;
 beforeEach(() => {
 	vi.clearAllMocks();
 	h.gdriveList.mockResolvedValue(page());
+	h.gdriveAccounts.mockResolvedValue([
+		{ ...account, status: "connected", connectionGeneration: "generation-1" },
+	]);
 	h.bridgeRpc.mockImplementation((method: string) =>
 		method === "gdrive_list"
 			? Promise.resolve(page("more"))
@@ -91,54 +97,57 @@ describe("the start entries", () => {
 	});
 });
 
-describe("desktop Google Drive browser", () => {
+describe("desktop Google Drive tree", () => {
 	async function render() {
-		await act(async () =>
-			root.render(
-				createElement(GoogleDriveBrowser, {
-					accountId: "acc-1",
-					vaultPath: "D:/vault",
-					disabled: false,
-				}),
-			),
-		);
+		let tree: ReturnType<typeof useDriveTree>;
+		function Harness() {
+			tree = useDriveTree(true);
+			return null;
+		}
+		await act(async () => root.render(createElement(Harness)));
 		await settle();
+		return () => tree;
 	}
-	/** [folderId, search, pageToken, scope] of the last list request. */
-	const last = () => h.gdriveList.mock.calls.at(-1)?.slice(1);
 
-	it("starts in My Drive and switches entry on click", async () => {
-		await render();
-		expect(last()).toEqual([null, null, null, "myDrive"]);
-		expect(
-			action("googleDrive.browser.scope.myDrive")?.getAttribute("aria-pressed"),
-		).toBe("true");
-
-		await click("googleDrive.browser.scope.sharedWithMe");
-		expect(last()).toEqual([null, null, null, "sharedWithMe"]);
-		expect(
-			action("googleDrive.browser.scope.sharedWithMe")?.getAttribute(
-				"aria-pressed",
-			),
-		).toBe("true");
-		expect(
-			action("googleDrive.browser.scope.myDrive")?.getAttribute("aria-pressed"),
-		).toBe("false");
-
-		await click("googleDrive.browser.scope.sharedDrives");
-		expect(last()).toEqual([null, null, null, "sharedDrives"]);
-	});
-
-	it("opens a shared drive as a folder and leaves it when the entry changes", async () => {
-		await render();
-		await click("googleDrive.browser.scope.sharedDrives");
-		await click("googleDrive.browser.open");
-		expect(last()).toEqual(["drive-1", null, null, "sharedDrives"]);
-		expect(action("googleDrive.browser.up")).not.toBeNull();
-
-		await click("googleDrive.browser.scope.myDrive");
-		expect(last()).toEqual([null, null, null, "myDrive"]);
-		expect(action("googleDrive.browser.up")).toBeNull();
+	it("lists scope roots and child folders only when expanded", async () => {
+		const tree = await render();
+		const scopes = tree().driveRoots[0]?.children ?? [];
+		expect(scopes.map((node) => node.name)).toEqual([
+			"googleDrive.scope.myDrive",
+			"googleDrive.scope.sharedWithMe",
+			"googleDrive.scope.sharedDrives",
+		]);
+		expect(h.gdriveList).not.toHaveBeenCalled();
+		h.gdriveList
+			.mockResolvedValueOnce(page("more"))
+			.mockResolvedValueOnce({ files: [], nextPageToken: null });
+		await act(async () => tree().loadChildren(scopes[1].path));
+		expect(h.gdriveList).toHaveBeenNthCalledWith(
+			1,
+			"acc-1",
+			null,
+			null,
+			null,
+			"sharedWithMe",
+		);
+		expect(h.gdriveList).toHaveBeenNthCalledWith(
+			2,
+			"acc-1",
+			null,
+			null,
+			"more",
+			"sharedWithMe",
+		);
+		const folder = tree().driveRoots[0]?.children?.[1].children?.[0];
+		expect(folder?.childrenPending).toBe(true);
+		await act(async () => tree().loadChildren(folder?.path ?? ""));
+		expect(h.gdriveList).toHaveBeenLastCalledWith(
+			"acc-1",
+			"drive-1",
+			null,
+			null,
+			"sharedWithMe",
+		);
 	});
 });
 

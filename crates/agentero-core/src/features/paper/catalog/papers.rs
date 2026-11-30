@@ -1318,6 +1318,16 @@ pub fn update_meta(
     path: &str,
     patch: &PaperMetaPatch,
 ) -> Result<PaperRecord, AppError> {
+    update_meta_with_tags(vault_root, path, patch, None)
+}
+
+/// Apply metadata and optional replacement tags in the same catalog transaction.
+pub fn update_meta_with_tags(
+    vault_root: &Path,
+    path: &str,
+    patch: &PaperMetaPatch,
+    tags: Option<&[PaperTag]>,
+) -> Result<PaperRecord, AppError> {
     let mut old_title = String::new();
     let mut title_changed = false;
     let updated = mutate_paper_inner(
@@ -1327,6 +1337,10 @@ pub fn update_meta(
             fn norm(value: &str) -> Option<String> {
                 let trimmed = value.trim();
                 (!trimmed.is_empty()).then(|| trimmed.to_string())
+            }
+
+            if let Some(tags) = tags {
+                row.tags = normalize_tags(tags);
             }
 
             if let Some(title) = patch.title.as_deref() {

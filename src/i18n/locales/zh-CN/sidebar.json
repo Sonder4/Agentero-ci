@@ -2,6 +2,10 @@
 	"newTableLabel": "新建科研表格",
 	"newExperimentLabel": "新建实验记录",
 	"fileTree": {
+		"driveRefresh": "刷新文件夹",
+		"driveDownload": "下载到知识库",
+		"driveDownloadHint": "输入知识库内已有文件夹的相对路径，留空则下载到知识库根目录。",
+		"driveDestination": "知识库文件夹",
 		"empty": "空文件夹",
 		"newFile": "新建文件",
 		"untitledNote": "未命名",
@@ -124,8 +128,32 @@
 	"zen": {
 		"title": "Zen"
 	},
+	"paperSemantic": {
+		"title": "语义搜索",
+		"query": "语义搜索词",
+		"search": "搜索",
+		"rebuild": "索引已解析论文",
+		"next": "索引下一批",
+		"stop": "停止索引",
+		"running": "本地模型处理中…",
+		"report": "新增索引 {{indexed}} 篇，复用 {{reused}} 篇，跳过 {{skipped}} 篇，失败 {{failed}} 篇。共 {{fragments}} 个片段，向量为 {{dimension}} 维。",
+		"status": "各模型已保存的索引 · {{documents}} 篇论文 · {{fragments}} 个片段",
+		"empty": "当前模型下没有找到片段。",
+		"hit": "{{path}} · 第 {{line}} 行 · {{score}}",
+		"error": "语义搜索操作失败"
+	},
 	"papersLibrary": {
+		"pairedPdfTooLarge": "配对资料库支持最大 8 MiB 的 PDF：{{name}}",
 		"title": "论文库",
+		"tableView": "表格视图",
+		"cardView": "卡片视图",
+		"cardActions": "{{title}}的更多操作",
+		"folderPath": "论文库目录路径",
+		"folderName": "文件夹名称",
+		"folders": "文件夹",
+		"papers": "论文",
+		"folderPaperCount": "{{count, number}} 篇论文",
+		"addedOn": "添加于{{date}}",
 		"loading": "正在加载论文…",
 		"rowOpen": "打开",
 		"rowEditMeta": "编辑元数据",
@@ -184,6 +212,7 @@
 		},
 		"selection": {
 			"selectRow": "选择{{title}}",
+			"deselectItem": "取消选择{{title}}",
 			"selectAll": "全选",
 			"count": "已选 {{count}} 篇",
 			"countWithTotal": "已选 {{selected}} / 共 {{total}} 篇",
@@ -217,6 +246,15 @@
 		"importPdfMerged": "已将 PDF 合入已有条目：「{{title}}」",
 		"importPdfMergedMany": "已将 {{count}} 个 PDF 合入已有条目",
 		"recognizeMerged": "识别后的 PDF 已合入已有条目：{{id}}",
+		"recognizeMergedContent": "识别后的 PDF 已合入已有条目 {{id}}，原条目的{{content}}也一并移了过去",
+		"recognizeMergedTrashed": "识别后的 PDF 已合入已有条目 {{id}}。原条目有部分内容无法合并，整个文件夹已移入回收站",
+		"recognizeMergedKept": "识别后的 PDF 已合入已有条目 {{id}}。原条目有部分内容无法合并，已保留在原位置：{{path}}",
+		"recognizeMergedKinds": {
+			"notes": "笔记",
+			"marks": "标注",
+			"source": "解析结果",
+			"attachments": "其他文件"
+		},
 		"recognizeArxivRateLimited": "arXiv 接口限流（{{id}}），未能补全标题/作者。请稍后再点「刷新元数据」。",
 		"importFailed": "导入失败",
 		"exportFailed": "导出失败",
@@ -248,7 +286,8 @@
 			"deleteOption": "删除选项",
 			"clearValue": "清除属性值",
 			"noOptions": "暂无选项"
-		}
+		},
+		"syncZoteroExisting": "与 Zotero 同步（更新已有条目）"
 	},
 	"plaza": {
 		"plaza": "广场",
@@ -276,6 +315,7 @@
 			"idle": "暂无推荐。点击刷新，结合论文库对当天 arXiv 新论文排序。",
 			"needsEmbedding": "请先配置 Embedding 模型 —— 推荐需要把新论文摘要与你的论文库比对。",
 			"probeFailed": "Embedding 接口不可达，请检查 Base URL / API Key / Model。",
+			"unavailableHere": "arXiv Daily 需要 Embedding 模型，本设备无法配置。请在电脑端使用 arXiv Daily。",
 			"needsCorpus": "论文库中没有可比对的摘要，先导入几篇论文。",
 			"noCandidates": "所选分类下没有找到新的 arXiv 论文。",
 			"openSettings": "打开 Agent 设置",

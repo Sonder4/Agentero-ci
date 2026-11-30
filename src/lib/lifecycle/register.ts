@@ -11,9 +11,9 @@ import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApi, callApiResult } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { notifyError, notifySuccess, notifyWarning } from "@/lib/core/notify";
 import { perfActive, perfFollow } from "@/lib/core/perf";
-import { isTauri } from "@/lib/core/tauri";
+import { isTabletWorkspace, isTauri } from "@/lib/core/tauri";
 import { lifecycle } from "@/lib/lifecycle";
 import { jobTerminalCue } from "@/lib/lifecycle/job-cues";
 import {
@@ -76,6 +76,53 @@ function ownsJobAudioCues(): boolean {
 	return jobAudioOwner;
 }
 
+const MERGED_CONTENT_KEYS = {
+	notes: "sidebar:papersLibrary.recognizeMergedKinds.notes",
+	marks: "sidebar:papersLibrary.recognizeMergedKinds.marks",
+	source: "sidebar:papersLibrary.recognizeMergedKinds.source",
+	attachments: "sidebar:papersLibrary.recognizeMergedKinds.attachments",
+} as const;
+
+/** Says where a recognized placeholder went and what came along with it. */
+function notifyRecognizeMerged(event: {
+	newPaperId: string;
+	oldPath: string;
+	mergedContent: string[];
+	leftover: string;
+}) {
+	const id = event.newPaperId;
+	if (event.leftover === "kept") {
+		notifyWarning(
+			i18n.t("sidebar:papersLibrary.recognizeMergedKept", {
+				id,
+				path: event.oldPath,
+			}),
+		);
+		return;
+	}
+	if (event.leftover === "trashed") {
+		notifyWarning(
+			i18n.t("sidebar:papersLibrary.recognizeMergedTrashed", { id }),
+		);
+		return;
+	}
+	const kinds = event.mergedContent
+		.filter((kind): kind is keyof typeof MERGED_CONTENT_KEYS =>
+			Object.hasOwn(MERGED_CONTENT_KEYS, kind),
+		)
+		.map((kind) => i18n.t(MERGED_CONTENT_KEYS[kind]));
+	if (!kinds.length) {
+		notifySuccess(i18n.t("sidebar:papersLibrary.recognizeMerged", { id }));
+		return;
+	}
+	const content = new Intl.ListFormat(i18n.language, {
+		type: "conjunction",
+	}).format(kinds);
+	notifySuccess(
+		i18n.t("sidebar:papersLibrary.recognizeMergedContent", { id, content }),
+	);
+}
+
 export function registerLifecycleHandlers(): () => void {
 	registerExternalLibraryReconciler(reconcileExternalLibraryChange);
 	const unregisterSuggestions = registerSuggestionLifecycle();
@@ -121,7 +168,7 @@ export function registerLifecycleHandlers(): () => void {
 				() => undefined,
 			);
 			perfFollow(opened);
-			if (!perfActive()) seedVaultSkills(vaultId);
+			if (!perfActive() && !isTabletWorkspace()) seedVaultSkills(vaultId);
 			if (isTauri() && !isRemoteVaultHandle(vaultId)) {
 				// Establish the Host scope before later handlers activate plugins.
 				await callApi(() => commands.vaultHold(vaultId), {
@@ -130,7 +177,12 @@ export function registerLifecycleHandlers(): () => void {
 					logger.warn("vault hold failed", { error: errorText(e) });
 				});
 			}
-			if (isTauri() && !perfActive() && !isRemoteVaultHandle(vaultId)) {
+			if (
+				isTauri() &&
+				!isTabletWorkspace() &&
+				!perfActive() &&
+				!isRemoteVaultHandle(vaultId)
+			) {
 				void callApi(() => commands.managedMcpSync(vaultId)).catch(
 					(error: unknown) => {
 						if (getVaultPath() === vaultId) {
@@ -218,13 +270,7 @@ export function registerLifecycleHandlers(): () => void {
 				void syncRenamedPaperTabs(vaultId, toAbs);
 			}
 			noteCommittedRename(fromAbs, toAbs);
-			if (outcome === "merged") {
-				notifySuccess(
-					i18n.t("sidebar:papersLibrary.recognizeMerged", {
-						id: event.newPaperId,
-					}),
-				);
-			}
+			if (outcome === "merged") notifyRecognizeMerged(event);
 		}),
 	];
 	return () => {

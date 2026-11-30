@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
 	identifyBridgeVault: vi.fn(),
 	activateVault: vi.fn(),
 	refreshAll: vi.fn(),
+	getTabs: vi.fn(),
+	applyDiskChange: vi.fn(),
 	notifyWarning: vi.fn(),
 	notifyInfo: vi.fn(),
 	vaultPath: null as string | null,
@@ -128,6 +130,10 @@ vi.mock("@/lib/vault/session", () => ({
 	getSavedTabletBridgeVault: () => null,
 }));
 vi.mock("@/lib/vault/store", () => ({ getVaultPath: () => h.vaultPath }));
+vi.mock("@/lib/workspace/store", () => ({ getTabs: h.getTabs }));
+vi.mock("@/lib/workspace/persistence", () => ({
+	applyDiskChange: h.applyDiskChange,
+}));
 vi.mock("@/lib/core/notify", () => ({
 	notifyError: vi.fn(),
 	notifyWarning: h.notifyWarning,
@@ -201,6 +207,8 @@ beforeEach(async () => {
 	h.identifyBridgeVault.mockReset().mockResolvedValue(VAULT);
 	h.activateVault.mockReset().mockResolvedValue(undefined);
 	h.refreshAll.mockReset();
+	h.getTabs.mockReset().mockReturnValue([]);
+	h.applyDiskChange.mockReset().mockResolvedValue(undefined);
 	h.notifyWarning.mockReset();
 	h.notifyInfo.mockReset();
 	h.bridge?.setState({
@@ -216,6 +224,27 @@ afterEach(async () => {
 });
 
 describe("tablet pairing dialog finishes on approval", () => {
+	it("rechecks open text files and notes in the same Vault after reconnecting", async () => {
+		h.launchUrls = [];
+		h.vaultPath = VAULT.handle;
+		h.identifyBridgeVault.mockResolvedValueOnce(null);
+		const note = `${VAULT.handle}/paper/NOTES.md`;
+		const draft = `${VAULT.handle}/writing/draft.tex`;
+		h.getTabs.mockReturnValue([
+			{ mode: "paper", path: `${VAULT.handle}/paper`, notesPath: note },
+			{ mode: "markdown", path: note },
+			{ mode: "text", path: draft },
+			{ mode: "markdown", path: "remote:bridge-desk-2/other.md" },
+		]);
+		await mount();
+		await setBridge({
+			status: { connected: true, paired: true, serverId: "desk-1" },
+		});
+		expect(h.refreshAll).toHaveBeenCalledOnce();
+		expect(h.applyDiskChange.mock.calls).toEqual([[note], [draft]]);
+		expect(h.activateVault).not.toHaveBeenCalled();
+	});
+
 	it("closes and opens the Vault when approval arrives on the relay only", async () => {
 		await mount();
 		expect(dialogOpen()).toBe(true);

@@ -155,7 +155,7 @@ export function PlainCodeBlockView({
 		<CodeBlock className="group/code my-4 rounded-md bg-background">
 			<CodeBlockHeader className="h-8 justify-between border-b border-border/60 bg-muted/30 px-2.5 pt-0">
 				<CodeBlockTitle
-					className="font-mono text-[11px] lowercase leading-none text-muted-foreground"
+					className="font-mono text-caption lowercase leading-none text-muted-foreground"
 					title={label}
 				>
 					{label}

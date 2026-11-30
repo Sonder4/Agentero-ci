@@ -1,11 +1,13 @@
 /**
  * Vault cloud sync (S3-compatible / WebDAV) — Host command wrappers.
- * Design: docs/backend/sync.md
+ * Host implementation: `src-tauri/src/integration/sync/commands.rs`.
  */
 
 import {
 	commands,
 	type SyncBackendConfig as SyncBackendConfigWire,
+	type SyncMirrorEvent_Deserialize,
+	type SyncOutcome as SyncOutcomeWire,
 	type SyncStateEvent_Deserialize,
 	type SyncStatus_Serialize,
 } from "@/lib/core/bindings";
@@ -45,6 +47,10 @@ export type SyncBackendConfig = {
 	webdavUsername: string;
 	/** Masked like the S3 secret key. */
 	webdavPassword: string;
+	/** Google Drive account that authorized this sync folder. */
+	googleDriveAccountId: string;
+	/** Provisioned Drive folder ID. Drive IDs are global across accounts. */
+	googleDriveFolderId: string;
 	/** Git remote URL or local path; credentials come from system Git. */
 	gitRemote: string;
 	/** Branch synced by the Git backend (default `main`). */
@@ -62,12 +68,20 @@ export type SyncBackendConfig = {
 	/** Background sync: on open, after 30s quiet, and every intervalMinutes. */
 	autoSync: boolean;
 	intervalMinutes: number;
-	googleDriveAccountId: string;
-	googleDriveFolderId: string;
 	/** Detected on connect: false when the backend rejects conditional PUTs. */
 	conditionalWrites: boolean;
+	/** Per-device opt-in to the degraded protocol (WebDAV stores that ignore
+	 * conditional writes). Off by default; every device must enable it. */
+	allowDegradedSync: boolean;
 	/** Sync scope for bulky paper assets (default: everything). */
 	scope: SyncScope;
+};
+
+export type SyncMirrorStatus = {
+	config: SyncBackendConfig;
+	lastSyncAt?: string;
+	lastVersion: number;
+	lastError?: string;
 };
 
 export type SyncStatus = {
@@ -76,19 +90,24 @@ export type SyncStatus = {
 	running: boolean;
 	lastSyncAt?: string;
 	lastVersion: number;
+	/** Read-only mirrors in configuration order. */
+	mirrors: SyncMirrorStatus[];
 };
 
-export type SyncOutcome = {
-	version: number;
-	uploaded: number;
-	downloaded: number;
-	deletedLocal: number;
-	removedRemote: number;
-	conflictCopies: string[];
-};
+/** One sync pass's result, straight from the generated wire contract. */
+export type SyncOutcome = SyncOutcomeWire;
 
 /** `sync:state` payload comes straight from the generated wire contract. */
 export type SyncStateEvent = SyncStateEvent_Deserialize;
+
+/** `sync:mirror` payload: one event per mirror pass (started → published | error). */
+export type SyncMirrorEvent = SyncMirrorEvent_Deserialize;
+
+export type SyncMirrorPhase = "started" | "published" | "error";
+
+export function isSyncMirrorPhase(value: string): value is SyncMirrorPhase {
+	return value === "started" || value === "published" || value === "error";
+}
 
 /** `sync:progress` phases; the wire payload types `phase` as a plain string. */
 export type SyncPhase = "scan" | "pull" | "download" | "upload" | "finalize";
@@ -126,6 +145,8 @@ export const emptySyncConfig = (
 	webdavUrl: "",
 	webdavUsername: "",
 	webdavPassword: "",
+	googleDriveAccountId: "",
+	googleDriveFolderId: "",
 	gitRemote: "",
 	gitBranch: "main",
 	gitAllowInsecureHttp: false,
@@ -135,9 +156,8 @@ export const emptySyncConfig = (
 	agenteroApi: "",
 	autoSync: true,
 	intervalMinutes: 30,
-	googleDriveAccountId: "",
-	googleDriveFolderId: "",
 	conditionalWrites: true,
+	allowDegradedSync: false,
 	scope: { pdf: true, source: true, attachments: true },
 });
 
@@ -160,6 +180,12 @@ function statusFromWire(status: SyncStatus_Serialize): SyncStatus {
 		running: status.running,
 		lastSyncAt: status.lastSyncAt ?? undefined,
 		lastVersion: status.lastVersion,
+		mirrors: (status.mirrors ?? []).map((mirror) => ({
+			config: configFromWire(mirror.config),
+			lastSyncAt: mirror.lastSyncAt ?? undefined,
+			lastVersion: mirror.lastVersion,
+			lastError: mirror.lastError ?? undefined,
+		})),
 	};
 }
 
@@ -176,6 +202,8 @@ function configFromWire(config: SyncBackendConfigWire): SyncBackendConfig {
 		webdavUrl: config.webdavUrl ?? "",
 		webdavUsername: config.webdavUsername ?? "",
 		webdavPassword: config.webdavPassword ?? "",
+		googleDriveAccountId: config.googleDriveAccountId ?? "",
+		googleDriveFolderId: config.googleDriveFolderId ?? "",
 		gitRemote: config.gitRemote ?? "",
 		gitBranch: config.gitBranch ?? "main",
 		gitAllowInsecureHttp: config.gitAllowInsecureHttp ?? false,
@@ -186,9 +214,8 @@ function configFromWire(config: SyncBackendConfigWire): SyncBackendConfig {
 		agenteroApi: config.agenteroApi ?? "",
 		autoSync: config.autoSync ?? true,
 		intervalMinutes: config.intervalMinutes ?? 30,
-		googleDriveAccountId: config.googleDriveAccountId ?? "",
-		googleDriveFolderId: config.googleDriveFolderId ?? "",
 		conditionalWrites: config.conditionalWrites ?? true,
+		allowDegradedSync: config.allowDegradedSync ?? false,
 		scope: {
 			pdf: config.scope?.pdf ?? true,
 			source: config.scope?.source ?? true,
@@ -210,9 +237,12 @@ export function syncScopeSizes(vaultPath: string): Promise<SyncScopeSizes> {
 export async function syncConfigure(
 	vaultPath: string,
 	config: SyncBackendConfig,
+	mirrors: SyncBackendConfig[] = [],
 ): Promise<SyncStatus> {
 	return statusFromWire(
-		await callApiResult(() => commands.syncConfigure({ vaultPath, config })),
+		await callApiResult(() =>
+			commands.syncConfigure({ vaultPath, config, mirrors }),
+		),
 	);
 }
 
@@ -222,4 +252,48 @@ export async function syncDisconnect(vaultPath: string): Promise<void> {
 
 export function syncNow(vaultPath: string): Promise<SyncOutcome> {
 	return callApiResult(() => commands.syncNow({ vaultPath }));
+}
+
+/**
+ * Record that the skip notice for `names` was shown, so later passes with the
+ * same list report `skippedChanged: false`. No pass records it itself.
+ */
+export async function syncAcknowledgeSkipped(
+	vaultPath: string,
+	names: string[],
+): Promise<void> {
+	await callApiResult(() =>
+		commands.syncAcknowledgeSkipped({ vaultPath, names }),
+	);
+}
+
+/** Which side wins a manual overwrite. */
+export type SyncOverwriteDirection = "remoteToLocal" | "localToRemote";
+
+/** Impact preview for the overwrite confirmation dialog (read-only). */
+export type SyncOverwritePreview = {
+	willDeleteLocal: number;
+	willDownload: number;
+	willRemoveRemote: number;
+	willUpload: number;
+	remoteVersion: number;
+	/** Remote entries no device may hold; force push removes them too. */
+	droppedUnsafe: number;
+};
+
+export function syncOverwritePreview(
+	vaultPath: string,
+	direction: SyncOverwriteDirection,
+): Promise<SyncOverwritePreview> {
+	return callApiResult(() =>
+		commands.syncOverwritePreview({ vaultPath, direction }),
+	);
+}
+
+/** Destructive manual overwrite; the UI confirms with a preview first. */
+export function syncOverwrite(
+	vaultPath: string,
+	direction: SyncOverwriteDirection,
+): Promise<SyncOutcome> {
+	return callApiResult(() => commands.syncOverwrite({ vaultPath, direction }));
 }

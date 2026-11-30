@@ -290,6 +290,10 @@ pub struct SyncStateEvent {
     pub status: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Machine-readable reason (`sync_no_conditional_writes`, …) so the pane can
+    /// show the degraded opt-in instead of a raw message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
 }
 
 /// Owned mirror of the private borrowed `SyncProgressEvent` in
@@ -302,6 +306,26 @@ pub struct SyncProgressEvent {
     pub phase: String,
     pub current: usize,
     pub total: usize,
+}
+
+/// Owned mirror of the private borrowed `SyncMirrorEvent` in
+/// `integration::sync::commands` (`started` / `published` / `error` per mirror).
+#[derive(serde::Serialize, specta::Type, tauri_specta::Event)]
+#[serde(rename_all = "camelCase")]
+#[tauri_specta(event_name = "sync:mirror")]
+pub struct SyncMirrorEvent {
+    pub vault_path: String,
+    /// Zero-based position in the vault's mirror list.
+    pub index: usize,
+    pub identity: String,
+    pub backend: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// Machine-readable reason (`sync_unportable_name`, …) so the pane can
+    /// localize the mirror row; the raw `error` stays the diagnostic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
 }
 
 /// Owned mirror of the private core `PaperEventPayload` envelope
@@ -339,6 +363,10 @@ pub struct PaperRenamedEventPayload {
     /// `renamed` | `merged`
     pub outcome: String,
     pub updated_sources: Vec<String>,
+    /// `merged` only: `notes` | `marks` | `source` | `attachments`
+    pub merged_content: Vec<String>,
+    /// `none` | `trashed` | `kept` (placeholder folder left at `oldPath`)
+    pub leftover: String,
     pub timestamp: i64,
 }
 
@@ -522,6 +550,7 @@ fn registered_event_names() -> BTreeSet<String> {
         PluginsDataChangedEvent::NAME,
         SyncStateEvent::NAME,
         SyncProgressEvent::NAME,
+        SyncMirrorEvent::NAME,
         PaperImportedEvent::NAME,
         PaperAssetsReadyEvent::NAME,
         PaperRenamedEventPayload::NAME,
@@ -1325,6 +1354,8 @@ fn paper_renamed_mirror_matches_core_emit_shape() {
             new_path: "papers/canonical-id".to_string(),
             outcome: "renamed".to_string(),
             updated_sources: vec!["papers/canonical-id/NOTES.md".to_string()],
+            merged_content: vec!["notes".to_string()],
+            leftover: "none".to_string(),
         },
     );
     let captured = hooks.captured.lock().expect("hooks lock");
@@ -1343,6 +1374,8 @@ fn paper_renamed_mirror_matches_core_emit_shape() {
             new_path: "papers/canonical-id".to_string(),
             outcome: "renamed".to_string(),
             updated_sources: vec!["papers/canonical-id/NOTES.md".to_string()],
+            merged_content: vec!["notes".to_string()],
+            leftover: "none".to_string(),
             timestamp: 0,
         })
         .unwrap(),

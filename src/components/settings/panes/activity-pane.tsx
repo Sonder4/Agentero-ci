@@ -22,10 +22,13 @@ import {
 	tokensReported,
 } from "@/lib/activity/board";
 import { track } from "@/lib/activity/track";
+import { isBridgeVaultPath } from "@/lib/bridge/vault-scope";
 import type { UiRequestPayload } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
+import { isTabletWorkspace } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { closeSettingsWindow } from "@/lib/shell/settings-window";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 
 const EMPTY_BOARD: UsageBoard = {
@@ -44,7 +47,13 @@ export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 	const [board, setBoard] = useState<UsageBoard>(EMPTY_BOARD);
 	const [metric, setMetric] = useState<ActivityMetric>("reading");
 	const [today] = useState(() => new Date());
-	const remote = Boolean(vaultPath && isRemoteVaultHandle(vaultPath));
+	// A paired-computer Vault (tablet) is recorded on this device like a local
+	// one; only SSH Vaults have no local usage to show.
+	const remote = Boolean(
+		vaultPath &&
+			isRemoteVaultHandle(vaultPath) &&
+			!isBridgeVaultPath(vaultPath),
+	);
 	const weekStartsOn = weekStartsOnFor(i18n.language);
 
 	useEffect(() => {
@@ -178,7 +187,7 @@ export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 					<MetricSwitch value={metric} onChange={setMetric} />
 				</div>
 				<div className="mt-2.5 flex items-baseline gap-1.5">
-					<span className="font-medium text-[11px] text-muted-foreground">
+					<span className="font-medium text-caption text-muted-foreground">
 						{t(
 							metric === "reading"
 								? "activity.metric.reading"
@@ -201,7 +210,7 @@ export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 
 			{/* This week's detail sits under its own label so the two periods never mix. */}
 			<section className="flex flex-col gap-2">
-				<h3 className="px-1 font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
+				<h3 className="px-1 font-medium text-caption text-muted-foreground uppercase tracking-wide">
 					{t("activity.thisWeek")}
 				</h3>
 				<div className={cn(settingsCardClassName, "@container/board")}>
@@ -216,7 +225,7 @@ export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 									index >= 2 && "border-t @[560px]/board:border-t-0",
 								)}
 							>
-								<p className="truncate font-medium text-[11px] text-muted-foreground">
+								<p className="truncate font-medium text-caption text-muted-foreground">
 									{stat.label}
 								</p>
 								<p className="mt-1 truncate font-semibold text-base tabular-nums">
@@ -269,13 +278,13 @@ export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 											);
 										}}
 									>
-										<span className="w-3.5 shrink-0 text-right font-medium text-[11px] text-muted-foreground tabular-nums">
+										<span className="w-3.5 shrink-0 text-right font-medium text-caption text-muted-foreground tabular-nums">
 											{index + 1}
 										</span>
 										<span className="min-w-0 flex-1 truncate text-sm group-hover:underline">
 											{paperLabel(paper.path, paper.title)}
 										</span>
-										<span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+										<span className="shrink-0 text-caption text-muted-foreground tabular-nums">
 											{durationText(t, paper.readingMs)}
 										</span>
 									</button>
@@ -298,12 +307,12 @@ function StatDelta({
 	deltaText?: string;
 }) {
 	if (delta == null || delta === 0 || !deltaText) {
-		return <p className="mt-1 text-[11px] leading-[11px]">&nbsp;</p>;
+		return <p className="mt-1 text-caption leading-3">&nbsp;</p>;
 	}
 	return (
 		<p
 			className={cn(
-				"mt-1 truncate text-[11px] tabular-nums leading-[11px]",
+				"mt-1 truncate text-caption tabular-nums leading-3",
 				delta > 0 ? "text-destructive" : "text-success",
 			)}
 		>
@@ -372,6 +381,23 @@ async function openActivityPaper(
 	path: string,
 	failure: string,
 ): Promise<void> {
+	const request: UiRequestPayload = {
+		action: "open-paper",
+		vaultPath,
+		path,
+	};
+	if (isTabletWorkspace()) {
+		// Tablet settings are a dialog inside the main window: open the paper
+		// here and close the dialog so it is not hidden underneath.
+		try {
+			const { dispatchUiRequest } = await import("@/hooks/use-ui-request");
+			closeSettingsWindow();
+			await dispatchUiRequest(request);
+		} catch (error) {
+			notifyError(errorText(error) || failure);
+		}
+		return;
+	}
 	try {
 		const [{ emitTo }, { WebviewWindow }] = await Promise.all([
 			import("@tauri-apps/api/event"),
@@ -382,11 +408,6 @@ async function openActivityPaper(
 			notifyError(failure);
 			return;
 		}
-		const request: UiRequestPayload = {
-			action: "open-paper",
-			vaultPath,
-			path,
-		};
 		await emitTo("main", "ui:request", request);
 		try {
 			await main.setFocus();

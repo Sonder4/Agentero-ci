@@ -19,6 +19,7 @@ import { probeFreeMtProviders } from "@/lib/translate/probe";
 import { FREE_MT_PROVIDER_IDS } from "@/lib/translate/types";
 
 vi.mock("@/lib/core/tauri", () => ({
+	isTabletWorkspace: () => false,
 	isTauri: () => false,
 	isMacOS: () => false,
 	isMobileApp: () => false,

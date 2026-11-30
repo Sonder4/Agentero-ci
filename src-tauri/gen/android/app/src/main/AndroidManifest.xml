@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- QR pairing scans the desktop offer via getUserMedia; wry's
          WebChromeClient asks for the runtime grant, but the manifest must
          still declare it. Keep the feature optional so camera-less devices
          can install and use the pairing-link flow. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
-
     <!-- Shared Vaults live in Documents/Agentero (see VaultStoragePlugin.kt).
          Android 11+ needs no permission for files this App creates there; API
          24-29 need the legacy grant. Do not add MANAGE_EXTERNAL_STORAGE: other
@@ -29,6 +29,7 @@
         android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
         <activity
+            android:enableOnBackInvokedCallback="true"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:launchMode="singleTask"
             android:label="@string/main_activity_title"

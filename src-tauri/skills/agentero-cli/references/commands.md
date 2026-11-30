@@ -262,6 +262,102 @@ Fetch the Cool Papers (papers.cool) Kimi analysis and append it to NOTES.md
 
 - `<REF>` — Vault-relative path or paper id
 
+## `agentero plugin`
+
+Install, authorize and invoke isolated plugins
+
+### `agentero plugin install`
+
+Install an immutable snapshot of a plugin directory
+
+`agentero plugin install <DIRECTORY>`
+
+- `<DIRECTORY>`
+
+### `agentero plugin list`
+
+List installed plugins
+
+`agentero plugin list`
+
+### `agentero plugin inspect`
+
+Inspect a plugin directory without installing it
+
+`agentero plugin inspect <DIRECTORY>`
+
+- `<DIRECTORY>`
+
+### `agentero plugin info`
+
+Show an installed plugin's manifest
+
+`agentero plugin info <ID>`
+
+- `<ID>`
+
+### `agentero plugin enable`
+
+Enable a plugin for the current Vault without granting new permissions
+
+`agentero plugin enable <ID>`
+
+- `<ID>`
+
+### `agentero plugin disable`
+
+Disable a plugin for the current Vault
+
+`agentero plugin disable <ID>`
+
+- `<ID>`
+
+### `agentero plugin grant`
+
+Enable a plugin for the current Vault and grant declared permissions
+
+`agentero plugin grant --permission <PERMISSIONS> <ID>`
+
+- `<ID>`
+- `--permission <PERMISSIONS>`
+
+### `agentero plugin revoke`
+
+Revoke permissions from the current Vault
+
+`agentero plugin revoke --permission <PERMISSIONS> <ID>`
+
+- `<ID>`
+- `--permission <PERMISSIONS>`
+
+### `agentero plugin remove`
+
+Remove a plugin; its private data is retained
+
+`agentero plugin remove <ID>`
+
+- `<ID>`
+
+### `agentero plugin logs`
+
+Show this plugin's desktop execution records
+
+`agentero plugin logs <ID>`
+
+- `<ID>`
+- `-n, --lines <LINES>` — [default: 200]
+- `--log-dir <LOG_DIR>` — [env: AGENTERO_LOG_DIR=]
+
+### `agentero plugin run`
+
+Run a declared headless command with JSON arguments
+
+`agentero plugin run <ID> <COMMAND>`
+
+- `<ID>`
+- `<COMMAND>`
+- `--args <ARGUMENTS>` — [default: {}]
+
 ## `agentero import`
 
 Import papers into the vault

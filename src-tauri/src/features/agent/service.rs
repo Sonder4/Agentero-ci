@@ -27,11 +27,57 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 
 pub fn list_from_state(state: AgentRegistryState) -> AgentListResponse {
+    let enabled_agents = state.enabled_keys();
     AgentListResponse {
         agents: state.agents,
         default_id: state.default_id,
         enabled: state.enabled,
+        enabled_agents,
     }
+}
+
+/// Bridge (mobile) view: only agents switched on in Settings. Filtering happens
+/// on the Host so paired clients never see disabled agents.
+pub fn list_enabled_agents(registry: &AgentRegistry) -> Result<AgentListResponse, AppError> {
+    registry.snapshot().map(|mut state| {
+        let enabled: Vec<_> = state
+            .agents
+            .iter()
+            .filter(|agent| state.is_agent_enabled(agent))
+            .cloned()
+            .collect();
+        state.agents = enabled;
+        if state
+            .default_id
+            .as_ref()
+            .is_some_and(|id| !state.agents.iter().any(|agent| agent.id == *id))
+        {
+            state.default_id = state.agents.first().map(|agent| agent.id.clone());
+        }
+        list_from_state(state)
+    })
+}
+
+/// Bridge (mobile) view of the catalog: disabled entries and custom agents removed.
+pub fn scan_enabled_catalog(registry: &AgentRegistry) -> Result<CatalogScanResponse, AppError> {
+    let mut scan = registry.scan_catalog()?;
+    scan.entries.retain(|entry| entry.enabled);
+    let enabled = scan.enabled_agents.clone();
+    scan.custom_agents
+        .retain(|agent| enabled.contains(&agent.id));
+    Ok(scan)
+}
+
+/// Service for `agent_set_agent_enabled`.
+pub fn set_agent_enabled(
+    app: &AppHandle,
+    registry: &AgentRegistry,
+    key: &str,
+    enabled: bool,
+) -> Result<AgentListResponse, AppError> {
+    registry.set_agent_enabled(key, enabled)?;
+    emit_registry_changed(app);
+    list_agents(registry)
 }
 
 /// Mounted Agent panels cache their agent list; notify every window after a
@@ -399,8 +445,10 @@ pub async fn accept_run_once(
     let log_agent_id = desc.id.clone();
     let session_agent_id = log_agent_id.clone();
     let remote_for_spawn = remote_target_early;
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     let attach_delegate =
         !review && remote_for_spawn.is_none() && request.workflow.as_deref() != Some("translate");
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     let mut delegate_mcp: Vec<_> = if attach_delegate {
         window
             .app_handle()
@@ -411,13 +459,15 @@ pub async fn accept_run_once(
     } else {
         Vec::new()
     };
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    let mut delegate_mcp = Vec::new();
     delegate_mcp.extend(team_server);
-    let delegate_hint = if team_id.is_some() {
-        Some("Use the agentero-team tools to manage collaborators in this conversation. Their reports can arrive in a later turn.".to_string())
-    } else if attach_delegate {
+    let delegate_hint = team_id.is_some().then(|| "Use the agentero-team tools to manage collaborators in this conversation. Their reports can arrive in a later turn.".to_string());
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    let delegate_hint = if delegate_hint.is_none() && attach_delegate {
         local_delegate_hint(remote_hosts, registry).await
     } else {
-        None
+        delegate_hint
     };
     tauri::async_runtime::spawn(async move {
         let run_result = run_once(RunOnceParams {
@@ -649,6 +699,7 @@ pub async fn delete_session(
     }
 }
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 async fn local_delegate_hint(
     hosts: &dyn RemoteAgentHosts,
     registry: &AgentRegistry,

@@ -1,6 +1,6 @@
 [package]
 name = "agentero"
-version = "0.16.2"
+version = "0.16.11"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -47,6 +47,7 @@ desktop = [
   "dep:schemars",
   "dep:rtex-core",
   "dep:agentero-plugin-host",
+  "dep:agentero-plugin-service",
   "dep:webkit2gtk",
   "dep:cairo-rs",
 ]
@@ -67,7 +68,8 @@ tokio = { workspace = true, features = ["test-util", "macros"] }
 tempfile = { workspace = true }
 # Tauri-independent foundations (errors, fs, http, paths, sqlite, usage log),
 # re-exported as `crate::core::*`. Must stay free of tauri/wry/tao.
-agentero-core = { path = "../crates/agentero-core" }
+agentero-core = { workspace = true }
+agentero-bridge = { workspace = true, features = ["client", "host"] }
 agentero-mcp = { path = "../crates/agentero-mcp", optional = true }
 tauri = { version = "2", features = ["unstable"], optional = true }
 tauri-plugin-opener = { version = "2", optional = true }
@@ -91,13 +93,13 @@ rmcp = { version = "3.10", optional = true, default-features = false, features =
   "transport-streamable-http-server",
 ] }
 schemars = { version = "1", optional = true }
-uuid = { version = "1", features = ["v4", "serde"] }
+uuid = { workspace = true }
 dirs = { workspace = true }
 which = "7"
 semver = "1"
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "socks", "multipart", "cookies"] }
-chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+chrono = { workspace = true }
 flate2 = "1.1.9"
 # Read Dsh's existing compressed transcripts when its ACP bridge cannot replay them.
 zstd = { version = "0.14.3", default-features = false }
@@ -116,19 +118,17 @@ hex = "0.4.3"
 walkdir = "2.5.0"
 # Line hunks for the writing review (Papilot integration).
 similar = "2"
-base64 = "0.22"
+base64 = { workspace = true }
 encoding_rs = "0.8"
 urlencoding = "2"
-url = "2"
+url = { workspace = true }
 os_info = "3"
-crypto_box = "0.9"
-ed25519-dalek = "2"
+crypto_box = { workspace = true }
 # Used by lookup batch import (all platforms); also needed by Unix remote vault.
-futures-util = { version = "0.3.33", features = ["sink"] }
-tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+futures-util = { workspace = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
 tauri-specta = { version = "2.0.0-rc.25", features = ["derive", "typescript"], optional = true }
-specta = { version = "2.0.0-rc.22", features = ["derive", "chrono"] }
+specta = { workspace = true }
 specta-typescript = { version = "0.0.12", optional = true }
 fontdb = "0.23"
 # Local CSL formatting for the Word integration; permissively licensed engine.
@@ -138,6 +138,7 @@ hayagriva = { version = "0.10.1", default-features = false, features = ["archive
 # its app stores, not the in-app updater.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 agentero-plugin-host = { path = "../crates/agentero-plugin-host", optional = true }
+agentero-plugin-service = { path = "../crates/agentero-plugin-service", optional = true }
 # Real-time LuaLaTeX preview. In-process (no sidecar): the desktop host owns
 # one session per project root; mobile has no local lualatex and gates it off.
 rtex-core = { git = "https://github.com/HenryXiaoYang/realtime-tex", tag = "v0.0.6", optional = true }
@@ -177,7 +178,7 @@ roxmltree = "0.20"
 # Match the WebView2 interface versions used by Tauri/Wry.
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_Foundation"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # `agentero ui screenshot` PNG encoding (already built for image / tiny-skia).
 png = "0.18"
 

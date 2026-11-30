@@ -16,6 +16,7 @@ export function Toolbar({
 }: React.ComponentProps<typeof ToolbarPrimitive.Root>) {
 	return (
 		<ToolbarPrimitive.Root
+			data-slot="toolbar"
 			className={cn("relative flex select-none items-center", className)}
 			{...props}
 		/>
@@ -57,6 +58,7 @@ export function ToolbarButton({
 				type="single"
 			>
 				<ToolbarPrimitive.ToggleItem
+					data-slot="toolbar-button"
 					className={cn(toolbarButtonClassName, className)}
 					value={pressed ? "single" : ""}
 					{...props}
@@ -66,6 +68,7 @@ export function ToolbarButton({
 			</ToolbarPrimitive.ToolbarToggleGroup>
 		) : (
 			<ToolbarPrimitive.Button
+				data-slot="toolbar-button"
 				className={cn(toolbarButtonClassName, className)}
 				{...props}
 			>

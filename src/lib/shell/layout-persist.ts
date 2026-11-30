@@ -61,7 +61,71 @@ const SLOTS: readonly LayoutWidthSlot[] = [
 export type RailLimits = {
 	minPx: number;
 	maxRatio: number;
+	/** Absolute cap on top of `maxRatio` (very wide tablets). */
+	maxPx?: number;
 };
+
+/** Desktop left rail: fixed default, 30% drag cap. */
+export const DESKTOP_SIDEBAR_DEFAULT_PX = 200;
+export const DESKTOP_SIDEBAR_MIN_PX = 160;
+export const DESKTOP_SIDEBAR_MAX_RATIO = 0.3;
+
+/**
+ * Tablet left rail, in CSS px (= dp in the Android WebView). The macOS
+ * desktop-reference keeps the file rail near 14% of the window; the tablet
+ * uses that ratio in both orientations, caps drags at 18% and at 240 dp, and
+ * lets portrait go narrower than the desktop minimum so the ratio holds.
+ */
+export const TABLET_SIDEBAR_DEFAULT_RATIO = 0.14;
+export const TABLET_SIDEBAR_MAX_RATIO = 0.18;
+export const TABLET_SIDEBAR_MAX_PX = 240;
+export const TABLET_SIDEBAR_MIN_PX = 104;
+
+export function leftRailLimits(tablet: boolean): RailLimits {
+	return tablet
+		? {
+				minPx: TABLET_SIDEBAR_MIN_PX,
+				maxRatio: TABLET_SIDEBAR_MAX_RATIO,
+				maxPx: TABLET_SIDEBAR_MAX_PX,
+			}
+		: { minPx: DESKTOP_SIDEBAR_MIN_PX, maxRatio: DESKTOP_SIDEBAR_MAX_RATIO };
+}
+
+/** Largest px width `limits` allow at `viewportPx`. */
+export function railMaxPx(viewportPx: number, limits: RailLimits): number {
+	const byRatio = Math.round(viewportPx * limits.maxRatio);
+	return limits.maxPx === undefined ? byRatio : Math.min(byRatio, limits.maxPx);
+}
+
+/**
+ * Panel `maxSize` in px. Never below `minPx`: a split-screen or floating
+ * window can be narrow enough that the ratio cap falls under the minimum,
+ * and a Panel whose max is below its min cannot lay out.
+ */
+export function leftRailMaxPx(viewportPx: number, limits: RailLimits): number {
+	return Math.max(railMaxPx(viewportPx, limits), limits.minPx);
+}
+
+/** Clamp a px width into `limits` at `viewportPx`. */
+export function clampRailPx(
+	px: number,
+	viewportPx: number,
+	limits: RailLimits,
+): number {
+	const maxPx = railMaxPx(viewportPx, limits);
+	if (maxPx < limits.minPx) return limits.minPx;
+	return Math.round(Math.min(Math.max(px, limits.minPx), maxPx));
+}
+
+/** Left rail width before the user has resized it. */
+export function defaultLeftRailPx(tablet: boolean, viewportPx: number): number {
+	if (!tablet) return DESKTOP_SIDEBAR_DEFAULT_PX;
+	return clampRailPx(
+		viewportPx * TABLET_SIDEBAR_DEFAULT_RATIO,
+		viewportPx,
+		leftRailLimits(true),
+	);
+}
 
 export function normalizeRailRatio(value: unknown): number | null {
 	if (typeof value !== "number" || !Number.isFinite(value)) return null;
@@ -149,7 +213,7 @@ export function railPxFromRatio(
 	limits: RailLimits,
 ): number | null {
 	if (ratio === undefined) return null;
-	const maxPx = Math.round(viewportPx * limits.maxRatio);
+	const maxPx = railMaxPx(viewportPx, limits);
 	if (maxPx < limits.minPx) return null; // degenerate narrow window
 	return Math.round(
 		Math.min(Math.max(ratio * viewportPx, limits.minPx), maxPx),

@@ -34,6 +34,7 @@ import {
 	type ShortcutDisplay,
 	type ShortcutGroup,
 	type ShortcutId,
+	shortcutAvailableOnPlatform,
 	shortcutFromEvent,
 } from "@/lib/shell/shortcuts";
 import { revealInOsLabelKey } from "@/lib/vault/reveal";
@@ -171,12 +172,8 @@ export function KeyboardPane({
 			: t(`shortcuts:labels.${id}`);
 
 	const visible = SHORTCUTS.filter((def) => {
-		if (
-			def.platforms?.length &&
-			!def.platforms.some((platform) => platform === getPlatformOS())
-		) {
-			return false;
-		}
+		// Same rule as the key handler: OS list plus the tablet's own exclusions.
+		if (!shortcutAvailableOnPlatform(def)) return false;
 		const text = query.trim();
 		if (!text && !chordQuery) return true;
 		const binding = getShortcut(def.id, overrides);

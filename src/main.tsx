@@ -1,4 +1,4 @@
-import React from "react";
+import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { AppThemeProvider } from "@/components/shell/app-theme-provider";
@@ -6,13 +6,14 @@ import { HintModeProvider } from "@/components/shell/hint-mode-provider";
 import { UpdatePrompt } from "@/components/shell/update-prompt";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { applyAndroidTabletFullscreen } from "@/hooks/use-android-tablet-window";
 import { errorText } from "@/lib/core/error";
 import { initLogger, logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
 import { initPaintOptimizations } from "@/lib/core/paint-perf";
 import { perfActive, perfEmit } from "@/lib/core/perf";
 import { initAutoHideScrollbars } from "@/lib/core/scrollbars";
-import { isMobileApp, isTauri } from "@/lib/core/tauri";
+import { isMobileApp, isTabletWorkspace, isTauri } from "@/lib/core/tauri";
 import {
 	applyDocumentChrome,
 	ensureSettingsLoaded,
@@ -23,14 +24,17 @@ import {
 import { initFrontendPreferences } from "@/lib/settings/frontend-preferences";
 import { initSettingsStore } from "@/lib/settings/react-store";
 import { DesktopUiActionListener } from "@/lib/shell/commands/desktop-ui-actions";
+import { getTabletFullscreenMode } from "@/lib/shell/tablet-fullscreen";
 import { initShellLayoutFromPrefs } from "@/lib/shell/ui-store";
 import { initDesignVariant } from "@/lib/ui/design";
+import { applyTabletUi, installTabletAuditHook } from "@/lib/ui/tablet-sizing";
 import { applyUiTheme } from "@/lib/ui/theme";
 import { startAutomaticUpdates } from "@/lib/update";
 import { initVaultStore } from "@/lib/vault/store";
 import { initWorkspaceStore } from "@/lib/workspace/store";
 import i18n, { applyLocale } from "./i18n";
 import "./index.css";
+import "./tablet-ui.css";
 
 window.addEventListener("error", (e) => {
 	if (
@@ -58,6 +62,19 @@ const isSettingsWindow = windowKind === "settings";
 const isFeatureWindow = windowKind === "feature";
 const isDocWindow = windowKind === "doc";
 
+const loadSelectionChatPopover = () =>
+	import("@/components/selection/selection-chat-popover");
+const PhoneSelectionChatPopover = lazy<() => React.ReactNode>(() =>
+	loadSelectionChatPopover()
+		.then(({ SelectionChatPopover }) => ({ default: SelectionChatPopover }))
+		.catch((error) => {
+			logger.warn("phone selection popover failed to load", {
+				error: errorText(error),
+			});
+			return { default: () => null };
+		}),
+);
+
 // `performance.now()` is measured from navigation start, so these numbers cover
 // index.html + main.tsx module loading too, not just the boot chain. `boot` is a
 // serial await chain and in dev every step is a module request, so a slow window
@@ -79,11 +96,23 @@ async function boot() {
 	// Host XDG settings.json (migrates legacy localStorage once).
 	await ensureSettingsLoaded();
 	await initFrontendPreferences((error) => notifyError(errorText(error)));
+	// Apply the hydrated choice before the tablet workspace paints.
+	if (
+		windowKind === null &&
+		isTabletWorkspace() &&
+		getTabletFullscreenMode() === "always"
+	) {
+		await applyAndroidTabletFullscreen(true);
+	}
 	// Every window must hydrate the React mirror before it can patch settings.
 	initSettingsStore();
 	bootStage("settings");
 	initSettingsSync();
 	const initialSettings = loadSettings();
+	// Tablet sizing tokens (src/tablet-ui.css) on the root so portaled
+	// menus, dialogs and toasts pick them up too.
+	applyTabletUi(isTabletWorkspace());
+	if (import.meta.env.DEV && isTabletWorkspace()) installTabletAuditHook();
 	// Apply scale + interface/mono fonts before first paint so settings/main
 	// windows do not flash the stylesheet default then switch.
 	applyDocumentChrome({
@@ -152,10 +181,13 @@ async function boot() {
 		return;
 	}
 
-	const { SelectionChatPopover } = await import(
-		"@/components/selection/selection-chat-popover"
-	);
-	bootStage("selection-popover-module");
+	const usePhoneLayout =
+		!isFeatureWindow && !isDocWindow && isMobileApp() && !isTabletWorkspace();
+	// The phone shell can show pairing or the library while its selection UI loads.
+	const SelectionChatPopover = usePhoneLayout
+		? PhoneSelectionChatPopover
+		: (await loadSelectionChatPopover()).SelectionChatPopover;
+	if (!usePhoneLayout) bootStage("selection-popover-module");
 
 	if (isFeatureWindow) {
 		const { FeatureWindowRoot } = await import(
@@ -233,7 +265,9 @@ async function boot() {
 	// initialize a second PDFium instance.
 	const [{ default: App }, { PdfEngineHost }, { EditorDndProvider }] =
 		await Promise.all([
-			import(isMobileApp() ? "./components/mobile/mobile-app" : "./App"),
+			usePhoneLayout
+				? import("./components/mobile/mobile-app")
+				: import("./App"),
 			import("@/components/viewer/pdf/engine-provider"),
 			import("@/components/editor/plugins/dnd-kit"),
 			import("katex/dist/katex.min.css"),
@@ -241,7 +275,7 @@ async function boot() {
 	bootStage("app-module");
 	initVaultStore();
 	initWorkspaceStore();
-	if (!isMobileApp()) initShellLayoutFromPrefs();
+	if (!usePhoneLayout) initShellLayoutFromPrefs();
 	ReactDOM.createRoot(root).render(
 		<PdfEngineHost>
 			{/* HTML5Backend cannot remount under StrictMode — drag sources go dead. */}
@@ -252,7 +286,9 @@ async function boot() {
 							<TooltipProvider delayDuration={300}>
 								<App />
 								<DesktopUiActionListener />
-								<SelectionChatPopover />
+								<Suspense fallback={null}>
+									<SelectionChatPopover />
+								</Suspense>
 								{/* Global error / notice stack (top-right); use notifyError from @/lib/notify */}
 								<Toaster />
 								<UpdatePrompt />
@@ -287,7 +323,7 @@ async function checkForStartupUpdate(): Promise<void> {
  * The Host preserves an explicit uninstall. Best-effort, silent on success.
  */
 async function syncCliAtStartup(): Promise<void> {
-	if (!isTauri()) return;
+	if (!isTauri() || isMobileApp()) return;
 	try {
 		const { getCurrentWindow } = await import("@tauri-apps/api/window");
 		if (getCurrentWindow().label !== "main") return;

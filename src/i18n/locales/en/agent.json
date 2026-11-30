@@ -226,6 +226,16 @@
 			"invalid": "The working folder could not be found. Check the path and try again."
 		}
 	},
+	"bridge": {
+		"disconnectedTitle": "Not connected to your computer. The Agent is unavailable.",
+		"disconnectedDescription": "On the tablet, the Agent runs on your computer. Open Agentero there, turn on remote access, then connect this tablet.",
+		"noVaultTitle": "The computer's Vault isn't open yet",
+		"noVaultDescription": "Connected to your computer. Open the Vault it shares to use the Agent.",
+		"connect": "Connect to computer",
+		"openVault": "Open the computer's Vault",
+		"composerPlaceholder": "Available after you connect to your computer",
+		"runDisconnected": "Lost the connection to your computer, so this reply didn't finish. Reconnect and retry."
+	},
 	"empty": {
 		"title": "Chat with your vault",
 		"description": "Messages go to your ACP agent. Click the agent name above to switch backends.",

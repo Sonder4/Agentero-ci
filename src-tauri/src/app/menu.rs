@@ -147,6 +147,11 @@ fn menu_accelerator(
 /// Broadcast when a native menu item is clicked; payload `{ action: <menu id> }`.
 /// Wire naming follows docs/architecture.md (`domain:event`);
 /// this is a request/command signal, not a lifecycle fact event.
+#[cfg(any(
+    test,
+    feature = "bindings-export",
+    not(any(target_os = "ios", target_os = "android"))
+))]
 pub const MENU_INVOKED_EVENT: &str = "menu:invoked";
 
 /// Labels for the native application menu.

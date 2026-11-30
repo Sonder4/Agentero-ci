@@ -32,5 +32,24 @@ pub fn ui_action_take_pending(
     caller: tauri::Webview,
     state: tauri::State<'_, PendingDesktopActions>,
 ) -> Vec<UiRequestPayload> {
-    state.take(caller.label())
+    let mut requests = state.take(caller.label());
+    requests.retain(|request| {
+        if request.action != super::UI_ACTION_PDF_EXPORT {
+            return true;
+        }
+        let Some(id) = request.reference.as_deref() else {
+            return false;
+        };
+        match super::accept_local_pdf_export(id) {
+            Ok(()) => {
+                log::info!(target: "agentero::op", "ui_action accepted id={id} action=pdf-export window={}", caller.label());
+                true
+            }
+            Err(error) => {
+                log::warn!(target: "agentero::op", "ui_action accept failed id={id} action=pdf-export error={error}");
+                false
+            }
+        }
+    });
+    requests
 }

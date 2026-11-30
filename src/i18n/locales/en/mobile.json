@@ -33,7 +33,10 @@
 	"library": {
 		"search": "Search papers",
 		"loading": "Loading papers…",
-		"empty": "No papers"
+		"empty": "No papers",
+		"emptyVault": "The desktop is serving “{{vault}}”, which has no papers. Open a different vault on the desktop, then turn remote access off and on again.",
+		"error": "Could not load papers: {{message}}",
+		"retry": "Retry"
 	},
 	"drive": {
 		"title": "Google Drive",
@@ -46,7 +49,7 @@
 		"description": "Import PDFs into the library on your paired desktop.",
 		"close": "Close",
 		"loading": "Working…",
-		"noAccounts": "Enable access for paired devices in your desktop Google Drive settings.",
+		"noAccounts": "Connect a Google account on your desktop first, then enable access for paired devices.",
 		"account": "Google Drive account",
 		"search": "Search",
 		"back": "Parent folder",
@@ -65,7 +68,11 @@
 		"pdfUnavailable": "This paper has no PDF available on the desktop.",
 		"empty": "Choose a paper",
 		"save": "Save notes",
-		"saving": "Saving…"
+		"saving": "Saving…",
+		"saveFailed": "Could not save notes",
+		"conflict": "This file was changed on your computer",
+		"reload": "Reload",
+		"overwrite": "Overwrite"
 	},
 	"agent": {
 		"title": "Agent",
@@ -108,7 +115,9 @@
 		"writingTooLarge": "This source file exceeds the paired Vault’s size limit.",
 		"unsupported": "The paired desktop does not support this action.",
 		"outcomeUnknown": "The connection dropped before the desktop answered, so the result is unknown. Refresh to check first, then decide whether to retry.",
+		"connectionDropped": "The connection dropped before the desktop answered. Check the current state, then try again.",
 		"requestsBusy": "Too many requests are waiting for your computer. Wait a moment and try again.",
+		"operationsBusy": "Your computer is busy finishing many operations. Try again in a moment.",
 		"pairingCooldown": "Your computer declined this device a moment ago. Wait a minute and try again.",
 		"pairingBusy": "Too many pairing requests are waiting on your computer. Handle them there, then try again.",
 		"pairingReplaced": "A newer pairing request from this device replaced this one.",

@@ -24,6 +24,11 @@ import {
 	endVaultFileDrag,
 	VAULT_FILE_DRAG_TYPE,
 } from "@/lib/core/vault-file-drag";
+import { isDriveVirtualPath } from "@/lib/google-drive/tree";
+import {
+	driveTreeFiles,
+	runDriveTreeAction,
+} from "@/lib/google-drive/tree-actions";
 import { isPaperAssetPath, isPaperDirectory } from "@/lib/paper";
 import {
 	dataTransferHasFiles,
@@ -32,8 +37,11 @@ import {
 	snapshotDataTransfer,
 } from "@/lib/shell/external-file-drop";
 import type { FileNode } from "@/lib/vault";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { isVirtualTreePath } from "../tree-helpers";
 import type { TreeCreateDraft, TreeRenameDraft } from "../types";
+
+const DRIVE_TREE_DRAG_TYPE = "application/x-agentero-drive-tree";
 
 export type TreeDragDrop = {
 	/** Folder row to highlight as the current drop destination. */
@@ -46,6 +54,7 @@ export type TreeDragDrop = {
 
 export function useTreeDragDrop({
 	byPath,
+	vaultPath,
 	relPathForNode,
 	createDraft,
 	renameDraft,
@@ -54,6 +63,7 @@ export function useTreeDragDrop({
 	onDropLocalPdfs,
 }: {
 	byPath: ReadonlyMap<string, FileNode>;
+	vaultPath: string | null;
 	relPathForNode: (absPath: string) => string;
 	createDraft: TreeCreateDraft | null;
 	renameDraft?: TreeRenameDraft | null;
@@ -77,7 +87,6 @@ export function useTreeDragDrop({
 	 */
 	const dragPathsRef = useRef<string[] | null>(null);
 	const dragPathsExpireRef = useRef(0);
-	draggingRef.current = dragging;
 
 	/** Org folder under papers/ (not a paper unit, not virtual). */
 	const isPapersOrgFolder = useCallback(
@@ -99,13 +108,21 @@ export function useTreeDragDrop({
 			if (paths.length === 0 || isVirtualTreePath(targetPath)) return false;
 			const node = byPath.get(targetPath);
 			if (!node) return false;
+			if (paths.some(isDriveVirtualPath))
+				return Boolean(
+					vaultPath &&
+						!isRemoteVaultHandle(vaultPath) &&
+						node.kind === "directory" &&
+						!isPaperDirectory(node.path, node.children) &&
+						driveTreeFiles(paths, byPath).length,
+				);
 			const norm = targetPath.replace(/\\/g, "/").replace(/\/+$/, "");
 			return !paths.some((d) => {
 				const dn = d.replace(/\\/g, "/").replace(/\/+$/, "");
 				return norm === dn || norm.startsWith(`${dn}/`);
 			});
 		},
-		[byPath],
+		[byPath, vaultPath],
 	);
 
 	/** Dragged paths, including the brief window after DOM `dragend`. */
@@ -121,25 +138,35 @@ export function useTreeDragDrop({
 
 	const handleRowDragStart = useCallback(
 		(path: string, e: ReactDragEvent) => {
-			if (createDraft || renameDraft || isVirtualTreePath(path)) {
+			const paths = pathsForAction(path);
+			const drive = isDriveVirtualPath(path);
+			const blocked = drive
+				? !vaultPath ||
+					isRemoteVaultHandle(vaultPath) ||
+					!driveTreeFiles(paths, byPath).length
+				: isVirtualTreePath(path);
+			if (createDraft || renameDraft || blocked) {
 				e.preventDefault();
 				return;
 			}
-			const paths = pathsForAction(path);
 			moveClaimedRef.current = false;
 			dragPathsRef.current = paths;
 			dragPathsExpireRef.current = Number.POSITIVE_INFINITY;
+			draggingRef.current = paths;
 			setDragging(paths);
 			beginVaultFileDrag();
-			e.dataTransfer.effectAllowed = "move";
+			e.dataTransfer.effectAllowed = drive ? "copy" : "move";
 			try {
-				e.dataTransfer.setData(VAULT_FILE_DRAG_TYPE, paths.join("\n"));
-				e.dataTransfer.setData("text/plain", paths.join("\n"));
+				if (drive) e.dataTransfer.setData(DRIVE_TREE_DRAG_TYPE, "1");
+				else {
+					e.dataTransfer.setData(VAULT_FILE_DRAG_TYPE, paths.join("\n"));
+					e.dataTransfer.setData("text/plain", paths.join("\n"));
+				}
 			} catch {
 				// some webviews restrict setData; state still drives the drop
 			}
 		},
-		[createDraft, renameDraft, pathsForAction],
+		[byPath, createDraft, pathsForAction, renameDraft, vaultPath],
 	);
 
 	/**
@@ -166,7 +193,9 @@ export function useTreeDragDrop({
 			// Internal vault move takes priority while a tree drag is active.
 			if (dragging && canDrop(path, dragging)) {
 				e.preventDefault();
-				e.dataTransfer.dropEffect = "move";
+				e.dataTransfer.dropEffect = dragging.some(isDriveVirtualPath)
+					? "copy"
+					: "move";
 				const highlightPath = dropDirFor(path);
 				if (dropTarget !== highlightPath) {
 					setDropTarget(highlightPath);
@@ -198,28 +227,39 @@ export function useTreeDragDrop({
 		],
 	);
 
-	const finishVaultMove = useCallback(
+	const finishTreeDrop = useCallback(
 		(paths: string[], targetPath: string) => {
 			if (moveClaimedRef.current) return;
 			moveClaimedRef.current = true;
 			dragPathsRef.current = null;
+			draggingRef.current = null;
 			dragPathsExpireRef.current = 0;
 			setDragging(null);
 			setDropTarget(null);
 			endVaultFileDrag();
-			if (!onDropMove || !canDrop(targetPath, paths)) return;
+			if (!canDrop(targetPath, paths)) return;
+			if (vaultPath && paths.some(isDriveVirtualPath)) {
+				void runDriveTreeAction(
+					"download",
+					driveTreeFiles(paths, byPath),
+					vaultPath,
+					relPathForNode(targetPath),
+				);
+				return;
+			}
+			if (!onDropMove) return;
 			const destDir = dropDirFor(targetPath);
 			// Skip items already in the destination folder; moving them would be a no-op.
 			const movingPaths = paths.filter((p) => dirnameOf(p) !== destDir);
 			if (movingPaths.length === 0) return;
 			onDropMove(movingPaths, destDir);
 		},
-		[onDropMove, canDrop, dropDirFor],
+		[byPath, canDrop, dropDirFor, onDropMove, relPathForNode, vaultPath],
 	);
 
 	const handleRowDrop = useCallback(
 		(path: string, e: ReactDragEvent) => {
-			const vaultMovePaths = dragging;
+			const vaultMovePaths = liveDragPaths();
 			const markedVault = dataTransferTypes(e.dataTransfer).includes(
 				VAULT_FILE_DRAG_TYPE,
 			);
@@ -232,10 +272,15 @@ export function useTreeDragDrop({
 						.split(/\r?\n/)
 						.map((line) => line.trim())
 						.filter(Boolean);
-				finishVaultMove(paths, path);
+				finishTreeDrop(paths, path);
 				return;
 			}
 
+			if (dataTransferTypes(e.dataTransfer).includes(DRIVE_TREE_DRAG_TYPE)) {
+				e.preventDefault();
+				return;
+			}
+			draggingRef.current = null;
 			setDragging(null);
 			setDropTarget(null);
 			endVaultFileDrag();
@@ -271,8 +316,8 @@ export function useTreeDragDrop({
 			}
 		},
 		[
-			dragging,
-			finishVaultMove,
+			liveDragPaths,
+			finishTreeDrop,
 			onDropLocalPdfs,
 			relPathForNode,
 			isPapersOrgFolder,
@@ -323,12 +368,7 @@ export function useTreeDragDrop({
 					return false;
 				}
 				if (payload.type !== "drop") return false;
-				if (targetPath) finishVaultMove(vaultPaths, targetPath);
-				else {
-					setDragging(null);
-					setDropTarget(null);
-					endVaultFileDrag();
-				}
+				finishTreeDrop(vaultPaths, targetPath ?? "");
 				nativeDropPathsRef.current = [];
 				// Never let an internal file move fall through to the importer.
 				return true;
@@ -372,7 +412,7 @@ export function useTreeDragDrop({
 			return true;
 		});
 	}, [
-		finishVaultMove,
+		finishTreeDrop,
 		rowPathAtPoint,
 		canDrop,
 		dropDirFor,
@@ -388,6 +428,7 @@ export function useTreeDragDrop({
 		if (!moveClaimedRef.current) {
 			dragPathsExpireRef.current = Date.now() + 1000;
 		}
+		draggingRef.current = null;
 		setDragging(null);
 		setDropTarget(null);
 		endVaultFileDrag();

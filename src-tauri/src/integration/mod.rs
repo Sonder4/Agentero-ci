@@ -7,7 +7,10 @@ pub mod bridge;
 pub mod connector;
 #[cfg(feature = "desktop")]
 pub mod context_mcp;
-#[cfg(feature = "desktop")]
+#[cfg(all(
+    feature = "desktop",
+    not(any(target_os = "ios", target_os = "android"))
+))]
 pub mod delegate_mcp;
 #[cfg(feature = "desktop")]
 pub mod forge;

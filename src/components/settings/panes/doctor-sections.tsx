@@ -1,4 +1,4 @@
-import { CheckCircle2, TriangleAlert } from "lucide-react";
+import { CheckCircle2, Loader2, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -20,6 +20,7 @@ export function DoctorSection({
 	description,
 	ok,
 	issueCount,
+	pending = false,
 	action,
 	/** Cap list height and scroll (wikilinks / aliases with many rows). */
 	scrollable = false,
@@ -33,6 +34,8 @@ export function DoctorSection({
 	description?: string;
 	ok: boolean;
 	issueCount: number;
+	/** No verdict until the first probe finishes. */
+	pending?: boolean;
 	action?: ReactNode;
 	scrollable?: boolean;
 	framed?: boolean;
@@ -49,7 +52,9 @@ export function DoctorSection({
 					{title}
 				</p>
 				<span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-					{ok ? (
+					{pending ? (
+						<Loader2 className="size-4 animate-spin" aria-hidden />
+					) : ok ? (
 						<CheckCircle2
 							className="size-4 text-emerald-600 dark:text-emerald-500"
 							aria-hidden
@@ -60,7 +65,9 @@ export function DoctorSection({
 							aria-hidden
 						/>
 					)}
-					{t("doctor.issueCount", { count: issueCount })}
+					{pending
+						? t("doctor.network.probing")
+						: t("doctor.issueCount", { count: issueCount })}
 				</span>
 				{action}
 			</div>

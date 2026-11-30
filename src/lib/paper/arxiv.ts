@@ -74,7 +74,7 @@ export function arxivReaderUrl(url: string): string {
 	const parsed = new URL(url);
 	// Windows WebView2 intercepts http(s)://<scheme>.localhost; the filter is
 	// registered as http:// unless useHttpsSchemeForCustomProtocol is set.
-	const origin = navigator.userAgent.includes("Windows")
+	const origin = /Windows|Android/.test(navigator.userAgent)
 		? "http://agentero-arxiv.localhost"
 		: "agentero-arxiv://localhost";
 	return `${origin}${parsed.pathname}${parsed.search}`;

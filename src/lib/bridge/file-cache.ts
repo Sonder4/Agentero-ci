@@ -15,8 +15,16 @@ type CachedFile = BridgeFileVersion & {
 	accessedAt: number;
 };
 
-function cacheKey(file: BridgeFileVersion): string {
-	return `bridge-file:${file.path}`;
+function cacheKey(file: BridgeFileVersion, scope?: string): string {
+	return scope === undefined
+		? "bridge-file:" + file.path
+		: JSON.stringify([
+				scope,
+				file.path,
+				file.modifiedAt,
+				file.size,
+				file.sha256,
+			]);
 }
 
 function openDatabase(): Promise<IDBDatabase | null> {
@@ -62,13 +70,14 @@ function matchesVersion(cached: CachedFile, file: BridgeFileVersion): boolean {
 /** Read a versioned Bridge file from the WebView's app-sandbox cache. */
 export async function getCachedBridgeFile(
 	file: BridgeFileVersion,
+	scope?: string,
 ): Promise<Blob | null> {
 	const database = await openDatabase();
 	if (!database) return null;
 	try {
 		const read = database.transaction(STORE_NAME, "readonly");
 		const cached = (await requestResult(
-			read.objectStore(STORE_NAME).get(cacheKey(file)),
+			read.objectStore(STORE_NAME).get(cacheKey(file, scope)),
 		)) as CachedFile | undefined;
 		await transactionDone(read);
 		if (!cached || !matchesVersion(cached, file)) return null;
@@ -88,6 +97,7 @@ export async function getCachedBridgeFile(
 export async function putCachedBridgeFile(
 	file: BridgeFileVersion,
 	blob: Blob,
+	scope?: string,
 ): Promise<void> {
 	const database = await openDatabase();
 	if (!database) return;
@@ -95,7 +105,7 @@ export async function putCachedBridgeFile(
 		const write = database.transaction(STORE_NAME, "readwrite");
 		write.objectStore(STORE_NAME).put({
 			...file,
-			key: cacheKey(file),
+			key: cacheKey(file, scope),
 			blob,
 			accessedAt: Date.now(),
 		} satisfies CachedFile);

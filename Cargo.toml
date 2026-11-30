@@ -1,5 +1,5 @@
 [workspace]
-members = ["src-tauri", "cli", "crates/agentero-core", "crates/agentero-mcp", "crates/agentero-plugin-host"]
+members = ["src-tauri", "cli", "crates/agentero-core", "crates/agentero-bridge", "crates/agentero-mcp", "crates/agentero-plugin-host", "crates/agentero-plugin-service"]
 exclude = ["patches/tesseract-rs"]
 resolver = "2"
 
@@ -14,6 +14,21 @@ tesseract-rs = { path = "patches/tesseract-rs" }
 # sections, and extra features stay in the member crates
 # (`{ workspace = true, features = [...] }` merges on top).
 [workspace.dependencies]
+agentero-bridge = { path = "crates/agentero-bridge" }
+agentero-core = { path = "crates/agentero-core" }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+crypto_box = "0.9"
+ed25519-dalek = "2"
+futures-util = { version = "0.3.33", features = ["sink"] }
+iroh = { version = "1.5", default-features = false, features = ["tls-ring"] }
+iroh-mdns-address-lookup = "0.6.1"
+security-framework = "3.7"
+specta = { version = "2.0.0-rc.22", features = ["derive", "chrono"] }
+subtle = "2"
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # tokio features differ per crate (GUI: sync/rt/time/process/io-util/net;
@@ -28,11 +43,20 @@ tempfile = "3"
 # Full DWARF/PDB for every dependency made target/debug grow to ~50GB on
 # Windows. Keep file/line backtraces for workspace crates and drop debug info
 # for dependencies; incremental compilation is unaffected.
+# 2026-11-24: E: was down to 6.7G with target/debug at 17G+. Drop debug info
+# for workspace crates too (no PDB/DWARF line tables); panics still print
+# function names via RUST_BACKTRACE=1, just without file:line. Re-enable locally
+# with CARGO_PROFILE_DEV_DEBUG=line-tables-only when you need it.
 [profile.dev]
-debug = "line-tables-only"
+debug = false
+strip = "debuginfo"
 
 [profile.dev.package."*"]
 debug = false
+
+[profile.dev.build-override]
+debug = false
+strip = "debuginfo"
 
 [profile.release]
 strip = true

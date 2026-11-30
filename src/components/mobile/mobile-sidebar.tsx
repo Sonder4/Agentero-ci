@@ -11,6 +11,8 @@ import {
 import { type TouchEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import agenteroLogo from "@/assets/agentero-logo.svg";
+import { ConnectionPathLabel } from "@/components/mobile/connection-path-label";
+import type { BridgeStatusWithPath } from "@/components/mobile/hooks/use-bridge-status";
 import { Button } from "@/components/ui/button";
 import type { BridgeClientStatus } from "@/lib/bridge/client";
 import { bridgeDisconnect } from "@/lib/bridge/client";
@@ -24,7 +26,7 @@ export function MobileSidebar({
 	onPairAnother,
 }: {
 	open: boolean;
-	status: BridgeClientStatus;
+	status: BridgeStatusWithPath;
 	onClose: () => void;
 	onStatus: (status: BridgeClientStatus) => void;
 	onPairAnother: () => void;
@@ -147,8 +149,17 @@ export function MobileSidebar({
 									/>
 									{status.connected
 										? t("settings.connected")
-										: t("settings.offline")}
+										: // The first sign-in timeout is retried: say so here.
+											status.lastErrorCode === "auth_timeout"
+											? t("bridgeErrors.authTimeout")
+											: t("settings.offline")}
 								</span>
+								{status.path ? (
+									<ConnectionPathLabel
+										connection={status.path}
+										className="mt-1 ml-2 text-muted-foreground text-xs"
+									/>
+								) : null}
 							</div>
 							<ChevronDown
 								className={cn(

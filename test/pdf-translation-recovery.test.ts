@@ -32,6 +32,8 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("@/lib/shell/settings-window", () => ({
 	openSettingsWindow: fixture.openSettings,
+	// Desktop: every section has an opener that goes to the settings window.
+	settingsOpener: (section: string) => () => fixture.openSettings(section),
 }));
 vi.mock("@embedpdf/plugin-document-manager/react", () => ({
 	useDocumentManagerCapability: () => ({ provides: null }),

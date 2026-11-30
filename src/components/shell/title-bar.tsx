@@ -1,10 +1,16 @@
-import { Maximize2, Settings } from "lucide-react";
+import { Maximize2, MessageSquare, Settings } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentLogo } from "@/components/agent/agent-logo";
+import {
+	AgentLogo,
+	agentLogoKeyForTemplate,
+} from "@/components/agent/agent-logo";
 import { ChatGPTIcon } from "@/components/agent/open-in-chat";
 import { LayoutMenu } from "@/components/shell/layout-menu";
-import { SidebarToggleButton } from "@/components/shell/sidebar-navigation";
+import {
+	SidebarToggleButton,
+	TabletSettingsButton,
+} from "@/components/shell/sidebar-navigation";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
 import { UpdateIndicator } from "@/components/shell/update-indicator";
 import { WindowCaptionButtons } from "@/components/shell/window-caption-buttons";
@@ -27,6 +33,7 @@ import { WorkspaceModeSwitch } from "@/components/writing/workspace-mode-switch"
 import { useUiStore } from "@/hooks/use-app-stores";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import { useAgentChromeStore } from "@/lib/agent/agent-chrome-store";
+import { isTabletWorkspace } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { moveFeatureToWindow } from "@/lib/shell/leaf";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
@@ -37,6 +44,7 @@ import type { WorkspaceMode } from "@/lib/workspace/mode";
 type TitleBarProps = {
 	isMacDesktop: boolean;
 	showSettingsGear: boolean;
+	showSidebarToggle?: boolean;
 	sidebarCollapsed: boolean;
 	rightSidebarOpen: boolean;
 	layoutMode: LayoutMode;
@@ -44,6 +52,8 @@ type TitleBarProps = {
 	workspaceMode?: WorkspaceMode;
 	onChangeWorkspaceMode: (mode: WorkspaceMode) => void;
 	showFullscreen: boolean;
+	/** Shown but not yet usable (the paper's PDF viewer is still loading). */
+	fullscreenDisabled?: boolean;
 	/** Frameless Windows shell: draw minimize / maximize / close at the end. */
 	showWindowCaption: boolean;
 	onToggleSidebar: () => void;
@@ -60,6 +70,7 @@ type TitleBarProps = {
 export const TitleBar = memo(function TitleBar({
 	isMacDesktop,
 	showSettingsGear,
+	showSidebarToggle = true,
 	sidebarCollapsed,
 	rightSidebarOpen,
 	layoutMode,
@@ -67,6 +78,7 @@ export const TitleBar = memo(function TitleBar({
 	workspaceMode,
 	onChangeWorkspaceMode,
 	showFullscreen,
+	fullscreenDisabled = false,
 	showWindowCaption,
 	onToggleSidebar,
 	onToggleAgent,
@@ -81,11 +93,13 @@ export const TitleBar = memo(function TitleBar({
 	const COMMAND_PALETTE_SHORTCUT = useShortcutLabel("commandPalette");
 	const agentTemplate = useAgentChromeStore((s) => s.template);
 	const chatMode = useUiStore((s) => s.rightSidebarTab === "chatgpt");
+	const tablet = isTabletWorkspace();
 	const [agentWindowMenuOpen, setAgentWindowMenuOpen] = useState(false);
 	// Right-click opens the menu. Left-click on the same trigger asks Radix to
 	// open it too; only a gesture we just marked may do that.
 	const agentWindowMenuOpenedAt = useRef(0);
 	const openAgentWindowMenu = () => {
+		if (tablet) return;
 		agentWindowMenuOpenedAt.current = performance.now();
 		setAgentWindowMenuOpen(true);
 	};
@@ -105,10 +119,12 @@ export const TitleBar = memo(function TitleBar({
 				{/* Embedded in the Dock row: the left rail owns these controls. */}
 				{embedded ? null : (
 					<div className="flex shrink-0 items-center gap-0.5 pr-1">
-						<SidebarToggleButton
-							collapsed={sidebarCollapsed}
-							onToggle={onToggleSidebar}
-						/>
+						{showSidebarToggle && (
+							<SidebarToggleButton
+								collapsed={sidebarCollapsed}
+								onToggle={onToggleSidebar}
+							/>
+						)}
 						{workspaceMode ? (
 							<WorkspaceModeSwitch
 								value={workspaceMode}
@@ -116,6 +132,7 @@ export const TitleBar = memo(function TitleBar({
 								compact
 							/>
 						) : null}
+						{tablet && <TabletSettingsButton onOpen={onOpenSettings} />}
 					</div>
 				)}
 				{/* Drag region fills the middle — document tabs are in dockview. */}
@@ -141,6 +158,7 @@ export const TitleBar = memo(function TitleBar({
 									size="icon-sm"
 									aria-label={t("commands.immersiveReading")}
 									data-ui-action="workspace.fullscreen.toggle"
+									disabled={fullscreenDisabled}
 									onClick={onToggleImmersive}
 								>
 									<Maximize2 className="size-3.5" aria-hidden />
@@ -156,6 +174,9 @@ export const TitleBar = memo(function TitleBar({
 					 * A cursor-anchored context menu is clipped against the right
 					 * edge on Windows, and WebView2 often never emits contextmenu
 					 * here, so the right button opens a menu anchored to the button.
+					 *
+					 * Always shown, the tablet included: without the computer's Vault
+					 * the panel's bridge gate explains why and links to pairing.
 					 */}
 					<DropdownMenu
 						open={agentWindowMenuOpen}
@@ -205,8 +226,11 @@ export const TitleBar = memo(function TitleBar({
 											onToggleAgent();
 										}}
 									>
-										{chatMode ? (
+										{chatMode && !tablet ? (
 											<ChatGPTIcon className="size-3.5" />
+										) : tablet &&
+											agentLogoKeyForTemplate(agentTemplate) === "custom" ? (
+											<MessageSquare className="size-3.5" aria-hidden />
 										) : (
 											<AgentLogo
 												template={agentTemplate}
@@ -262,6 +286,7 @@ export const TitleBar = memo(function TitleBar({
 											type="button"
 											variant="ghost"
 											size="icon-sm"
+											data-ui-action="workspace.appMenu.open"
 											aria-label={t("titlebar.settings")}
 										>
 											<Settings className="size-3.5" />
@@ -275,13 +300,17 @@ export const TitleBar = memo(function TitleBar({
 								</TooltipContent>
 							</Tooltip>
 							<DropdownMenuContent align="end" className="min-w-56">
-								<DropdownMenuItem onSelect={() => onOpenSettings()}>
+								<DropdownMenuItem
+									data-ui-action="workspace.appMenu.settings"
+									onSelect={() => onOpenSettings()}
+								>
 									<span className="flex-1">{t("titlebar.menuSettings")}</span>
 									<span className="text-muted-foreground text-xs tracking-wide">
 										{SETTINGS_SHORTCUT}
 									</span>
 								</DropdownMenuItem>
 								<DropdownMenuItem
+									data-ui-action="workspace.appMenu.keyboardShortcuts"
 									onSelect={() => openSettingsWindow("keyboard")}
 								>
 									<span className="flex-1">
@@ -289,13 +318,19 @@ export const TitleBar = memo(function TitleBar({
 									</span>
 								</DropdownMenuItem>
 								<DropdownMenuSeparator />
-								<DropdownMenuItem onSelect={() => openPalette("go")}>
+								<DropdownMenuItem
+									data-ui-action="workspace.appMenu.quickOpen"
+									onSelect={() => openPalette("go")}
+								>
 									<span className="flex-1">{t("titlebar.menuQuickOpen")}</span>
 									<span className="text-muted-foreground text-xs tracking-wide">
 										{QUICK_OPEN_SHORTCUT}
 									</span>
 								</DropdownMenuItem>
-								<DropdownMenuItem onSelect={() => openPalette("commands")}>
+								<DropdownMenuItem
+									data-ui-action="workspace.appMenu.commandPalette"
+									onSelect={() => openPalette("commands")}
+								>
 									<span className="flex-1">
 										{t("titlebar.menuCommandPalette")}
 									</span>

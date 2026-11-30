@@ -13,7 +13,10 @@ const mocks = vi.hoisted(() => ({
 	}>,
 }));
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => mocks.tauri }));
+vi.mock("@/lib/core/tauri", () => ({
+	isTauri: () => mocks.tauri,
+	isTabletWorkspace: () => false,
+}));
 
 /**
  * Fake of one generated specta binding (`events.*` in `@/lib/core/bindings`):

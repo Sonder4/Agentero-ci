@@ -7,13 +7,15 @@ use crate::features::sync::local;
 use crate::features::sync::store::{
     check, etag_of, send_with_retries, PutCondition, PutOutcome, RemoteStore,
 };
-use crate::http;
+use crate::features::sync::webdav::push_segments;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use tokio::sync::Mutex;
 
 pub struct AgenteroClient {
     http: reqwest::Client,
+    /// PUTs with a body: no read timeout, size-based total timeout.
+    upload_http: reqwest::Client,
     api: String,
     token: String,
     subject: String,
@@ -41,9 +43,8 @@ impl AgenteroClient {
             return Err(AppError::message("cloud sync api is not configured"));
         }
         Ok(Self {
-            http: http::client_builder()
-                .build()
-                .map_err(|e| AppError::message(e.to_string()))?,
+            http: crate::features::sync::store::sync_http_client()?,
+            upload_http: crate::features::sync::store::sync_upload_client()?,
             api: cfg.agentero_api.trim().trim_end_matches('/').to_string(),
             token: cfg.agentero_token.clone(),
             subject: cfg.agentero_subject.clone(),
@@ -102,9 +103,23 @@ impl AgenteroClient {
             .ok_or_else(|| AppError::message("register vault: empty response"))
     }
 
-    fn object_url(&self, id: &str, key: &str) -> String {
-        format!("{}/api/sync/vaults/{id}/objects/{key}", self.api)
+    /// The bearer rides on every object request, so both the server vault id
+    /// and the key are encoded segment by segment and nothing can climb out
+    /// of `objects/` or add a query.
+    fn object_url(&self, id: &str, key: &str) -> Result<String, AppError> {
+        object_url(&self.api, id, key)
     }
+}
+
+fn object_url(api: &str, id: &str, key: &str) -> Result<String, AppError> {
+    if id.is_empty() || id.contains('/') || key.is_empty() {
+        return Err(AppError::message("invalid cloud sync object key"));
+    }
+    let mut url = format!("{api}/api/sync/vaults");
+    push_segments(&mut url, id)?;
+    url.push_str("/objects");
+    push_segments(&mut url, key)?;
+    Ok(url)
 }
 
 impl RemoteStore for AgenteroClient {
@@ -115,7 +130,7 @@ impl RemoteStore for AgenteroClient {
 
     async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, String)>, AppError> {
         let id = self.server_id().await?;
-        let url = self.object_url(&id, key);
+        let url = self.object_url(&id, key)?;
         let resp = send_with_retries(&reqwest::Method::GET, &url, || {
             self.auth(self.http.get(&url))
         })
@@ -144,15 +159,21 @@ impl RemoteStore for AgenteroClient {
         condition: PutCondition,
     ) -> Result<PutOutcome, AppError> {
         let id = self.server_id().await?;
-        let url = self.object_url(&id, key);
-        let (header, value) = condition.header()?;
+        let url = self.object_url(&id, key)?;
+        let condition_header = condition.header()?;
         let resp = send_with_retries(&reqwest::Method::PUT, &url, || {
-            self.auth(
-                self.http
-                    .put(&url)
-                    .body(body.clone())
-                    .header(header, &value),
+            let mut req = crate::features::sync::store::sync_request(
+                &self.http,
+                &self.upload_http,
+                reqwest::Method::PUT,
+                &url,
+                body.len(),
             )
+            .body(body.clone());
+            if let Some((header, value)) = &condition_header {
+                req = req.header(*header, value);
+            }
+            self.auth(req)
         })
         .await?;
         let status = resp.status().as_u16();

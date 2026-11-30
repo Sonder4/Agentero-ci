@@ -2,8 +2,13 @@
 
 #[cfg(target_os = "android")]
 pub(crate) mod android_storage;
-
-#[cfg(any(test, feature = "bindings-export"))]
+#[cfg(target_os = "android")]
+mod android_theme;
+// Bindings are exported on desktop only; mobile builds leave out the commands it collects.
+#[cfg(all(
+    any(test, feature = "bindings-export"),
+    not(any(target_os = "android", target_os = "ios"))
+))]
 pub(crate) mod bindings_test;
 // `pub(crate)`: the mirror-shape anti-drift tests live in the owning modules
 // of the private payload structs and reference the mirrors from here. Test
@@ -18,6 +23,8 @@ pub mod vault_session;
 
 #[cfg(not(target_os = "ios"))]
 pub mod finder_service;
+#[cfg(not(target_os = "ios"))]
+pub mod open_with;
 pub use crate::features::open_request;
 #[cfg(not(target_os = "ios"))]
 pub mod terminal;
@@ -41,7 +48,7 @@ use crate::integration::remote::RemoteRegistry;
 // Used on every platform: the exit handler shuts down the agent warm pool.
 use std::sync::Arc;
 use std::time::Instant;
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::Emitter;
 use tauri::Manager;
 
@@ -237,11 +244,6 @@ pub fn run() {
             );
     }
 
-    #[cfg(target_os = "android")]
-    {
-        builder = builder.plugin(android_storage::init());
-    }
-
     #[cfg(not(target_os = "android"))]
     let (settings_store, agent_registry, job_center) = load_settings_state();
     #[cfg(windows)]
@@ -255,6 +257,12 @@ pub fn run() {
             .manage(settings_store)
             .manage(agent_registry)
             .manage(job_center);
+    }
+    #[cfg(target_os = "android")]
+    {
+        builder = builder
+            .plugin(android_theme::init())
+            .plugin(android_storage::init());
     }
     builder = builder
         .manage(AgentRunController::new())
@@ -272,7 +280,6 @@ pub fn run() {
         .manage(crate::features::agent::PermissionGate::new())
         .manage(crate::features::agent::ElicitationGate::new())
         .manage(crate::features::agent::AskUserGate::new())
-        .manage(crate::features::agent::delegate::DelegateBridge::new())
         .manage(crate::integration::bridge::BridgeController::new())
         .manage(crate::features::paper::catalog::CapsCache::new())
         .manage(crate::app::vault_session::VaultHolders::new())
@@ -354,11 +361,18 @@ pub fn run() {
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
         builder = builder
+            .manage(crate::features::agent::delegate::DelegateBridge::new())
             .manage(crate::integration::plugins::PluginManager::default())
             .manage(crate::integration::plugins::online::OnlinePlugins::default());
     }
 
     builder = builder.setup(move |app| {
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        {
+            use crate::features::paper::discovery::recommend::managed_embedding::ManagedEmbedding;
+            app.manage(ManagedEmbedding::default());
+            ManagedEmbedding::restore(app.handle());
+        }
         #[cfg(target_os = "android")]
         {
             // Android's process CWD is read-only. Initialize the sandbox roots
@@ -373,13 +387,8 @@ pub fn run() {
             app.manage(agents);
             app.manage(center);
         }
-        #[cfg(target_os = "android")]
-        let bridge_client_dir = app.path().app_config_dir()?.join("bridge");
-        #[cfg(not(target_os = "android"))]
-        let bridge_client_dir = crate::core::paths::bridge_config_dir();
-        app.manage(crate::integration::bridge::BridgeClientController::new(
-            bridge_client_dir,
-        ));
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        crate::integration::bridge::install_client(app)?;
         logging::init_error_timeline(app.handle());
         let setup = crate::core::log_util::OpTimer::start_with(
             "app_setup",
@@ -388,7 +397,8 @@ pub fn run() {
         // Bundled ACP adapter tier (offline fallback): record the packaged
         // adapters root before any catalog scan / spawn path can consult it.
         crate::features::agent::registry::bundled::init(app.handle());
-        app.state::<std::sync::Arc<crate::features::agent::delegate::DelegateBridge>>()
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        app.state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
             .start(app.handle().clone());
         // JobCenter runner registry: business domains own their executors and
         // register them here at assembly time (P2 runner-registry refactor).
@@ -441,7 +451,7 @@ pub fn run() {
                     );
                 });
             }
-            #[cfg(not(target_os = "ios"))]
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             {
                 let handle = app.handle().clone();
                 let (changes, mut receiver) = tokio::sync::watch::channel(());
@@ -534,6 +544,7 @@ pub fn run() {
         // Prefetch PP-DocLayoutV3 into XDG as a JobCenter `modelDownload` job;
         // the tasks-panel projection shows progress, concurrent triggers dedupe.
         // Perf runs skip it so a startup measurement is not mixed with a download.
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         if !agentero_core::perf::enabled() {
             crate::features::paper::analyze::layout::model_assets::spawn_background_download(
                 app.handle().clone(),
@@ -572,6 +583,7 @@ pub fn run() {
         {
             let tunnel = app.state::<Arc<McpTunnelController>>();
             tunnel.set_app_handle(app.handle().clone());
+            #[cfg(not(target_os = "android"))]
             tunnel.schedule_startup_sweep();
         }
         log::info!(
@@ -649,6 +661,7 @@ pub fn run() {
         }
 
         // Auto sync: resume background schedulers for configured vaults.
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         app.state::<crate::integration::sync::SyncService>()
             .start_all(app.handle());
 
@@ -791,6 +804,10 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app, event| {
             let _ = &app;
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<crate::features::paper::discovery::recommend::managed_embedding::ManagedEmbedding>().shutdown();
+            }
             if matches!(
                 event,
                 tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. }
@@ -799,6 +816,7 @@ pub fn run() {
                     .shutdown();
                 app.state::<Arc<crate::features::agent::session::query::AgentQueryPool>>()
                     .shutdown();
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
                 app.state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
                     .shutdown();
                 app.state::<Arc<crate::features::agent::team::TeamService>>()
@@ -826,7 +844,8 @@ pub fn run() {
                 app.state::<crate::features::rtex::RtexSessions>()
                     .stop_all();
             }
-            // Best-effort final push (bounded); only on Exit so it runs once.
+            // Best-effort final push for the desktop's scheduled sync.
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if matches!(event, tauri::RunEvent::Exit) {
                 app.state::<crate::integration::sync::SyncService>()
                     .flush_on_exit(app);

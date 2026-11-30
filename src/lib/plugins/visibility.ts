@@ -1,4 +1,7 @@
+import { isMobileApp } from "@/lib/core/tauri";
+
 /**
- * Plugin surface is enabled in this custom build.
+ * Plugins are desktop-only: Android/iOS builds do not compile the plugin host
+ * (no QuickJS runtime) and do not register plugin commands.
  */
-export const pluginsSurfaceEnabled: boolean = true;
+export const pluginsSurfaceEnabled = !isMobileApp();

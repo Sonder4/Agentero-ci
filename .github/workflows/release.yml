@@ -92,6 +92,7 @@ jobs:
           - platform: ubuntu-24.04-arm
           - platform: windows-latest
             msvc_arch: x64
+            tauri_args: --config src-tauri/tauri.embedding.windows-x64.json
           # Native ARM64 runner; NSIS is the only bundle target Tauri supports
           # for aarch64 Windows (MSI requires WiX x86/x64). The installer itself
           # stays x86 and runs under Windows 11 emulation; the app is ARM64.
@@ -201,6 +202,10 @@ jobs:
           if [[ -n "$TEAM" && ${#TEAM} -ge 3 ]]; then
             echo "APPLE_TEAM_ID=${TEAM}" >> "$GITHUB_ENV"
           fi
+
+      - name: Stage Windows x64 embedding runtime
+        if: matrix.msvc_arch == 'x64'
+        run: node scripts/prepare-embedding-runtime.mjs
 
       - name: Build Tauri installers
         uses: tauri-apps/tauri-action@v1

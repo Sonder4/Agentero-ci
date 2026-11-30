@@ -9,6 +9,7 @@ import {
 	SettingsRow,
 	SettingsSectionLabel,
 } from "@/components/settings/settings-layout";
+import { TabletFullscreenSetting } from "@/components/settings/tablet-fullscreen-setting";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -20,6 +21,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useThemePreviews } from "@/hooks/use-theme-previews";
+import { isTabletWorkspace } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import type {
 	AppSettings,
@@ -176,6 +178,7 @@ function AppearancePaneInner({
 						</SelectContent>
 					</Select>
 				</SettingsRow>
+				{isTabletWorkspace() && <TabletFullscreenSetting />}
 				<SettingsRow label={scheduleLabel}>
 					<Switch
 						aria-label={scheduleLabel}

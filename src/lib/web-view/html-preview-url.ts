@@ -15,9 +15,11 @@ export function localHtmlPreviewUrl(
 	name: string,
 	version: number,
 ): string {
-	const isWindows =
-		typeof navigator !== "undefined" && navigator.userAgent.includes("Windows");
-	const origin = isWindows
+	// WebView2 and Android WebView only intercept the http(s) alias.
+	const usesHttpAlias =
+		typeof navigator !== "undefined" &&
+		/Windows|Android/.test(navigator.userAgent);
+	const origin = usesHttpAlias
 		? "http://agentero-html.localhost"
 		: "agentero-html://localhost";
 	const file = name

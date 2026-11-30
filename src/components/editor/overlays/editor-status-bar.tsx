@@ -126,6 +126,7 @@ export function EditorStatusBar({
 
 	return (
 		<div
+			data-editor-status-bar=""
 			className={cn(
 				"@container/statusbar flex h-7 shrink-0 items-center gap-3 overflow-hidden",
 				"border-t border-border/80 bg-background/95 px-3",

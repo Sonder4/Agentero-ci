@@ -1,4 +1,4 @@
-use crate::core::error::AppError;
+use agentero_core::error::AppError;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use chrono::{DateTime, Utc};
@@ -8,11 +8,13 @@ use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 const IDENTITY_FILE: &str = "identity.json";
 const DEVICES_FILE: &str = "devices.json";
 const CLIENT_IDENTITY_FILE: &str = "client-identity.json";
 const CLIENT_PROFILE_FILE: &str = "client-profile.json";
+static DEVICE_STORE_WRITE: Mutex<()> = Mutex::new(());
 #[cfg(target_os = "ios")]
 const IOS_KEYCHAIN_SERVICE: &str = "com.poco-ai.agentero.bridge";
 #[cfg(target_os = "ios")]
@@ -27,6 +29,8 @@ pub struct BridgeIdentity {
     pub server_id: String,
     pub public_key_b64: String,
     pub secret_key_b64: String,
+    #[serde(default)]
+    pub direct_secret_key_b64: String,
     pub created_at: DateTime<Utc>,
 }
 
@@ -34,6 +38,7 @@ impl BridgeIdentity {
     pub fn create() -> Self {
         let secret = SecretKey::generate(&mut OsRng);
         let public = secret.public_key();
+        let direct_secret = iroh::SecretKey::generate();
         let server_id = format!(
             "agt_{}",
             URL_SAFE_NO_PAD.encode(uuid::Uuid::new_v4().as_bytes())
@@ -43,6 +48,7 @@ impl BridgeIdentity {
             server_id,
             public_key_b64: URL_SAFE_NO_PAD.encode(public.as_bytes()),
             secret_key_b64: URL_SAFE_NO_PAD.encode(secret.to_bytes()),
+            direct_secret_key_b64: URL_SAFE_NO_PAD.encode(direct_secret.to_bytes()),
             created_at: Utc::now(),
         }
     }
@@ -55,6 +61,11 @@ impl BridgeIdentity {
     pub fn public_key(&self) -> Result<PublicKey, AppError> {
         let bytes = decode_32(&self.public_key_b64, "Bridge public key")?;
         Ok(PublicKey::from(bytes))
+    }
+
+    pub fn direct_secret_key(&self) -> Result<iroh::SecretKey, AppError> {
+        let bytes = decode_32(&self.direct_secret_key_b64, "Bridge iroh secret key")?;
+        Ok(iroh::SecretKey::from_bytes(&bytes))
     }
 }
 
@@ -93,6 +104,10 @@ pub struct BridgeClientProfile {
     pub offer_url: String,
     pub device_name: String,
     pub paired: bool,
+    #[serde(default)]
+    pub host_endpoint_id: Option<String>,
+    #[serde(default)]
+    pub host_iroh_relay_url: Option<String>,
 }
 
 impl BridgeClientIdentity {
@@ -163,7 +178,7 @@ pub struct BridgeIdentityStore {
 impl BridgeIdentityStore {
     pub fn at_default_path() -> Self {
         Self {
-            dir: crate::core::paths::bridge_config_dir(),
+            dir: agentero_core::paths::bridge_config_dir(),
         }
     }
 
@@ -175,7 +190,13 @@ impl BridgeIdentityStore {
     pub fn load_or_create(&self) -> Result<BridgeIdentity, AppError> {
         let path = self.dir.join(IDENTITY_FILE);
         if path.is_file() {
-            return read_json(&path);
+            let mut identity: BridgeIdentity = read_json(&path)?;
+            if identity.direct_secret_key_b64.is_empty() {
+                let direct_secret = iroh::SecretKey::generate();
+                identity.direct_secret_key_b64 = URL_SAFE_NO_PAD.encode(direct_secret.to_bytes());
+                write_private_json(&path, &identity)?;
+            }
+            return Ok(identity);
         }
 
         let identity = BridgeIdentity::create();
@@ -192,7 +213,7 @@ pub struct BridgeDeviceStore {
 impl BridgeDeviceStore {
     pub fn at_default_path() -> Self {
         Self {
-            dir: crate::core::paths::bridge_config_dir(),
+            dir: agentero_core::paths::bridge_config_dir(),
         }
     }
 
@@ -210,6 +231,9 @@ impl BridgeDeviceStore {
     }
 
     pub fn upsert(&self, device: BridgeDevice) -> Result<(), AppError> {
+        let _write = DEVICE_STORE_WRITE
+            .lock()
+            .map_err(|_| AppError::message("Bridge device store lock poisoned"))?;
         let mut devices = self.list()?;
         if let Some(existing) = devices
             .iter_mut()
@@ -223,6 +247,9 @@ impl BridgeDeviceStore {
     }
 
     pub fn revoke(&self, device_id: &str) -> Result<bool, AppError> {
+        let _write = DEVICE_STORE_WRITE
+            .lock()
+            .map_err(|_| AppError::message("Bridge device store lock poisoned"))?;
         let mut devices = self.list()?;
         let Some(device) = devices
             .iter_mut()
@@ -236,6 +263,9 @@ impl BridgeDeviceStore {
     }
 
     pub fn mark_seen(&self, device_id: &str) -> Result<bool, AppError> {
+        let _write = DEVICE_STORE_WRITE
+            .lock()
+            .map_err(|_| AppError::message("Bridge device store lock poisoned"))?;
         let mut devices = self.list()?;
         let Some(device) = devices
             .iter_mut()
@@ -369,6 +399,19 @@ impl BridgeClientProfileStore {
         profile.paired = true;
         self.save(&profile)
     }
+
+    pub fn save_host_endpoint(
+        &self,
+        endpoint_id: String,
+        relay_url: String,
+    ) -> Result<(), AppError> {
+        let Some(mut profile) = self.load()? else {
+            return Err(AppError::message("Bridge connection profile is missing"));
+        };
+        profile.host_endpoint_id = Some(endpoint_id);
+        profile.host_iroh_relay_url = Some(relay_url);
+        self.save(&profile)
+    }
 }
 
 fn decode_32(value: &str, label: &str) -> Result<[u8; 32], AppError> {
@@ -390,7 +433,7 @@ fn write_private_json<T: Serialize>(path: &Path, value: &T) -> Result<(), AppErr
         .parent()
         .ok_or_else(|| AppError::message("Bridge config path has no parent"))?;
     fs::create_dir_all(parent)?;
-    crate::core::fs::json_store_with(path, value, &crate::core::fs::AtomicOpts::OWNER_ONLY)
+    agentero_core::fs::json_store_with(path, value, &agentero_core::fs::AtomicOpts::OWNER_ONLY)
 }
 
 #[cfg(test)]
@@ -496,6 +539,8 @@ mod tests {
                 offer_url: "agentero://pair#offer=example".to_string(),
                 device_name: "iPhone".to_string(),
                 paired: false,
+                host_endpoint_id: None,
+                host_iroh_relay_url: None,
             })
             .expect("save profile");
         store.mark_paired().expect("mark profile paired");

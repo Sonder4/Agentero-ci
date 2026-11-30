@@ -15,14 +15,21 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use agentero_core::features::open_request::{
-    local_ui_screenshot_path, write_local_ui_request, UiIdleSpec, UiRequestPayload, UiSlideSpec,
-    UiWaitSpec, UI_ACTION_ASSERT, UI_ACTION_CHATGPT, UI_ACTION_SCREENSHOT, UI_ACTION_SCROLL,
+    local_ui_screenshot_path, write_local_ui_request, UiIdleSpec, UiPdfExportSpec,
+    UiRequestPayload, UiScreenshotSpec, UiSlideSpec, UiWaitSpec, UI_ACTION_ASSERT,
+    UI_ACTION_CHATGPT, UI_ACTION_PDF_EXPORT, UI_ACTION_SCREENSHOT, UI_ACTION_SCROLL,
     UI_ACTION_SLIDE, UI_ACTION_WAIT, UI_ACTION_WAIT_IDLE, UI_STATE_KEYS, UI_WAIT_MAX_MS,
 };
 
 /// Window ids `agentero ui window` may target (mirrors the desktop frontend's
 /// openable windows).
 const UI_WINDOWS: &[&str] = &["settings", "agent", "annotations"];
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum PdfExportFormat {
+    Translated,
+    Bilingual,
+}
 
 #[derive(Debug, Subcommand)]
 pub enum UiCmd {
@@ -143,6 +150,21 @@ pub enum UiCmd {
         /// Replace an existing output file.
         #[arg(long)]
         overwrite: bool,
+        /// Fail with window_minimized instead of restoring a minimized window first.
+        #[arg(long)]
+        no_restore: bool,
+    },
+    /// Save a ready translated or bilingual PDF to a new file in the open local Vault.
+    PdfExport {
+        #[arg(value_enum)]
+        format: PdfExportFormat,
+        /// Vault-relative PDF path with an existing parent directory.
+        #[arg(short = 'o', long, value_hint = ValueHint::FilePath)]
+        out: String,
+        #[arg(long)]
+        occurrence: Option<usize>,
+        #[arg(long, default_value = "main")]
+        window: String,
     },
     /// Operate the signed-in ChatGPT website in the open Agentero sidebar.
     Chatgpt {
@@ -395,7 +417,24 @@ pub fn run(cmd: UiCmd, globals: &GlobalOpts) -> Result<Value, CliError> {
             window,
             out,
             overwrite,
-        } => run_screenshot(window, out, overwrite),
+            no_restore,
+        } => run_screenshot(window, out, overwrite, UiScreenshotSpec { no_restore }),
+        UiCmd::PdfExport {
+            format,
+            out,
+            occurrence,
+            window,
+        } => {
+            let spec = UiPdfExportSpec {
+                out,
+                bilingual: matches!(format, PdfExportFormat::Bilingual),
+                occurrence,
+            };
+            let spec = serde_json::to_string(&spec).expect("PDF export spec serializes");
+            let request =
+                UiRequestPayload::local_action(UI_ACTION_PDF_EXPORT, Some(spec), window, None);
+            request_local(request, Duration::from_secs(120))
+        }
         UiCmd::Chatgpt {
             action,
             target,
@@ -513,6 +552,7 @@ fn run_screenshot(
     window: String,
     output: Option<PathBuf>,
     overwrite: bool,
+    spec: UiScreenshotSpec,
 ) -> Result<Value, CliError> {
     let output = match output {
         Some(path) => path,
@@ -542,7 +582,10 @@ fn run_screenshot(
     if !directory.is_dir() {
         return Err(CliError::usage("The output directory does not exist"));
     }
-    let request = UiRequestPayload::local_action(UI_ACTION_SCREENSHOT, None, window, None);
+    // A minimized window is restored by the Host unless `--no-restore`; the
+    // plain request carries no path so older apps still accept it.
+    let request =
+        UiRequestPayload::local_action(UI_ACTION_SCREENSHOT, spec.to_path(), window, None);
     let id = request.reference.clone().unwrap_or_default();
     let mut result = request_local(request, Duration::from_secs(20))?;
     let captured =
@@ -647,11 +690,30 @@ fn run_chatgpt(
 fn request_local(request: UiRequestPayload, timeout: Duration) -> Result<Value, CliError> {
     let path =
         write_local_ui_request(&request).map_err(|error| CliError::usage(error.to_string()))?;
+    let ack_timeout = (request.action == UI_ACTION_PDF_EXPORT).then_some(Duration::from_secs(10));
+    wait_for_local_response(&request, &path, timeout, ack_timeout)
+}
+
+fn wait_for_local_response(
+    request: &UiRequestPayload,
+    path: &Path,
+    timeout: Duration,
+    ack_timeout: Option<Duration>,
+) -> Result<Value, CliError> {
     let response_path = path.with_extension("response");
+    let accepted_path = path.with_extension("accepted");
     // The same id appears in the app log (`op … ui_action id=…`).
     let action_id = request.reference.clone().unwrap_or_default();
-    let deadline = Instant::now() + timeout;
+    let started = Instant::now();
+    let deadline = started + timeout;
+    let mut pending_until = ack_timeout.map(|timeout| started + timeout);
+    let mut accepted = false;
     while Instant::now() < deadline {
+        if pending_until.is_some() && accepted_path.is_file() {
+            accepted = true;
+            pending_until = None;
+            let _ = std::fs::remove_file(&accepted_path);
+        }
         match std::fs::read_to_string(&response_path) {
             Ok(body) => {
                 let _ = std::fs::remove_file(&response_path);
@@ -669,19 +731,52 @@ fn request_local(request: UiRequestPayload, timeout: Duration) -> Result<Value, 
                 return Ok(response);
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                std::thread::sleep(Duration::from_millis(50));
+                let now = Instant::now();
+                let remaining = pending_until
+                    .unwrap_or(deadline)
+                    .min(deadline)
+                    .saturating_duration_since(now);
+                if remaining.is_zero() {
+                    break;
+                }
+                std::thread::sleep(remaining.min(Duration::from_millis(50)));
             }
-            Err(error) => return Err(CliError::message(error.to_string())),
+            Err(error) => {
+                let _ = std::fs::remove_file(path);
+                return Err(CliError::message(error.to_string()));
+            }
         }
     }
-    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(path);
+    if accepted {
+        return Err(action_error(
+            "pdf_export_timeout",
+            format!("The window accepted the PDF export but did not finish within {} seconds. Check the destination and the action log before retrying.", timeout.as_secs()),
+            &action_id,
+        ));
+    }
     Err(action_error(
         "no_ack",
-        format!(
-            "Agentero did not acknowledge the action. Check that the app is running and the requested window is open. (action {action_id})"
-        ),
+        no_ack_message(request, &action_id),
         &action_id,
     ))
+}
+
+/// The `no_ack` message. A screenshot with options (`--no-restore`) is
+/// silently dropped by apps released before the options existed, so say so.
+fn no_ack_message(request: &UiRequestPayload, action_id: &str) -> String {
+    let mut message = format!(
+        "Agentero did not acknowledge the action. Check that the app is running and the requested window is open. (action {action_id})"
+    );
+    if request.action == UI_ACTION_SCREENSHOT && request.path.is_some() {
+        message.push_str(
+            " Older Agentero apps do not support --no-restore: update the app or drop the flag.",
+        );
+    }
+    if request.action == UI_ACTION_PDF_EXPORT {
+        message.push_str(" PDF export needs a compatible desktop Host and renderer. Restart the matching desktop build and check --window.");
+    }
+    message
 }
 
 /// A desktop failure reply as a CLI error. Extra `details` (e.g. the
@@ -727,6 +822,10 @@ const ACTION_ERROR_CODES: &[&str] = &[
     "window_hidden",
     "capture_failed",
     "capture_blank",
+    "pdf_export_unavailable",
+    "pdf_export_output_exists",
+    "pdf_export_failed",
+    "pdf_export_timeout",
     "unsupported_platform",
     "unsupported_action",
     "invalid_argument",
@@ -764,6 +863,82 @@ mod tests {
         Harness::try_parse_from(std::iter::once("ui").chain(args.iter().copied()))
             .expect("parses")
             .cmd
+    }
+
+    #[test]
+    fn pdf_export_requires_a_destination_and_preserves_window_and_format() {
+        let UiCmd::PdfExport {
+            format,
+            out,
+            window,
+            ..
+        } = parse(&[
+            "pdf-export",
+            "bilingual",
+            "--out",
+            "QA/双语.pdf",
+            "--window",
+            "doc-test",
+        ])
+        else {
+            panic!("expected PDF export");
+        };
+        assert!(matches!(format, PdfExportFormat::Bilingual));
+        assert_eq!(out, "QA/双语.pdf");
+        assert_eq!(window, "doc-test");
+        assert!(Harness::try_parse_from(["ui", "pdf-export", "translated"]).is_err());
+    }
+
+    #[test]
+    fn pdf_export_distinguishes_unacknowledged_and_unfinished_requests() {
+        let dir = tempfile::tempdir().unwrap();
+        let request = || {
+            UiRequestPayload::local_action(
+                UI_ACTION_PDF_EXPORT,
+                Some(r#"{"out":"result.pdf","bilingual":false}"#.into()),
+                "main".into(),
+                None,
+            )
+        };
+        let run = |accept, response: Option<&str>| {
+            let request = request();
+            let id = request.reference.as_deref().unwrap();
+            let path = dir.path().join(format!("{id}.request"));
+            std::fs::write(&path, serde_json::to_vec(&request).unwrap()).unwrap();
+            let accepted = path.with_extension("accepted");
+            if accept {
+                std::fs::write(&accepted, b"").unwrap();
+            }
+            if let Some(response) = response {
+                std::fs::remove_file(&path).unwrap();
+                std::fs::write(path.with_extension("response"), response).unwrap();
+            }
+            let result = wait_for_local_response(
+                &request,
+                &path,
+                Duration::from_millis(50),
+                Some(Duration::from_millis(5)),
+            );
+            assert!(!accepted.exists());
+            assert!(!path.exists());
+            result
+        };
+        let missing = run(false, None).unwrap_err();
+        assert_eq!(missing.code, "no_ack");
+        assert!(missing.message.contains("compatible desktop Host"));
+        assert_eq!(run(true, None).unwrap_err().code, "pdf_export_timeout");
+        assert_eq!(
+            run(
+                false,
+                Some(r#"{"error":"Window missing","code":"window_not_open"}"#)
+            )
+            .unwrap_err()
+            .code,
+            "window_not_open"
+        );
+        let ready = run(true, Some(r#"{"path":"result.pdf","bytes":25}"#)).unwrap();
+        assert_eq!(ready["bytes"], 25);
+        assert!(ready["actionId"].is_string());
     }
 
     #[test]
@@ -923,5 +1098,70 @@ mod tests {
     #[test]
     fn unknown_field_is_a_usage_error() {
         assert!(Harness::try_parse_from(["ui", "actions", "--fields", "secret"]).is_err());
+    }
+
+    #[test]
+    fn screenshot_restores_by_default_and_no_restore_opts_out() {
+        match parse(&["screenshot", "-o", "a.png"]) {
+            UiCmd::Screenshot {
+                window, no_restore, ..
+            } => {
+                assert_eq!(window, "main");
+                assert!(!no_restore);
+                // The default request carries no options, like before.
+                assert_eq!(UiScreenshotSpec { no_restore }.to_path(), None);
+            }
+            _ => panic!("expected screenshot"),
+        }
+        match parse(&["screenshot", "--window", "settings", "--no-restore"]) {
+            UiCmd::Screenshot {
+                window, no_restore, ..
+            } => {
+                assert_eq!(window, "settings");
+                assert!(no_restore);
+                assert_eq!(
+                    UiScreenshotSpec { no_restore }.to_path().as_deref(),
+                    Some(r#"{"noRestore":true}"#)
+                );
+            }
+            _ => panic!("expected screenshot"),
+        }
+        assert!(Harness::try_parse_from(["ui", "screenshot", "--no-restore=yes"]).is_err());
+    }
+
+    #[test]
+    fn no_ack_names_old_apps_only_for_screenshot_options() {
+        let shot = |spec: UiScreenshotSpec| {
+            UiRequestPayload::local_action(
+                UI_ACTION_SCREENSHOT,
+                spec.to_path(),
+                "main".into(),
+                None,
+            )
+        };
+        let plain = no_ack_message(&shot(UiScreenshotSpec::default()), "id-1");
+        assert_eq!(
+            plain,
+            "Agentero did not acknowledge the action. Check that the app is running and the requested window is open. (action id-1)"
+        );
+        let keep = no_ack_message(&shot(UiScreenshotSpec { no_restore: true }), "id-2");
+        assert!(
+            keep.starts_with("Agentero did not acknowledge the action."),
+            "{keep}"
+        );
+        assert!(keep.contains("(action id-2)"), "{keep}");
+        assert!(
+            keep.ends_with(
+                "Older Agentero apps do not support --no-restore: update the app or drop the flag."
+            ),
+            "{keep}"
+        );
+        let click = UiRequestPayload::local_action(
+            "click",
+            Some("settings.open".into()),
+            "main".into(),
+            None,
+        );
+        assert!(!no_ack_message(&click, "id-3").contains("--no-restore"));
     }
 }

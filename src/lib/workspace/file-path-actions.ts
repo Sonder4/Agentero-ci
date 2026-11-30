@@ -42,7 +42,7 @@ export async function openFilePathInTerminal(path: string): Promise<void> {
 	}
 }
 
-export function addFilePathToChat(path: string): void {
-	broadcastAgentAttachContext([path]);
+export function addFilePathToChat(path: string | string[]): void {
+	broadcastAgentAttachContext(typeof path === "string" ? [path] : path);
 	presentAgentComposer();
 }

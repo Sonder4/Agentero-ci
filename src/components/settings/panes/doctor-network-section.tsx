@@ -103,6 +103,7 @@ export function DoctorNetworkSection({
 			description={t("doctor.sectionHints.network")}
 			ok={issues === 0}
 			issueCount={issues}
+			pending={showShimmer}
 			action={
 				loading && endpoints.length > 0 ? (
 					<Loader2

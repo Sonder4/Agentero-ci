@@ -42,6 +42,8 @@ impl AgentRegistry {
         let migrated_zcode = migrate_legacy_zcode_agents(&mut state);
         let migrated_env = migrate_catalog_env_defaults(&mut state);
         let added_builtin = ensure_builtin_agents(&mut state);
+        let seeded_enabled = seed_enabled_agents(&mut state);
+        let renamed_claude = migrate_claude_code_name(&mut state);
         state.enabled = true;
         if valid
             && (migrated_codex
@@ -49,7 +51,9 @@ impl AgentRegistry {
                 || migrated_zcode
                 || removed_templates
                 || migrated_env
-                || added_builtin)
+                || added_builtin
+                || seeded_enabled
+                || renamed_claude)
         {
             if let Err(error) = file_lock
                 .as_ref()
@@ -231,6 +235,35 @@ impl AgentRegistry {
         guard.default_id = id;
         self.persist_state(&mut guard)?;
         Ok(guard.clone())
+    }
+
+    /// Settings → Agent → Common agents switch. `key` is [`agent_enable_key`]
+    /// (template id, or agent id for custom agents). Moves the default to the
+    /// first enabled agent when the default is switched off.
+    pub fn set_agent_enabled(&self, key: &str, enabled: bool) -> Result<(), AppError> {
+        let key = key.trim();
+        if key.is_empty() {
+            return Err(AppError::message("agent key is required"));
+        }
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| AppError::message("agent registry lock poisoned"))?;
+        let mut keys = guard.enabled_keys();
+        keys.retain(|existing| existing != key);
+        if enabled {
+            keys.push(key.to_string());
+        }
+        guard.enabled_agents = Some(keys);
+
+        #[allow(unused_mut)]
+        let mut candidates = guard.agents.clone();
+        #[cfg(feature = "desktop")]
+        candidates.push(crate::features::agent::managed_pi::descriptor());
+        move_default_to_enabled(&mut guard, &candidates);
+        self.persist_state(&mut guard)?;
+        log::info!(target: "agentero::agent", "agent enabled key={key} enabled={enabled}");
+        Ok(())
     }
 
     pub fn upsert(&self, req: UpsertAgentRequest) -> Result<AgentDescriptor, AppError> {
@@ -538,11 +571,13 @@ impl AgentRegistry {
         loop {
             let state = self.snapshot()?;
             let default_id = state.default_id.clone();
+            let enabled_keys = state.enabled_keys();
 
             let mut entries = Vec::new();
             let mut registered_new = false;
             for info in catalog_templates() {
                 let dismissed = state.dismissed_templates.contains(&info.id);
+                let enabled = enabled_keys.contains(&info.id);
                 let registered = state.agents.iter().find(|a| {
                     a.template.as_str() == info.id
                         || (a.command == info.command && a.args == info.args)
@@ -654,6 +689,7 @@ impl AgentRegistry {
 
                 entries.push(CatalogEntry {
                     dismissed,
+                    enabled,
                     template_id: info.id,
                     name: info.name,
                     description: info.description,
@@ -702,6 +738,7 @@ impl AgentRegistry {
                 proxy_url: state.proxy_url,
                 user_agent: state.user_agent,
                 user_agent_provider_ids: state.user_agent_provider_ids,
+                enabled_agents: enabled_keys,
             });
         }
     }
@@ -817,6 +854,181 @@ fn builtin_agent_descriptor() -> AgentDescriptor {
 }
 
 /// 确保内置 Agent 已注册，使其无需安装/探测即可出现在切换器。返回是否有变更。
+/// Registries written before the enable switch get the fixed defaults (Pi,
+/// Codex, Claude Code) — never "every installed agent". Returns whether the
+/// state changed and needs persisting.
+fn seed_enabled_agents(state: &mut AgentRegistryState) -> bool {
+    if state.enabled_agents.is_some() {
+        return false;
+    }
+    state.enabled_agents = Some(state.enabled_keys());
+    true
+}
+
+/// The Claude Code template was once named just "Claude"; rename saved rows
+/// that still carry the old catalog name (a user-chosen name is kept).
+fn migrate_claude_code_name(state: &mut AgentRegistryState) -> bool {
+    let mut changed = false;
+    for agent in &mut state.agents {
+        if agent.template == AgentTemplate::ClaudeAcp && agent.name == "Claude" {
+            agent.name = "Claude Code".into();
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// When the default agent is switched off, move the default to the first
+/// enabled agent (an available one first). `candidates` = registry agents plus
+/// the built-in Pi descriptor, which lives outside `state.agents`.
+fn move_default_to_enabled(state: &mut AgentRegistryState, candidates: &[AgentDescriptor]) {
+    let enabled: Vec<&AgentDescriptor> = candidates
+        .iter()
+        .filter(|agent| state.is_agent_enabled(agent))
+        .collect();
+    let default_enabled = state
+        .default_id
+        .as_ref()
+        .is_some_and(|id| enabled.iter().any(|agent| agent.id == *id));
+    if default_enabled {
+        return;
+    }
+    state.default_id = enabled
+        .iter()
+        .find(|agent| agent.available)
+        .or_else(|| enabled.first())
+        .map(|agent| agent.id.clone());
+}
+
+#[cfg(test)]
+mod enabled_agent_tests {
+    use super::{move_default_to_enabled, seed_enabled_agents};
+    use crate::features::agent::models::{
+        agent_enable_key, AgentDescriptor, AgentRegistryState, AgentTemplate,
+        DEFAULT_ENABLED_AGENTS,
+    };
+    use std::collections::HashMap;
+
+    fn agent(id: &str, template: AgentTemplate, available: bool) -> AgentDescriptor {
+        AgentDescriptor {
+            id: id.into(),
+            name: id.into(),
+            template,
+            command: id.into(),
+            args: Vec::new(),
+            env: HashMap::new(),
+            available,
+            last_error: None,
+            last_probe_ok: Some(available),
+            last_probe_agent_name: None,
+            last_probe_error: None,
+            last_probed_at: None,
+        }
+    }
+
+    /// The machine from the bug report: many agents installed and probed OK.
+    fn installed_everything() -> AgentRegistryState {
+        AgentRegistryState {
+            default_id: Some("catalog-dsh".into()),
+            agents: vec![
+                agent("catalog-codex-acp", AgentTemplate::CodexAcp, true),
+                agent("catalog-dsh", AgentTemplate::Dsh, true),
+                agent("builtin-zhihu", AgentTemplate::Zhihu, true),
+                agent("catalog-claude-acp", AgentTemplate::ClaudeAcp, true),
+                agent("catalog-opencode", AgentTemplate::Opencode, true),
+                agent("catalog-grok-build", AgentTemplate::GrokBuild, true),
+                agent("catalog-codebuddy", AgentTemplate::Codebuddy, true),
+            ],
+            ..AgentRegistryState::default()
+        }
+    }
+
+    #[test]
+    fn defaults_are_pi_codex_and_claude_code() {
+        assert_eq!(
+            DEFAULT_ENABLED_AGENTS,
+            ["builtin-pi", "codex-acp", "claude-acp"]
+        );
+        let state = AgentRegistryState::default();
+        assert_eq!(state.enabled_keys(), DEFAULT_ENABLED_AGENTS);
+    }
+
+    #[test]
+    fn migration_seeds_defaults_not_every_installed_agent() {
+        let mut state = installed_everything();
+        assert!(state.enabled_agents.is_none());
+        assert!(seed_enabled_agents(&mut state));
+        assert_eq!(
+            state.enabled_agents.as_deref(),
+            Some(&DEFAULT_ENABLED_AGENTS.map(String::from)[..])
+        );
+        let enabled: Vec<&str> = state
+            .agents
+            .iter()
+            .filter(|a| state.is_agent_enabled(a))
+            .map(|a| a.id.as_str())
+            .collect();
+        assert_eq!(enabled, ["catalog-codex-acp", "catalog-claude-acp"]);
+        // Seeding runs once: a user's later choice is never overwritten.
+        state.enabled_agents = Some(vec!["dsh".into()]);
+        assert!(!seed_enabled_agents(&mut state));
+        assert_eq!(
+            state.enabled_agents.as_deref(),
+            Some(&["dsh".to_string()][..])
+        );
+    }
+
+    #[test]
+    fn registry_without_the_field_deserializes_as_unseeded() {
+        let state: AgentRegistryState =
+            serde_json::from_str(r#"{"enabled":true,"agents":[]}"#).unwrap();
+        assert!(state.enabled_agents.is_none());
+        assert_eq!(state.enabled_keys(), DEFAULT_ENABLED_AGENTS);
+    }
+
+    #[test]
+    fn enable_key_is_template_for_catalog_and_id_for_custom() {
+        assert_eq!(
+            agent_enable_key(&agent("catalog-claude-acp", AgentTemplate::ClaudeAcp, true)),
+            "claude-acp"
+        );
+        // Legacy ids still map to their template.
+        assert_eq!(
+            agent_enable_key(&agent("codex-1a2b", AgentTemplate::CodexAcp, true)),
+            "codex-acp"
+        );
+        assert_eq!(
+            agent_enable_key(&agent("builtin-pi", AgentTemplate::BuiltinPi, true)),
+            "builtin-pi"
+        );
+        assert_eq!(
+            agent_enable_key(&agent("custom-9", AgentTemplate::Custom, true)),
+            "custom-9"
+        );
+    }
+
+    #[test]
+    fn disabled_default_moves_to_first_enabled_available_agent() {
+        let mut state = installed_everything();
+        seed_enabled_agents(&mut state);
+        let mut candidates = state.agents.clone();
+        // Built-in Pi switched off in its own settings: skipped while others work.
+        candidates.push(agent("builtin-pi", AgentTemplate::BuiltinPi, false));
+        move_default_to_enabled(&mut state, &candidates);
+        assert_eq!(state.default_id.as_deref(), Some("catalog-codex-acp"));
+
+        // An enabled default is left alone.
+        state.default_id = Some("catalog-claude-acp".into());
+        move_default_to_enabled(&mut state, &candidates);
+        assert_eq!(state.default_id.as_deref(), Some("catalog-claude-acp"));
+
+        // Nothing enabled → no default.
+        state.enabled_agents = Some(Vec::new());
+        move_default_to_enabled(&mut state, &candidates);
+        assert_eq!(state.default_id, None);
+    }
+}
+
 fn ensure_builtin_agents(state: &mut AgentRegistryState) -> bool {
     match state.agents.iter_mut().find(|a| a.id == ZHIHU_AGENT_ID) {
         Some(existing) => {

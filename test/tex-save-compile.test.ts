@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const readVaultFileMock = vi.hoisted(() => vi.fn());
 const writeVaultFileMock = vi.hoisted(() => vi.fn());
+const readVaultSnapshotMock = vi.hoisted(() => vi.fn());
 const localFileToArrayBufferMock = vi.hoisted(() => vi.fn());
 const compileTexFileMock = vi.hoisted(() => vi.fn());
 const ensureTexEnginesMock = vi.hoisted(() => vi.fn());
@@ -21,6 +22,10 @@ vi.mock("@/lib/vault", async (importOriginal) => {
 		writeVaultFile: writeVaultFileMock,
 	};
 });
+vi.mock("@/lib/vault/fs", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/vault/fs")>()),
+	readVaultFileSnapshot: readVaultSnapshotMock,
+}));
 
 vi.mock("@/lib/paper", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/paper")>();
@@ -51,7 +56,7 @@ vi.mock("@/lib/workspace/tex-compile", async (importOriginal) => {
 	};
 });
 
-import { notifyError } from "@/lib/core/notify";
+import { notifyError, notifyWarning } from "@/lib/core/notify";
 import {
 	DEFAULT_TEX_SETTINGS,
 	setTexProjectRoot,
@@ -127,6 +132,52 @@ describe("persistTextFile (autosave) never compiles", () => {
 		);
 		await flushMicrotasks();
 		expect(compileTexFileMock).not.toHaveBeenCalled();
+	});
+
+	it("keeps a paired draft when the Host file changes between reading and writing", async () => {
+		const vault = "remote:bridge-tablet-tests";
+		const path = vault + "/thesis/main.tex";
+		vaultStore.setState({ vaultPath: vault });
+		readVaultSnapshotMock
+			.mockReset()
+			.mockResolvedValueOnce({ content: SEED, version: "v1" });
+		writeVaultFileMock.mockRejectedValueOnce(
+			Object.assign(new Error("Save rejected"), {
+				code: "vault_write_conflict",
+			}),
+		);
+		vi.mocked(notifyWarning).mockClear();
+		await expect(persistTextFile(path, "tablet draft", SEED)).resolves.toBe(
+			false,
+		);
+		expect(writeVaultFileMock).toHaveBeenCalledExactlyOnceWith(
+			path,
+			"tablet draft",
+			{ expectedVersion: "v1" },
+		);
+		expect(notifyWarning).toHaveBeenCalledOnce();
+		expect(readVaultSnapshotMock).toHaveBeenCalledExactlyOnceWith(path);
+	});
+
+	it("surfaces a non-conflict Host error without reading the file again", async () => {
+		const vault = "remote:bridge-tablet-tests";
+		const path = vault + "/thesis/main.tex";
+		vaultStore.setState({ vaultPath: vault });
+		readVaultSnapshotMock
+			.mockReset()
+			.mockResolvedValueOnce({ content: SEED, version: "v1" });
+		writeVaultFileMock.mockRejectedValueOnce(
+			Object.assign(new Error("Unsupported operation"), {
+				code: "bridge_unsupported",
+			}),
+		);
+		vi.mocked(notifyWarning).mockClear();
+		await expect(persistTextFile(path, "tablet draft", SEED)).resolves.toBe(
+			false,
+		);
+		expect(notifyError).toHaveBeenCalledWith("Unsupported operation");
+		expect(notifyWarning).not.toHaveBeenCalled();
+		expect(readVaultSnapshotMock).toHaveBeenCalledExactlyOnceWith(path);
 	});
 });
 

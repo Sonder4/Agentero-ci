@@ -6,7 +6,7 @@ import {
 	events,
 } from "@/lib/core/bindings";
 import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { isTabletWorkspace, isTauri } from "@/lib/core/tauri";
 import {
 	isPaperTreeLabelMode,
 	isPaperTreeSortMode,
@@ -20,6 +20,7 @@ import {
 	isParserBackend,
 	type LayoutSettings,
 } from "@/lib/pdf/layout/settings";
+import { adoptLegacyDisplayMode } from "@/lib/pdf/view-mode";
 import {
 	clampEditorLineHeight,
 	clampMarkdownMaxWidth,
@@ -46,6 +47,7 @@ import {
 	isConfigReminderId,
 	isDecisionProviderId,
 	isPaperNoteMode,
+	isPdfCommentDisplay,
 	isPdfScrollStrategy,
 	isPdfSpreadMode,
 	isPdfTranslateTabMode,
@@ -159,6 +161,10 @@ export async function ensureSettingsLoaded(): Promise<AppSettings> {
 					if (legacy) {
 						const base = next;
 						next = normalizeSettings(legacy);
+						await persistToHost(next, base);
+					} else if (isTabletWorkspace()) {
+						const base = next;
+						next = { ...next, theme: "dark" };
 						await persistToHost(next, base);
 					}
 				}
@@ -449,6 +455,12 @@ function normalizePartial(
 	}
 	if (!isPdfTranslateTabMode(merged.pdfTranslateTab)) {
 		merged.pdfTranslateTab = DEFAULT_SETTINGS.pdfTranslateTab;
+	}
+	if (typeof parsed.pdfSentenceHover !== "boolean") {
+		merged.pdfSentenceHover = DEFAULT_SETTINGS.pdfSentenceHover;
+	}
+	if (!isPdfCommentDisplay(merged.pdfCommentDisplay)) {
+		merged.pdfCommentDisplay = DEFAULT_SETTINGS.pdfCommentDisplay;
 	}
 	merged.libraryColumns = normalizeLibraryColumns(merged.libraryColumns);
 	if (typeof parsed.autoPaperReader !== "boolean") {
@@ -827,6 +839,10 @@ function normalizeTranslateSettings(
 	) {
 		base.displayMode = raw.displayMode as TranslationDisplayMode;
 	}
+	// The reading view moved from this global setting to a per-paper PDF
+	// toolbar switch. Carry the saved value over once so an existing reader
+	// keeps their 译文 / 对照 habit; later switches win.
+	adoptLegacyDisplayMode(raw.displayMode as TranslationDisplayMode | undefined);
 	if (
 		raw.dualPaneSource &&
 		DUAL_PANE_SOURCES.includes(raw.dualPaneSource as DualPaneSource)

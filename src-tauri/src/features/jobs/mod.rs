@@ -2026,6 +2026,12 @@ pub fn spawn_parse_body_after_assets(
     path_rel: &str,
     force: bool,
 ) {
+    // Android cannot parse PDF bodies locally; the paired computer does. One
+    // guard here covers every caller (import batch, Zotero migration,
+    // connectors) instead of queueing a job that can only fail.
+    if !agentero_core::features::paper::import::preparation::PARSE_BODY_RUNS_LOCALLY {
+        return;
+    }
     let Some(app) = app else {
         return;
     };

@@ -49,6 +49,14 @@ android {
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
+            // Test tablets carry a release-signed APK. Signing the debug build
+            // with the same key lets `adb install -r` overwrite it instead of
+            // failing on INSTALL_FAILED_UPDATE_INCOMPATIBLE (uninstalling would
+            // wipe the app's data). No keystore.properties keeps the default
+            // debug certificate.
+            if (keystoreProperties.getProperty("storeFile") != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             packaging {                jniLibs.keepDebugSymbols.add("*/arm64-v8a/*.so")
                 jniLibs.keepDebugSymbols.add("*/armeabi-v7a/*.so")
                 jniLibs.keepDebugSymbols.add("*/x86/*.so")

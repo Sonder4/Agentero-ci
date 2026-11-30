@@ -1,10 +1,16 @@
-use crate::core::error::AppError;
+use agentero_core::error::AppError;
 use futures_util::{SinkExt, StreamExt};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::{connect_async, MaybeTlsStream};
 use url::Url;
+
+/// Re-exported so callers can drive the Bridge loops over any byte stream
+/// (tests use an in-memory duplex) without depending on tungstenite directly.
+pub use tokio_tungstenite::tungstenite::protocol::Role;
+pub use tokio_tungstenite::tungstenite::Message;
+pub use tokio_tungstenite::WebSocketStream;
 
 pub type RelaySocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -30,14 +36,23 @@ pub async fn connect_relay(url: Url) -> Result<RelaySocket, AppError> {
     Ok(socket)
 }
 
-pub async fn send_text(socket: &mut RelaySocket, value: impl Into<String>) -> Result<(), AppError> {
+pub async fn send_text<S>(
+    socket: &mut WebSocketStream<S>,
+    value: impl Into<String>,
+) -> Result<(), AppError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     socket
         .send(Message::Text(value.into().into()))
         .await
         .map_err(|error| AppError::message(format!("Relay write failed: {error}")))
 }
 
-pub async fn send_binary(socket: &mut RelaySocket, value: Vec<u8>) -> Result<(), AppError> {
+pub async fn send_binary<S>(socket: &mut WebSocketStream<S>, value: Vec<u8>) -> Result<(), AppError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     socket
         .send(Message::Binary(value.into()))
         .await
@@ -46,7 +61,10 @@ pub async fn send_binary(socket: &mut RelaySocket, value: Vec<u8>) -> Result<(),
 
 /// Reads the next application frame. WebSocket ping/pong is answered here so
 /// every Bridge loop gets transport-level keepalive behavior automatically.
-pub async fn next_frame(socket: &mut RelaySocket) -> Result<RelayFrame, AppError> {
+pub async fn next_frame<S>(socket: &mut WebSocketStream<S>) -> Result<RelayFrame, AppError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     loop {
         let Some(message) = socket.next().await else {
             return Ok(RelayFrame::Close);

@@ -1,9 +1,14 @@
 import {
+	bridgeRelativePath,
+	currentBridgeVault,
+	isBridgeVaultPath,
+} from "@/lib/bridge/vault-scope";
+import {
 	commands,
 	type PaperRecord_Serialize as PaperRecordWire,
 } from "@/lib/core/bindings";
 import { callApi, callApiResult } from "@/lib/core/ipc";
-import { toVaultRelative } from "@/lib/core/path";
+import { joinPath, toVaultRelative } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import { arxivUrls } from "@/lib/paper/arxiv";
 import { adoptLibraryCodeRepo } from "@/lib/paper/library-store";
@@ -46,7 +51,7 @@ export type PaperOpenBundle = {
 
 /**
  * Bundle local paper-open data from Host in one round trip.
- * Remote vaults intentionally fall back to existing remote helpers.
+ * SSH Vaults fall back to their existing file and catalog helpers.
  */
 export async function loadPaperOpenBundle(
 	paperDir: string,
@@ -58,10 +63,15 @@ export async function loadPaperOpenBundle(
 		const { isRemoteVaultHandle } = await import(
 			"@/lib/vault/remote/remote-vault"
 		);
-		if (isRemoteVaultHandle(vaultRoot)) return null;
-		void callApiResult(() =>
-			commands.jobFocusPaper({ vaultPath: vaultRoot, path }),
-		).catch(() => undefined);
+		const bridge = isBridgeVaultPath(vaultRoot)
+			? currentBridgeVault(vaultRoot)
+			: null;
+		if (isRemoteVaultHandle(vaultRoot) && !bridge) return null;
+		if (!bridge) {
+			void callApiResult(() =>
+				commands.jobFocusPaper({ vaultPath: vaultRoot, path }),
+			).catch(() => undefined);
+		}
 		const data = await callApiResult(() =>
 			commands.paperOpenBundle({ vaultPath: vaultRoot, path }),
 		);
@@ -72,7 +82,10 @@ export async function loadPaperOpenBundle(
 			paper,
 			pathRel: data.pathRel,
 			notesSeed: data.notesSeed ?? undefined,
-			pdfPath: data.pdfPath ?? undefined,
+			pdfPath:
+				data.pdfPath && bridge
+					? joinPath(bridge.handle, bridgeRelativePath(data.pdfPath, bridge))
+					: (data.pdfPath ?? undefined),
 			hasTex: data.hasTex,
 			hasPaperMd: data.hasPaperMd,
 		};
@@ -101,7 +114,7 @@ export async function loadPaperMetadata(
 		const { isRemoteVaultHandle, remotePaperGet, remoteSessionIdFromHandle } =
 			await import("@/lib/vault/remote/remote-vault");
 		let record: PaperRecordWire | null = null;
-		if (isRemoteVaultHandle(vaultRoot)) {
+		if (isRemoteVaultHandle(vaultRoot) && !isBridgeVaultPath(vaultRoot)) {
 			const sessionId = remoteSessionIdFromHandle(vaultRoot);
 			if (sessionId) {
 				record = (await remotePaperGet(sessionId, {

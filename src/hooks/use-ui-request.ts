@@ -55,7 +55,13 @@ async function ensureVault(vaultPath: string): Promise<boolean> {
 	);
 }
 
-async function dispatch(payload: UiRequestPayload): Promise<void> {
+/**
+ * Run one UI request in this window. The tablet's settings live in the main
+ * window, so they call this directly instead of emitting to "main".
+ */
+export async function dispatchUiRequest(
+	payload: UiRequestPayload,
+): Promise<void> {
 	const vaultPath = payload.vaultPath?.trim();
 	const rel = payload.path?.trim();
 
@@ -145,7 +151,7 @@ export function useUiRequest(): void {
 						const request = await takePendingUiRequest();
 						if (!request || cancelled) return;
 						try {
-							await dispatch(request);
+							await dispatchUiRequest(request);
 						} catch (error) {
 							notifyError(errorText(error));
 						}

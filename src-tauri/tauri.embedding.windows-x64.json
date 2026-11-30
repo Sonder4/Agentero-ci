@@ -1,0 +1,14 @@
+{
+  "bundle": {
+    "resources": [
+      "pdfium/*",
+      "adapters/**/*",
+      "skills/**/*",
+      "../templates/vault/.agents/skills/**/*",
+      "rtex/tex/**/*",
+      "dictionary/*",
+      "../resources/plugins/**/*",
+      "embedding-runtime/b11474/**/*"
+    ]
+  }
+}

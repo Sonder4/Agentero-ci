@@ -3,7 +3,8 @@
  */
 
 import i18n from "@/i18n";
-import { errorText } from "@/lib/core/error";
+import { isBridgeVaultPath } from "@/lib/bridge/vault-scope";
+import { errorCode, errorText } from "@/lib/core/error";
 import {
 	notifyError,
 	notifyReminder,
@@ -21,6 +22,7 @@ import {
 	vaultRelativePath,
 	writeVaultFile,
 } from "@/lib/vault";
+import { readVaultFileSnapshot } from "@/lib/vault/fs";
 import { primeSeedCache } from "@/lib/vault/seed-cache";
 import { getVaultPath } from "@/lib/vault/store";
 import { applyWikiPaths } from "@/lib/wiki/api";
@@ -375,8 +377,13 @@ function persistTextLike(
 				// do NOT silently overwrite — keep the user's in-memory edit and warn.
 				// A body this window wrote is not that external edit, even when the
 				// editor snapshot is still the pre-index text.
+				let expectedVersion: string | undefined;
 				try {
-					const disk = await readVaultFile(path);
+					const snapshot = isBridgeVaultPath(path)
+						? await readVaultFileSnapshot(path)
+						: null;
+					const disk = snapshot?.content ?? (await readVaultFile(path));
+					expectedVersion = snapshot?.version ?? undefined;
 					const ownWrite = lastOwnWriteByPath.get(normalizedPath);
 					if (
 						isResearchTablePath(path)
@@ -413,10 +420,29 @@ function persistTextLike(
 						return false;
 					}
 				} catch (error) {
-					if (isResearchTablePath(path)) throw error;
+					if (isBridgeVaultPath(path) || isResearchTablePath(path)) throw error;
 					// Missing/unreadable file → no conflict to guard against.
 				}
-				await writeVaultFile(path, content);
+				if (expectedVersion) {
+					try {
+						await writeVaultFile(path, content, { expectedVersion });
+					} catch (error) {
+						if (errorCode(error) !== "vault_write_conflict") throw error;
+						if (writer) {
+							setTabs((tabs) =>
+								tabs.map((tab) =>
+									tab.id === writerId
+										? { ...tab, markdownConflict: true }
+										: tab,
+								),
+							);
+							promptMarkdownConflict(path, writerId);
+						} else {
+							notifyWarning(i18n.t("mobile:bridgeErrors.writeConflict"));
+						}
+						return false;
+					}
+				} else await writeVaultFile(path, content);
 				lastOwnWriteByPath.set(normalizedPath, { content, writerId });
 				// Advance the seed and remember the body before any await. Wiki
 				// indexing yields long enough for the watcher echo to land; if the

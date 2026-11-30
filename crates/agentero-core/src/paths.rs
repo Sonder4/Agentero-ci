@@ -4,7 +4,7 @@
 //! | Kind | Env | Default (Unix) | Contents |
 //! |------|-----|----------------|----------|
 //! | config | `$XDG_CONFIG_HOME` | `~/.config` | `agentero/settings.json`, `agents.json`, `plugins.json` |
-//! | cache | `$XDG_CACHE_HOME` | `~/.cache` | remote work mirrors, PDF blobs |
+//! | cache | `$XDG_CACHE_HOME` | `~/.cache` | remote work mirrors, PDF blobs, Wiki index cache |
 //! | data | `$XDG_DATA_HOME` | `~/.local/share` | `usage.sqlite` (device-local activity), `feeds.sqlite` |
 //! | state | `$XDG_STATE_HOME` | `~/.local/state` | reserved |
 //!
@@ -198,6 +198,21 @@ pub fn agentero_cache_dir() -> PathBuf {
 /// `$XDG_DATA_HOME/agentero` (created on demand by callers).
 pub fn agentero_data_dir() -> PathBuf {
     xdg_data_home().join("agentero")
+}
+
+/// Machine-local app data that must never roam with a user profile:
+/// `%LOCALAPPDATA%\agentero` on Windows. Elsewhere, and whenever
+/// `XDG_DATA_HOME` is set, the same as [`agentero_data_dir`].
+pub fn agentero_local_data_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if env_dir("XDG_DATA_HOME").is_none() {
+            if let Some(dir) = dirs::data_local_dir() {
+                return dir.join("agentero");
+            }
+        }
+    }
+    agentero_data_dir()
 }
 
 /// Device-local activity log: `…/agentero/usage.sqlite`.

@@ -1,5 +1,6 @@
 use crate::app::command_util::try_vault_ok;
 use crate::core::error::{map_err, ApiResult, AppError};
+use agentero_core::features::paper::import::preparation::PARSE_BODY_RUNS_LOCALLY;
 use serde::{Deserialize, Serialize};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -218,6 +219,14 @@ pub async fn job_parse_body_enqueue(
     args: JobParseBodyEnqueueArgs,
 ) -> Result<ApiResult<JobSnapshot>, String> {
     let (vault, path) = try_job_paper!(args);
+    // Android stubs liteparse out and the paired computer produces PAPER.md:
+    // refuse up front (the tablet maps this text to "connect your computer")
+    // instead of queueing a job that can only fail.
+    if !PARSE_BODY_RUNS_LOCALLY {
+        return Ok(map_err(AppError::message(
+            "PDF body parsing runs on the paired desktop host",
+        )));
+    }
     if let Some(snapshot) = deferred_if_recognizing(
         &center,
         &vault,
@@ -302,13 +311,15 @@ pub async fn job_reconcile_paper(
     caps.invalidate(&vault, &path);
     let paper_caps = caps.caps_for(&vault, &path);
     let mut enqueued = Vec::new();
-    if paper_caps.needs_paper_md()
-        || crate::features::paper::catalog::papers::get_by_path(&vault, &path)
-            .ok()
-            .flatten()
-            .is_some_and(|paper| {
-                agentero_core::features::paper::source::needs_preparation(&vault, &paper)
-            })
+    // Android: no local body parse (see `PARSE_BODY_RUNS_LOCALLY`).
+    if PARSE_BODY_RUNS_LOCALLY
+        && (paper_caps.needs_paper_md()
+            || crate::features::paper::catalog::papers::get_by_path(&vault, &path)
+                .ok()
+                .flatten()
+                .is_some_and(|paper| {
+                    agentero_core::features::paper::source::needs_preparation(&vault, &paper)
+                }))
     {
         enqueued.push(
             enqueue_backfill(&app, &center, parse_lane(None), |lane| {
@@ -382,6 +393,11 @@ pub async fn job_backfill_enqueue(
             }
             Err(error) => return Ok(map_err(error)),
         }
+    }
+    // Android queues no backfill job (body parse or source download); the
+    // preview offers none there either, so this is only a guard.
+    if !PARSE_BODY_RUNS_LOCALLY {
+        return Ok(ApiResult::ok(0));
     }
     let mut enqueued = 0;
     for path in paths {
@@ -1264,6 +1280,32 @@ pub enum ParseResultScope {
     All,
 }
 
+/// A re-parse that includes PAPER.md cannot run where body parsing is not
+/// local (Android); it must be refused before any result is deleted.
+fn reparse_needs_host(scope: &ParseResultScope, parse_body_locally: bool) -> bool {
+    !parse_body_locally && matches!(scope, ParseResultScope::Paper | ParseResultScope::All)
+}
+
+#[cfg(test)]
+mod reparse_host_only_tests {
+    use super::{reparse_needs_host, ParseResultScope};
+
+    #[test]
+    fn body_reparse_is_refused_only_without_local_parsing() {
+        assert!(reparse_needs_host(&ParseResultScope::Paper, false));
+        assert!(reparse_needs_host(&ParseResultScope::All, false));
+        // Layout-only re-parse still runs on the tablet.
+        assert!(!reparse_needs_host(&ParseResultScope::Layout, false));
+        for scope in [
+            ParseResultScope::Layout,
+            ParseResultScope::Paper,
+            ParseResultScope::All,
+        ] {
+            assert!(!reparse_needs_host(&scope, true));
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ClearParseResultsArgs {
@@ -1424,6 +1466,15 @@ pub async fn clear_and_reparse(
 ) -> Result<ApiResult<ClearAndReparseResult>, String> {
     let vault = try_vault_ok!(&args.vault_path);
 
+    // Android cannot rebuild PAPER.md locally. Refuse before anything is
+    // deleted, with the same host-only text as `job_parse_body_enqueue`, so
+    // the tablet asks for the computer instead of reporting "0 re-parsed".
+    if reparse_needs_host(&args.scope, PARSE_BODY_RUNS_LOCALLY) {
+        return Ok(map_err(AppError::message(
+            "PDF body parsing runs on the paired desktop host",
+        )));
+    }
+
     let (papers_scanned, files_removed, affected_paths) =
         match clear_parse_results_core(&args.vault_path, args.scope, &caps, &app, &center).await {
             Ok(result) => result,
@@ -1455,7 +1506,10 @@ pub async fn clear_and_reparse(
             }
             layout_enqueued += 1;
         }
-        if matches!(args.scope, ParseResultScope::Paper | ParseResultScope::All) {
+        // Android: no local body parse; `paper_enqueued` stays 0.
+        if PARSE_BODY_RUNS_LOCALLY
+            && matches!(args.scope, ParseResultScope::Paper | ParseResultScope::All)
+        {
             enqueue_backfill(&app, &center, JobLane::Idle, |lane| {
                 center.enqueue_parse_body(&vault, &path, lane, true, None)
             })

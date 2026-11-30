@@ -188,7 +188,7 @@ function SegmentView({
 			if (open && segment.band)
 				return <BandImage pdf={work} band={segment.band} tone="plain" />;
 			return (
-				<div className="my-1 flex items-center gap-2 px-4 text-[11px] text-neutral-400">
+				<div className="my-1 flex items-center gap-2 px-4 text-caption text-neutral-400">
 					<span className="h-px flex-1 bg-neutral-200" />
 					{segment.band ? (
 						<button
@@ -343,7 +343,7 @@ function ChangeView({
 				>
 					<ChevronRight aria-hidden />
 				</IconButton>
-				<span className="ml-1 min-w-0 flex-1 truncate font-mono text-[11px] text-neutral-500">
+				<span className="ml-1 min-w-0 flex-1 truncate font-mono text-caption text-neutral-500">
 					{hunk.section ? `§ ${hunk.section} · ` : ""}
 					{hunk.path}:{lines}
 					{hunk.created ? ` · ${t("writing.review.created")}` : ""}
@@ -351,7 +351,7 @@ function ChangeView({
 				{hunk.decision !== "pending" ? (
 					<span
 						className={cn(
-							"shrink-0 text-[11px]",
+							"shrink-0 text-caption",
 							hunk.decision === "accepted"
 								? "text-emerald-700"
 								: "text-red-600",

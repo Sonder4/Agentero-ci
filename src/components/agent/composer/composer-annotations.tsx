@@ -250,7 +250,7 @@ function SelectionReferenceCard({
 						color={appearance.color ?? DEFAULT_HIGHLIGHT_COLOR}
 						showSwatch={selection.origin === "pdf"}
 						selectable
-						textClassName="text-[13px]"
+						textClassName="text-sm"
 					/>
 				</div>
 			</div>

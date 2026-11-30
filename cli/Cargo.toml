@@ -1,6 +1,6 @@
 [package]
 name = "agentero-cli"
-version = "0.16.2"
+version = "0.16.11"
 edition = "2021"
 description = "Headless Agentero CLI for Vault / Catalog (no BYOA)"
 authors = ["you"]
@@ -18,11 +18,15 @@ path = "src/main.rs"
 # Tauri-free domain services (catalog, vault, import, wiki, feeds, zotero, …).
 agentero-core = { path = "../crates/agentero-core" }
 agentero-mcp = { path = "../crates/agentero-mcp" }
-clap = { version = "4", features = ["derive", "env"] }
+agentero-plugin-host = { path = "../crates/agentero-plugin-host" }
+agentero-plugin-service = { path = "../crates/agentero-plugin-service" }
+clap = { version = "4", features = ["derive", "env", "string"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+chrono = { workspace = true }
 base64 = "0.22"
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 dirs = { workspace = true }
 tempfile = { workspace = true }
 toml = "0.8"

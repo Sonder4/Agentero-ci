@@ -37,6 +37,16 @@
 		"attachFailed": "Could not attach the excerpt. Open a ChatGPT chat and try again, or copy the excerpt.",
 		"attachUnconfirmed": "Check the ChatGPT input for the attachment before trying again."
 	},
+	"chatgptExport": {
+		"manual": "Export to Markdown",
+		"auto": "Auto-export ChatGPT conversations",
+		"autoHint": "Automatically save completed ChatGPT replies to this Vault while the sidebar is open",
+		"localVault": "Open a local Vault to export ChatGPT conversations",
+		"noConversation": "Open a ChatGPT conversation and wait for the reply to finish.",
+		"failed": "Could not export the ChatGPT conversation.",
+		"invalidFolder": "The ChatGPT export folder must be a local directory inside this Vault.",
+		"saved": "ChatGPT conversation saved to Markdown."
+	},
 	"commands": {
 		"catApp": "App",
 		"catView": "View",
@@ -84,6 +94,7 @@
 		"magicSource": "Magic pen on the LaTeX selection"
 	},
 	"titlebar": {
+		"exitImmersive": "Exit immersive reading",
 		"windowMinimize": "Minimize",
 		"windowMaximize": "Maximize",
 		"windowRestore": "Restore down",
@@ -183,6 +194,8 @@
 		"remotePaperUnavailable": "This remote paper preview is no longer available."
 	},
 	"vault": {
+		"pairedWriteUnsupported": "This file operation is unavailable in a paired vault.",
+		"pairedCompileTimeout": "The desktop did not report a build result. Check the connection and compile again.",
 		"openDesktopOnly": "Open vault is only available in the Tauri app.",
 		"remoteNoAutoLinkRepair": "Automatic link repair is unavailable for remote vaults.",
 		"externalRename": {
@@ -238,7 +251,28 @@
 		"runTauriPrefix": "Run the app with",
 		"runTauriSuffix": "to open a vault.",
 		"skillsSeeded": "Installed {{count}} new skill(s): {{names}}",
-		"skillsUpdated": "Updated {{count}} bundled skill(s): {{names}}"
+		"skillsUpdated": "Updated {{count}} bundled skill(s): {{names}}",
+		"storage": {
+			"permissionPermanent": "Storage access is blocked. Allow it in system settings.",
+			"permissionDenied": "Storage access was denied.",
+			"permissionRevoked": "Access to this folder was revoked. Grant access again.",
+			"sharedUnavailable": "Shared storage is unavailable on this device.",
+			"importFailed": "Could not import the folder: {{message}}",
+			"unsupported": "This storage location is not supported.",
+			"unknown": "Storage operation failed: {{message}}",
+			"restoredNoAccess": "Agentero no longer has access to the last vault: {{path}}",
+			"openSettings": "Open settings",
+			"grantAccess": "Grant access",
+			"orphanedVault": "The source folder of this imported vault is missing: {{path}}",
+			"reimport": "Import again",
+			"moveDirty": "Save or close unsaved files before moving the vault.",
+			"moved": "Vault moved to {{path}}.",
+			"deleteOriginal": "Delete original",
+			"deletedOriginal": "Original vault deleted.",
+			"sourceShared": "Shared storage",
+			"sourceImported": "Imported",
+			"sourcePrivate": "App storage"
+		}
 	},
 	"confirm": {
 		"createNote": "「{{target}}」 does not exist.\n\nCreate {{path}}?"
@@ -282,6 +316,11 @@
 		"layoutAnalysis": "Parse figures, tables, and text",
 		"layoutTranslate": "Translate full text",
 		"layoutTranslateComplete": "Complete translation",
+		"layoutTranslatePrepareItems": "Preparing items",
+		"layoutTranslateRun": "Translating",
+		"layoutTranslateFormulas": "Preparing formulas",
+		"layoutTranslateWritePdf": "Writing PDF",
+		"layoutTranslatePartial": "{{translated}}/{{total}} translated, {{pending}} still missing",
 		"pdfParse": "Parse PDF body",
 		"parseRefs": "Parse references",
 		"openLayoutSettings": "Open analysis settings",
@@ -330,6 +369,18 @@
 		"failed": "Plugin operation failed",
 		"loaded": "Development plugin loaded",
 		"commandTitle": "{{title}}",
+		"argumentsDescription": "Enter the command arguments.",
+		"invalidArgument": "Check the value for {{name}}",
+		"selectArgument": "Choose a value",
+		"runCommand": "Run",
 		"suspended": "{{name}} was stopped after repeated failures. Re-enable it in Settings."
+	},
+	"tabletSettings": {
+		"onComputer": "This setting lives on your computer. Check the settings there"
+	},
+	"pathBar": {
+		"openFolder": "Open folder",
+		"openWith": "Open with",
+		"openLinks": "Open links"
 	}
 }

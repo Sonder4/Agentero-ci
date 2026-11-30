@@ -13,6 +13,7 @@ import { ZoteroMigrateDialog } from "@/components/dialogs/zotero-migrate-dialog"
 import { ZoteroSyncDialog } from "@/components/dialogs/zotero-sync-dialog";
 import { CitingScanDialog } from "@/components/library/citing-scan-dialog";
 import { EditPaperMetaDialog } from "@/components/library/edit-paper-meta-dialog";
+import { PluginArgumentsDialog } from "@/components/plugins/plugin-arguments-dialog";
 import "@/components/shell/palette-commands";
 import {
 	useLibraryStore,
@@ -47,6 +48,7 @@ export function AppDialogs() {
 	useSyncExternalStore(subscribeCommands, commandRegistryRevision);
 	const vaultPath = useVaultStore((s) => s.vaultPath);
 	const zoteroOpen = useUiStore((s) => s.zoteroOpen);
+	const zoteroParentDir = useUiStore((s) => s.zoteroParentDir);
 	const zoteroSyncOpen = useUiStore((s) => s.zoteroSyncOpen);
 	const commandOpen = useUiStore((s) => s.commandOpen);
 	const commandMode = useUiStore((s) => s.commandMode);
@@ -58,11 +60,13 @@ export function AppDialogs() {
 
 	return (
 		<>
+			<PluginArgumentsDialog />
 			<WordCitationDialog />
 			<ZoteroMigrateDialog
 				open={zoteroOpen}
 				onOpenChange={setZoteroOpen}
 				vaultPath={vaultPath}
+				initialParentDir={zoteroParentDir}
 				onDone={refreshAll}
 			/>
 			<ZoteroSyncDialog

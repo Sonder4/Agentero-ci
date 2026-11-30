@@ -78,7 +78,7 @@ export const ROW_LINK_CLASS =
 	"outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50";
 
 /** Base shape shared by Badge / TagList / PaperCard tags. */
-export const PILL_CLASS = "h-5 shrink-0 rounded-md px-1.5 text-[11px]";
+export const PILL_CLASS = "h-5 shrink-0 rounded-md px-1.5 text-caption";
 
 export const TAG_PILL_CLASS =
 	"border-border/60 bg-muted/50 font-normal text-foreground";

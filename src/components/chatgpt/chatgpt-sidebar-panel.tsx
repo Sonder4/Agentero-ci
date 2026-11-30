@@ -1,4 +1,4 @@
-import { ClipboardCopy, Paperclip, X } from "lucide-react";
+import { ClipboardCopy, Download, FileClock, Paperclip, X } from "lucide-react";
 import {
 	type ComponentProps,
 	type ComponentType,
@@ -15,7 +15,10 @@ import {
 	GeminiIcon,
 } from "@/components/agent/open-in-chat";
 import { Button } from "@/components/ui/button";
-import { useChatGptSidebarStore } from "@/hooks/use-app-stores";
+import { useChatGptSidebarStore, useVaultStore } from "@/hooks/use-app-stores";
+import { useModalSurfaceOpen } from "@/hooks/use-modal-surface-open";
+import { isBridgeVaultPath } from "@/lib/bridge/vault-scope";
+import { readChatGptMarkdown, saveChatGptMarkdown } from "@/lib/chatgpt/export";
 import {
 	CHAT_SITES,
 	type ChatGptQuote,
@@ -29,8 +32,11 @@ import { chatGptQuoteMarkdown } from "@/lib/chatgpt/window";
 import { commands } from "@/lib/core/bindings";
 import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
+import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
+import { openTab } from "@/lib/workspace/navigation";
 
 type NativeBounds = {
 	x: number;
@@ -83,7 +89,28 @@ export function ChatGptSidebarPanel({ active }: { active: boolean }) {
 	const pendingUpdate = useRef(Promise.resolve());
 	const handledRequestRef = useRef(0);
 	const [attaching, setAttaching] = useState<number | null>(null);
+	const vault = useVaultStore((state) => state.vaultPath);
+	const generation = vaultLoadGeneration();
+	const [autoGeneration, setAutoGeneration] = useState<number | null>(null);
+	const [exporting, setExporting] = useState(false);
+	const capture = useRef<Promise<
+		Awaited<ReturnType<typeof readChatGptMarkdown>>
+	> | null>(null);
 	const { name: siteName, Icon: SiteIcon } = SITE_META[site];
+	const localVault =
+		vault && !isBridgeVaultPath(vault) && !isRemoteVaultHandle(vault)
+			? vault
+			: null;
+	const autoExport = localVault !== null && autoGeneration === generation;
+	const readExport = useCallback(async () => {
+		await pendingUpdate.current;
+		if (!capture.current) {
+			capture.current = readChatGptMarkdown().finally(() => {
+				capture.current = null;
+			});
+		}
+		return capture.current;
+	}, []);
 
 	const attachQuote = async (quote: ChatGptQuote) => {
 		setAttaching(quote.id);
@@ -150,12 +177,94 @@ export function ChatGptSidebarPanel({ active }: { active: boolean }) {
 		};
 	}, [active, measure, scheduleMeasure]);
 
+	// The chat site lives in a native child webview that the OS composites
+	// above the whole HTML page, so a dialog's z-index can never cover it.
+	// Hide it while a modal is up; reopening the existing webview keeps its
+	// page and only restores position and visibility.
+	const modalOpen = useModalSurfaceOpen();
+	const visible = active && !modalOpen;
+	const exportReady = Boolean(
+		visible && bounds && site === "chatgpt" && localVault,
+	);
+
+	const exportMarkdown = async () => {
+		if (!localVault || !exportReady || exporting) return;
+		const current = () =>
+			getVaultPath() === localVault &&
+			vaultLoadGeneration() === generation &&
+			chatGptSidebarStore.getState().site === "chatgpt";
+		setExporting(true);
+		try {
+			const snapshot = await readExport();
+			if (!snapshot) {
+				notifyError(t("chatgptExport.noConversation"));
+				return;
+			}
+			const path = await saveChatGptMarkdown(localVault, snapshot, current);
+			if (path) {
+				openTab(path);
+				notifySuccess(t("chatgptExport.saved"));
+			}
+		} catch (error) {
+			notifyError(t("chatgptExport.failed"), { description: errorText(error) });
+		} finally {
+			setExporting(false);
+		}
+	};
+
+	useEffect(() => {
+		if (!autoExport || !exportReady || !localVault) return;
+		let cancelled = false;
+		let timer: ReturnType<typeof setTimeout>;
+		let observed: string | undefined;
+		let saved: string | undefined;
+		let reported = false;
+		const current = () =>
+			!cancelled &&
+			getVaultPath() === localVault &&
+			vaultLoadGeneration() === generation &&
+			chatGptSidebarStore.getState().site === "chatgpt";
+		const tick = async () => {
+			try {
+				const snapshot = await readExport();
+				if (!current()) return;
+				const filename = snapshot?.complete ? snapshot.filename : undefined;
+				if (
+					snapshot &&
+					filename &&
+					observed === filename &&
+					saved !== filename
+				) {
+					const path = await saveChatGptMarkdown(localVault, snapshot, current);
+					if (path) saved = filename;
+				}
+				observed = filename;
+				reported = false;
+			} catch (error) {
+				observed = undefined;
+				if (current() && !reported) {
+					reported = true;
+					notifyError(t("chatgptExport.failed"), {
+						description: errorText(error),
+					});
+				}
+			} finally {
+				if (current()) timer = setTimeout(tick, 2000);
+			}
+		};
+		timer = setTimeout(tick, 2000);
+		return () => {
+			cancelled = true;
+			clearTimeout(timer);
+		};
+	}, [autoExport, exportReady, generation, localVault, readExport, t]);
+
 	useEffect(() => {
 		let cancelled = false;
 		pendingUpdate.current = pendingUpdate.current
 			.then(async () => {
 				if (cancelled) return;
-				if (!active) {
+				if (!visible) {
 					await commands.chatgptSidebarHide();
 					return;
 				}
@@ -180,7 +289,7 @@ export function ChatGptSidebarPanel({ active }: { active: boolean }) {
 		return () => {
 			cancelled = true;
 		};
-	}, [active, bounds, requestId, site]);
+	}, [visible, bounds, requestId, site]);
 
 	useEffect(() => {
 		const close = () => {
@@ -216,6 +325,44 @@ export function ChatGptSidebarPanel({ active }: { active: boolean }) {
 						</Button>
 					);
 				})}
+				{site === "chatgpt" && (
+					<div className="ml-auto flex items-center gap-0.5">
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							data-ui-action="chatgpt.export.markdown"
+							aria-label={t("chatgptExport.manual")}
+							title={t(
+								localVault
+									? "chatgptExport.manual"
+									: "chatgptExport.localVault",
+							)}
+							disabled={!exportReady || exporting}
+							onClick={() => void exportMarkdown()}
+						>
+							<Download />
+						</Button>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							data-ui-action="chatgpt.export.auto"
+							aria-label={t("chatgptExport.auto")}
+							title={t(
+								localVault
+									? "chatgptExport.autoHint"
+									: "chatgptExport.localVault",
+							)}
+							aria-pressed={autoExport}
+							className={cn(autoExport && "bg-muted text-foreground")}
+							disabled={!exportReady}
+							onClick={() => setAutoGeneration(autoExport ? null : generation)}
+						>
+							<FileClock />
+						</Button>
+					</div>
+				)}
 			</div>
 			{quotes.length > 0 && (
 				<section

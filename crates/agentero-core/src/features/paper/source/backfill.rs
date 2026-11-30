@@ -23,11 +23,32 @@ pub struct BackfillPreview {
 
 /// No network or body writes; repairs only derived catalog state and its sidecar.
 pub fn preview(vault: &Path) -> Result<BackfillPreview, AppError> {
+    preview_on(
+        vault,
+        crate::features::paper::import::preparation::PARSE_BODY_RUNS_LOCALLY,
+    )
+}
+
+/// `preview` with "can this build queue backfill jobs" passed in, so the
+/// Android behaviour is testable on the desktop.
+fn preview_on(vault: &Path, queues_jobs_locally: bool) -> Result<BackfillPreview, AppError> {
     let mut result = BackfillPreview::default();
     for paper in papers::list_all(vault)? {
         let Some(reason) = preparation_reason(vault, &paper) else {
             continue;
         };
+        // Android queues no backfill jobs at all (`job_backfill_enqueue`
+        // returns 0 there): neither a body parse nor a source download is
+        // offered, or every Vault activation would prompt for a backfill that
+        // does nothing. A local state repair still runs here.
+        if !queues_jobs_locally
+            && matches!(
+                reason,
+                PreparationReason::ParseBody | PreparationReason::DownloadSource
+            )
+        {
+            continue;
+        }
         match reason {
             PreparationReason::DownloadSource => result.download_source += 1,
             PreparationReason::ParseBody => result.parse_body += 1,
@@ -106,5 +127,49 @@ mod tests {
         fs::write(vault.path().join("papers/pdf/PAPER.md"), "parsed body").unwrap();
         fs::write(vault.path().join("papers/empty/PAPER.md"), "recovered body").unwrap();
         assert!(preview(vault.path()).unwrap().papers.is_empty());
+    }
+
+    #[test]
+    fn preview_offers_no_jobs_where_none_can_be_queued_but_still_repairs() {
+        let vault = tempfile::tempdir().unwrap();
+        for id in ["pdf", "arxiv", "tex"] {
+            let dir = vault.path().join("papers").join(id);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("paper.pdf"), b"%PDF").unwrap();
+            let mut paper = papers::PaperRecord::local_pdf(id.into(), id.into())
+                .at_path(&format!("papers/{id}"));
+            if id == "arxiv" {
+                paper.arxiv_id = Some("1706.03762v1".into());
+            } else if id == "tex" {
+                fs::write(dir.join("main.tex"), "\\documentclass{article}").unwrap();
+            }
+            papers::upsert_paper(vault.path(), &paper).unwrap();
+        }
+        // Android queues no backfill job: neither the body parse nor the
+        // source download is offered, but the local state repair still runs.
+        let tablet = preview_on(vault.path(), false).unwrap();
+        assert_eq!(
+            (
+                tablet.download_source,
+                tablet.parse_body,
+                tablet.repair_state
+            ),
+            (0, 0, 1)
+        );
+        assert_eq!(tablet.papers.len(), 1);
+        assert!(matches!(
+            tablet.papers[0].reason,
+            PreparationReason::RepairState
+        ));
+        // The desktop offers both jobs, as before (the repair is done now).
+        let desktop = preview_on(vault.path(), true).unwrap();
+        assert_eq!(
+            (
+                desktop.download_source,
+                desktop.parse_body,
+                desktop.repair_state
+            ),
+            (1, 1, 0)
+        );
     }
 }

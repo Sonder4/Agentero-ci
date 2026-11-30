@@ -353,16 +353,16 @@
 	 * Weight stays on utilities (medium/semibold) — do not bake weight into
 	 * size tokens or every `text-base` cell becomes bold.
 	 */
-	--text-caption: 0.6875rem;
+	--text-caption: 0.75rem; /* 12 */
 	--text-caption--line-height: 1.35;
 	--text-caption--letter-spacing: 0.012em;
-	--text-xs: 0.75rem;
+	--text-xs: 0.8125rem; /* 13 */
 	--text-xs--line-height: 1.35;
 	--text-xs--letter-spacing: 0.006em;
-	--text-sm: 0.8125rem;
-	--text-sm--line-height: 1.3846; /* ≈18/13 — Body, was 1.25 (too dense) */
+	--text-sm: 0.875rem; /* 14 — Body */
+	--text-sm--line-height: 1.3846; /* ≈19.4/14 — Body, was 1.25 (too dense) */
 	--text-sm--letter-spacing: 0em;
-	--text-base: 0.9375rem;
+	--text-base: 0.875rem; /* 14 — same rung as body */
 	--text-base--line-height: 1.25;
 	--text-base--letter-spacing: -0.012em;
 	--text-lg: 1.0625rem; /* 17 — Title 2 */
@@ -647,9 +647,77 @@
  */
 [data-paper] {
 	--pdf-paper-ink: oklch(0.21 0.008 260);
+	/* Multiply keeps dark glyphs; screen keeps light glyphs on dark paper. */
+	--pdf-mark-blend: multiply;
+	--pdf-mark-hover-fill: color-mix(
+		in oklch,
+		var(--pdf-paper-ink) 8%,
+		transparent
+	);
+	--pdf-mark-hover-alpha: 8%;
+	--pdf-mark-held-alpha: 16%;
+	--pdf-mark-selection-alpha: 28%;
+	--pdf-mark-translated-alpha: 20%;
+	--pdf-mark-frame-edge: color-mix(
+		in oklch,
+		var(--pdf-paper-ink) 55%,
+		transparent
+	);
+	--pdf-mark-frame-fill: color-mix(
+		in oklch,
+		var(--pdf-paper-ink) 6%,
+		transparent
+	);
+	--pdf-mark-pinned-edge: color-mix(
+		in oklch,
+		var(--pdf-paper-ink) 75%,
+		transparent
+	);
+	--pdf-mark-pinned-fill: color-mix(
+		in oklch,
+		var(--pdf-paper-ink) 10%,
+		transparent
+	);
 }
 [data-paper="dark"] {
 	--pdf-paper-ink: oklch(0.94 0.006 260);
+	--pdf-mark-blend: screen;
+}
+/* A high-contrast preference raises mark weight; it never adds a second hue. */
+@media (prefers-contrast: more) {
+	[data-paper] {
+		--pdf-mark-hover-fill: color-mix(
+			in oklch,
+			var(--pdf-paper-ink) 14%,
+			transparent
+		);
+		--pdf-mark-hover-alpha: 14%;
+		--pdf-mark-held-alpha: 24%;
+		--pdf-mark-selection-alpha: 38%;
+		--pdf-mark-frame-edge: color-mix(
+			in oklch,
+			var(--pdf-paper-ink) 70%,
+			transparent
+		);
+		--pdf-mark-pinned-edge: color-mix(
+			in oklch,
+			var(--pdf-paper-ink) 88%,
+			transparent
+		);
+	}
+}
+/* Sentence hover off: a drag is the only mark on the words. Keep it at the
+ * hover weight. The selection weight is a dark stripe once that wash is gone. */
+[data-pdf-root][data-sentence-hover="off"] [data-paper] {
+	--pdf-mark-selection-alpha: var(--pdf-mark-hover-alpha);
+}
+/*
+ * Reflow glyphs live in the page raster. The sentence fill blends with that
+ * raster (multiply on light paper, screen on dark) so the ink stays intact.
+ * One element carries the blend; each line is a single band.
+ */
+.pdf-reflow-highlight {
+	mix-blend-mode: var(--pdf-mark-blend);
 }
 /*
  * Layout-element selection. The frame and chip stay invisible until the
@@ -730,6 +798,7 @@
 	background: var(--pdf-paper-ink);
 }
 .pdf-layout-sentence-wash[data-source-sentence] > span,
+.pdf-layout-sentence-wash > span[data-source-geometry],
 .pdf-live-selection-band[data-source-sentence] {
 	transform: none;
 }
@@ -737,13 +806,45 @@
 	border-radius: 1px;
 	background-color: color-mix(in oklch, var(--pdf-paper-ink) 12%, transparent);
 }
+.pdf-layout-sentence-wash > .pdf-sentence-band {
+	animation: pdf-sentence-band-in var(--motion-duration-micro)
+		var(--motion-ease-out) both;
+}
+.pdf-layout-sentence-wash > .pdf-sentence-band.is-leaving {
+	animation: none;
+	opacity: 0;
+	transition: opacity var(--motion-duration-micro) var(--motion-ease-out);
+}
+@keyframes pdf-sentence-band-in {
+	from {
+		opacity: 0.55;
+	}
+	to {
+		opacity: 1;
+	}
+}
+/* Text selection. The layer carries the alpha, not each band, so overlapping
+ * rects inside one drag cannot stack into a darker patch. It is the heaviest
+ * band on the page: hover and held are lighter washes. */
+.pdf-mark-selection-layer {
+	isolation: isolate;
+	opacity: var(--pdf-mark-selection-alpha);
+}
 .pdf-live-selection-band {
 	transform: translateY(-12%);
+	border-radius: 1px;
+	background: var(--pdf-paper-ink);
 }
 @media (prefers-reduced-motion: reduce) {
 	.pdf-layout-element-frame,
 	.pdf-layout-element-chip,
 	.pdf-layout-sentence-wash {
+		transition: none;
+	}
+	.pdf-layout-sentence-wash > .pdf-sentence-band {
+		animation: none;
+	}
+	.pdf-layout-sentence-wash > .pdf-sentence-band.is-leaving {
 		transition: none;
 	}
 }
@@ -947,7 +1048,7 @@
 
 @media (max-width: 767px) {
 	.mobile-shell :is(input, textarea, [contenteditable="true"]) {
-		font-size: 16px;
+		font-size: 16px; /* iOS zooms inputs below 16px on focus */
 	}
 }
 
@@ -1157,8 +1258,8 @@ html[data-linux-scrollbars]:has(
 	);
 	/* Match PaneHeader (`h-9` / 2.25rem) so the workspace aligns with side-pane headers. */
 	--dv-tabs-and-actions-container-height: 2.25rem;
-	/* Body 13 — match PaneHeader / sidebar so tab titles sit on the same rung. */
-	--dv-tabs-and-actions-container-font-size: 0.8125rem;
+	/* Body 14 — match PaneHeader / sidebar so tab titles sit on the same rung. */
+	--dv-tabs-and-actions-container-font-size: 0.875rem;
 	--dv-activegroup-visiblepanel-tab-background-color: var(--background);
 	--dv-activegroup-hiddenpanel-tab-background-color: color-mix(
 		in oklab,
@@ -1208,7 +1309,7 @@ html[data-linux-scrollbars]:has(
 }
 .agentero-dockview .agentero-dv-context-menu-shortcut {
 	color: var(--muted-foreground);
-	font-size: 0.75rem;
+	font-size: 0.8125rem;
 	letter-spacing: 0.025em;
 }
 
@@ -1838,6 +1939,92 @@ html[data-offscreen-md-blocks] [data-slate-editor][data-selection-chat-origin="m
 		) {
 		corner-shape: round;
 	}
+}
+
+/* Android supplies these when WebView cannot resolve the system safe area. */
+:root[data-android-tablet] {
+	--tablet-safe-top: env(safe-area-inset-top, 0px);
+	--tablet-safe-right: env(safe-area-inset-right, 0px);
+	--tablet-safe-bottom: env(safe-area-inset-bottom, 0px);
+	--tablet-safe-left: env(safe-area-inset-left, 0px);
+	--tablet-gesture-bottom: 0px;
+	--tablet-usable-height: calc(
+		100dvh -
+		var(--tablet-safe-top) -
+		var(--tablet-safe-bottom)
+	);
+	--tablet-usable-width: calc(
+		100vw -
+		var(--tablet-safe-left) -
+		var(--tablet-safe-right)
+	);
+}
+
+:root[data-android-tablet] [data-tablet-workspace] {
+	padding: var(--tablet-safe-top) var(--tablet-safe-right)
+		var(--tablet-safe-bottom) var(--tablet-safe-left);
+}
+
+:root[data-android-tablet] [data-slot="dialog-content"] {
+	top: calc(
+		var(--tablet-safe-top) +
+		(var(--tablet-usable-height) - var(--tablet-gesture-bottom)) /
+		2
+	);
+	left: calc(var(--tablet-safe-left) + var(--tablet-usable-width) / 2);
+	max-block-size: calc(
+		var(--tablet-usable-height) -
+		var(--tablet-gesture-bottom) -
+		2rem
+	);
+	width: min(calc(var(--tablet-usable-width) - 2rem), 100%);
+	overflow-y: auto;
+}
+
+:root[data-android-tablet] [data-tablet-drawer] {
+	top: var(--tablet-safe-top);
+	left: var(--tablet-safe-left);
+	block-size: var(--tablet-usable-height);
+	max-block-size: none;
+	width: min(90vw, 24rem, var(--tablet-usable-width));
+}
+
+:root[data-android-tablet] [data-tablet-drawer="agent"] {
+	left: auto;
+	right: var(--tablet-safe-right);
+}
+
+:root[data-android-tablet] [data-sonner-toaster][data-y-position="top"] {
+	top: calc(var(--tablet-safe-top) + var(--offset-top));
+}
+
+:root[data-android-tablet] [data-sonner-toaster][data-y-position="bottom"] {
+	bottom: calc(
+		var(--tablet-safe-bottom) +
+		var(--tablet-gesture-bottom) +
+		var(--offset-bottom)
+	);
+}
+
+:root[data-android-tablet] [data-sonner-toaster][data-x-position="right"] {
+	right: calc(var(--tablet-safe-right) + var(--offset-right));
+}
+
+:root[data-android-tablet] [data-sonner-toaster][data-x-position="left"] {
+	left: calc(var(--tablet-safe-left) + var(--offset-left));
+}
+
+:root[data-android-tablet] [data-background-task-trigger] {
+	bottom: calc(
+		var(--tablet-safe-bottom) +
+		var(--tablet-gesture-bottom) +
+		0.75rem
+	);
+	left: calc(var(--tablet-safe-left) + 0.75rem);
+}
+
+:root[data-android-tablet] [data-tablet-bottom-safe] {
+	padding-bottom: var(--tablet-gesture-bottom);
 }
 
 @media (prefers-reduced-motion: reduce) {

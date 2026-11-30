@@ -43,6 +43,16 @@ export function usePdfSyncTex(options: {
 	pdfPath?: string | null;
 	rootPath?: string | null;
 	scope?: "writing";
+	/**
+	 * Cloud writing reverse lookup. The cloud writing surface is removed, so no
+	 * caller supplies it today; kept because it is part of the public hook
+	 * contract and the sync path reads it when present.
+	 */
+	cloudSyncBackward?: (
+		page: number,
+		x: number,
+		y: number,
+	) => Promise<{ path: string; line: number; column: number } | null>;
 	isActive: boolean;
 	hostRef: RefObject<HTMLDivElement | null>;
 	navigate(region: PdfNavigationRegion): void;
@@ -68,7 +78,12 @@ export function usePdfSyncTex(options: {
 		(index: number, point: { x: number; y: number }) => {
 			if (!pdfPath) return false;
 			const request = ++navigation.current;
-			void syncTexBackward(pdfPath, index + 1, point.x, point.y)
+			const cloud = latest.current.cloudSyncBackward;
+			void (
+				cloud
+					? cloud(index + 1, point.x, point.y)
+					: syncTexBackward(pdfPath, index + 1, point.x, point.y)
+			)
 				.then((source) => {
 					if (request !== navigation.current || !latest.current.isActive)
 						return;

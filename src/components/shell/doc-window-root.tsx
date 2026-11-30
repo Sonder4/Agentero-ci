@@ -25,12 +25,22 @@ import {
 import { isMacOS } from "@/lib/core/tauri";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { refreshLibrary } from "@/lib/paper/library-store";
+import { stripEmbedPdfRevision } from "@/lib/pdf/document-id";
+import { registerScrollSyncPair } from "@/lib/pdf/scroll-sync";
 import { applyDocumentChrome, resolveFontFamilyCss } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
 import {
 	readDocWindowParams,
 	startDocMoveTarget,
 } from "@/lib/shell/doc-window";
+import {
+	docWindowTabList,
+	docWindowTranslationPane,
+} from "@/lib/shell/doc-window-tabs";
+import {
+	releaseTranslationPane,
+	seedTranslationLayout,
+} from "@/lib/shell/doc-window-translation";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
 import { openRecentVault } from "@/lib/vault/actions";
@@ -43,6 +53,7 @@ import {
 	persistTextFile,
 } from "@/lib/workspace/actions";
 import { vaultLoadGeneration } from "@/lib/workspace/identity";
+import { setTabs } from "@/lib/workspace/store";
 import {
 	applyMarkdownConflictChoice,
 	createPlaceholderTab,
@@ -96,10 +107,19 @@ export function DocWindowRoot() {
 	const [tab, setTab] = useState<DocTab | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [ready, setReady] = useState(false);
+	/** 对照 pane shown to the right of the body; null while it is closed. */
+	const [translation, setTranslation] = useState<DocTab | null>(null);
 	const tabRef = useRef<DocTab | null>(null);
+	const translationRef = useRef<DocTab | null>(null);
+	/**
+	 * Bumped on every open and close of the 对照 pane, so a sidecar read that
+	 * resolves after the pane was closed (or closed and reopened) is dropped.
+	 */
+	const paneGenerationRef = useRef(0);
 	const readyRef = useRef(false);
 	const errorRef = useRef<string | null>(null);
 	tabRef.current = tab;
+	translationRef.current = translation;
 	readyRef.current = ready;
 	errorRef.current = error;
 	useNativeSelectAllGuard();
@@ -192,19 +212,98 @@ export function DocWindowRoot() {
 		};
 	}, [params.path, params.mode, params.vaultPath, t, vaultHold]);
 
+	// 对照 pane of this window. The main window's dock actions cannot reach a
+	// document window, so the body's PDF viewer opens and closes the pane
+	// through these, and a move that brought the pane along opens it on accept.
+	const openTranslation = useCallback(
+		(paperTabId: string, paperAbsPath: string | null) => {
+			const body = tabRef.current;
+			if (!body) return;
+			if (
+				body.id !== paperTabId &&
+				body.id !== stripEmbedPdfRevision(paperTabId)
+			) {
+				return;
+			}
+			const pane = docWindowTranslationPane(body, translationRef.current);
+			if (!pane) return;
+			// Re-bind every time, as the main window does for a reused pane.
+			// The group id is not kept: closing removes pairs by the pane's id.
+			registerScrollSyncPair(paperTabId, pane.id);
+			if (translationRef.current) return;
+			const generation = ++paneGenerationRef.current;
+			void seedTranslationLayout(
+				body.id,
+				pane.id,
+				paperAbsPath ?? body.path,
+				() =>
+					paneGenerationRef.current === generation &&
+					translationRef.current?.id === pane.id,
+			);
+			translationRef.current = pane;
+			setTranslation(pane);
+		},
+		[],
+	);
+
+	const closeTranslation = useCallback((paperTabId: string) => {
+		const body = tabRef.current;
+		const pane = translationRef.current;
+		if (!body || !pane) return;
+		if (
+			body.id !== paperTabId &&
+			body.id !== stripEmbedPdfRevision(paperTabId)
+		) {
+			return;
+		}
+		paneGenerationRef.current += 1;
+		releaseTranslationPane(pane.id);
+		translationRef.current = null;
+		setTranslation(null);
+	}, []);
+
+	// Closing the window releases the pair with it.
+	useEffect(
+		() => () => {
+			paneGenerationRef.current += 1;
+			const pane = translationRef.current;
+			if (pane) releaseTranslationPane(pane.id);
+		},
+		[],
+	);
+
+	// The PDF viewer and scroll sync find the 对照 pair in the workspace tab
+	// store. This window does not own a dock session or persist tabs, so it
+	// publishes its own short list there: the body, then the pane.
+	// That list is a read-only mirror: React state (`tab`, `translation`) is
+	// the source of truth. Nothing here reads it back, and anything written to
+	// the store directly is overwritten on the next render.
+	useEffect(() => {
+		setTabs(docWindowTabList(tab, translation));
+	}, [tab, translation]);
+
 	// Accept a move only after this window's own load settles. A path that is
 	// not this window's URL is ignored. An already-loaded document accepts
-	// as-is; nothing here changes its mode.
+	// as-is; nothing here changes its mode. The 对照 pane that came with the
+	// body opens only when the source commits, i.e. after it really removed
+	// its own copy, so the pane is never open in both windows.
 	useEffect(() => {
 		const path = params.path;
 		if (!path) return;
-		return startDocMoveTarget(path, () => ({
-			unsaved: tabHasUnsavedDraft(tabRef.current),
-			ready: readyRef.current,
-			loaded: Boolean(tabRef.current?.loaded && tabRef.current.path === path),
-			failed: errorRef.current != null,
-		}));
-	}, [params.path]);
+		return startDocMoveTarget(
+			path,
+			() => ({
+				unsaved: tabHasUnsavedDraft(tabRef.current),
+				ready: readyRef.current,
+				loaded: Boolean(tabRef.current?.loaded && tabRef.current.path === path),
+				failed: errorRef.current != null,
+			}),
+			(commit) => {
+				const body = tabRef.current;
+				if (commit.withTranslation && body) openTranslation(body.id, body.path);
+			},
+		);
+	}, [params.path, openTranslation]);
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
@@ -338,6 +437,16 @@ export function DocWindowRoot() {
 
 	const title = tab?.title ?? t("tabs.strip");
 
+	// The shared stub plus this window's own 对照 handlers.
+	const pdfProps = useMemo<DocViewPdfProps>(
+		() => ({
+			...PDF_STUB,
+			onOpenTranslationTab: openTranslation,
+			onCloseTranslationTab: closeTranslation,
+		}),
+		[openTranslation, closeTranslation],
+	);
+
 	return (
 		<div className="flex h-screen w-screen flex-col overflow-hidden bg-background">
 			{isMac ? (
@@ -358,17 +467,37 @@ export function DocWindowRoot() {
 						{error ?? t("windows.loading")}
 					</div>
 				) : (
-					<DocView
-						tab={tab}
-						active
-						keepMounted
-						vaultPath={vaultPath}
-						library={LIBRARY_STUB}
-						editor={editorProps}
-						pdf={PDF_STUB}
-						text={textProps}
-						onTrashChanged={NOOP_TRASH_CHANGED}
-					/>
+					<div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+						<DocView
+							tab={tab}
+							active
+							keepMounted
+							vaultPath={vaultPath}
+							library={LIBRARY_STUB}
+							editor={editorProps}
+							pdf={pdfProps}
+							text={textProps}
+							onTrashChanged={NOOP_TRASH_CHANGED}
+						/>
+						{translation ? (
+							<div
+								className="flex min-h-0 min-w-0 flex-1 overflow-hidden border-l border-border"
+								data-doc-window-pane="translation"
+							>
+								<DocView
+									tab={translation}
+									active
+									keepMounted
+									vaultPath={vaultPath}
+									library={LIBRARY_STUB}
+									editor={editorProps}
+									pdf={pdfProps}
+									text={textProps}
+									onTrashChanged={NOOP_TRASH_CHANGED}
+								/>
+							</div>
+						) : null}
+					</div>
 				)}
 			</div>
 		</div>

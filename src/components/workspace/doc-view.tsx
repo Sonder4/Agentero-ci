@@ -81,6 +81,8 @@ export type DocViewLibraryProps = {
 	onQueryChange: (query: string) => void;
 	/** Vault-relative folder scope; null = full library. */
 	scopePath: string | null;
+	/** Card-view drill-down: enter a folder, or null for the whole library. */
+	onNavigateFolder?: (path: string | null) => void;
 	columns: LibraryColumnPref[];
 	onColumnsChange: (columns: LibraryColumnPref[]) => void;
 	rescanning: boolean;
@@ -133,6 +135,8 @@ export type DocViewPdfProps = {
 		paperAbsPath: string | null,
 		paperTitle?: string | null,
 	) => void;
+	/** Close that tab again when the reader leaves 对照. */
+	onCloseTranslationTab?: (paperTabId: string) => void;
 };
 
 /** Plain-text (CodeMirror) editor props. */
@@ -347,10 +351,12 @@ const DocumentContent = memo(function DocumentContent({
 				papers={library.papers}
 				vaultPath={vaultPath}
 				active={active}
+				visible={active || keepMounted}
 				loading={library.loading}
 				query={library.query}
 				onQueryChange={library.onQueryChange}
 				scopePath={library.scopePath}
+				onNavigateFolder={library.onNavigateFolder}
 				columns={library.columns}
 				onColumnsChange={library.onColumnsChange}
 				onOpenPaper={library.onOpenPaper}
@@ -492,6 +498,7 @@ const DocumentContent = memo(function DocumentContent({
 						onAsksChange={handlePdfAsksChange}
 						onVisualTracesChange={handlePdfVisualTracesChange}
 						onOpenTranslationTab={pdf.onOpenTranslationTab}
+						onCloseTranslationTab={pdf.onCloseTranslationTab}
 					/>
 				</Suspense>
 				{tab.texCompiling && <TexCompilingIndicator />}

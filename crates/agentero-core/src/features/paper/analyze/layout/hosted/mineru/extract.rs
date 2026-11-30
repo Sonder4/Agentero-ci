@@ -12,7 +12,7 @@ use tokio::sync::watch;
 
 type Key = [u8; 32];
 type Progress = Option<(String, Option<u64>, Option<u64>)>;
-type ExtractResult = Result<Arc<Vec<u8>>, Arc<AppError>>;
+type ExtractResult = Result<Arc<Vec<super::MineruExtractPart>>, Arc<AppError>>;
 
 struct Flight {
     result: Shared<BoxFuture<'static, ExtractResult>>,
@@ -82,7 +82,7 @@ pub(super) async fn run(
     file_name: &str,
     progress: super::super::ProgressFn<'_>,
     cancel: super::super::CancelFn<'_>,
-) -> Result<Arc<Vec<u8>>, AppError> {
+) -> Result<Arc<Vec<super::MineruExtractPart>>, AppError> {
     if cancel() {
         return Err(AppError::message(super::CANCELLED_MESSAGE));
     }
@@ -118,7 +118,7 @@ async fn wait(
     flight: Arc<Flight>,
     progress: super::super::ProgressFn<'_>,
     cancel: super::super::CancelFn<'_>,
-) -> Result<Arc<Vec<u8>>, AppError> {
+) -> Result<Arc<Vec<super::MineruExtractPart>>, AppError> {
     let mut result = flight.result.clone();
     let mut updates = flight.progress.clone();
     let mut progress_open = true;
@@ -166,7 +166,10 @@ mod tests {
                 called.fetch_add(1, Ordering::SeqCst);
                 updates.send_replace(Some(("running".into(), Some(1), Some(2))));
                 let _permit = both_consumers.acquire_many(2).await.unwrap();
-                Ok(Arc::new(vec![1, 2, 3]))
+                Ok(Arc::new(vec![super::super::MineruExtractPart {
+                    zip: vec![1, 2, 3],
+                    page_count: None,
+                }]))
             }
             .boxed()
         });
@@ -190,9 +193,17 @@ mod tests {
             async { Err(Arc::new(AppError::message("failure"))) }.boxed()
         });
         assert!(wait(failed, &|_, _, _| {}, &|| false).await.is_err());
-        let retry = flights.get_or_start([1; 32], |_| async { Ok(Arc::new(vec![4])) }.boxed());
+        let retry = flights.get_or_start([1; 32], |_| {
+            async {
+                Ok(Arc::new(vec![super::super::MineruExtractPart {
+                    zip: vec![4],
+                    page_count: None,
+                }]))
+            }
+            .boxed()
+        });
         assert_eq!(
-            *wait(retry, &|_, _, _| {}, &|| false).await.unwrap(),
+            wait(retry, &|_, _, _| {}, &|| false).await.unwrap()[0].zip,
             vec![4]
         );
     }

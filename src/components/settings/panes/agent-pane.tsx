@@ -34,8 +34,10 @@ import {
 	type AgentTemplate,
 	type CatalogEntry,
 	ensureCatalogAgent,
+	isAgentEnabled,
 	openAgentCliTerminal,
 	removeAgent,
+	setAgentEnabled,
 	upsertAgent,
 } from "@/lib/agent";
 import { errorText } from "@/lib/core/error";
@@ -149,6 +151,25 @@ export function AgentPane({
 
 	const busy = loading;
 
+	// Built-in Pi is not a catalog entry; its row reads the listAgents descriptor.
+	const builtinPi =
+		seatRegistry?.agents.find((agent) => agent.template === "builtin-pi") ??
+		null;
+
+	const toggleEnabled = useCallback(
+		async (key: string, enabled: boolean) => {
+			if (!isTauri()) return;
+			try {
+				await setAgentEnabled(key, enabled);
+				await scanOnce();
+				await refreshSeatRegistry();
+			} catch (error) {
+				notifyError(errorText(error));
+			}
+		},
+		[scanOnce, refreshSeatRegistry],
+	);
+
 	const changeRegistration = useCallback(
 		async (id: string, restore: boolean) => {
 			if (!isTauri()) return;
@@ -239,6 +260,8 @@ export function AgentPane({
 			<SettingsGroup>
 				<AgentCatalogRows
 					catalog={catalog}
+					builtinPi={builtinPi}
+					onToggleEnabled={(key, enabled) => void toggleEnabled(key, enabled)}
 					loading={loading}
 					probingKeys={probingKeys}
 					lifecycle={lifecycle}
@@ -250,6 +273,12 @@ export function AgentPane({
 					onRestore={(id) => void changeRegistration(id, true)}
 				/>
 				<ZhihuAgentRow
+					enabled={isAgentEnabled(
+						{ id: "builtin-zhihu", template: "zhihu" },
+						catalog?.enabledAgents,
+					)}
+					busy={loading}
+					onToggleEnabled={(key, enabled) => void toggleEnabled(key, enabled)}
 					savedSecret={settings.zhihuAccessSecret}
 					onCommit={(value) => patch({ zhihuAccessSecret: value })}
 				/>

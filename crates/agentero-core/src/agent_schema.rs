@@ -190,6 +190,42 @@ pub struct AgentRegistryState {
     /// Empty = auto (existing CODEX_CONFIG providers + MODEL_PROVIDER + `openai`).
     #[serde(default)]
     pub user_agent_provider_ids: String,
+    /// Agents switched on in Settings → Agent → Common agents; only these are
+    /// offered by the sidebar, the composer picker and the mobile Bridge.
+    /// Keys come from [`agent_enable_key`]. `None` = written before the switch
+    /// existed: the registry seeds [`DEFAULT_ENABLED_AGENTS`] on load, never
+    /// "whatever is installed".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled_agents: Option<Vec<String>>,
+}
+
+/// Switched on for new and migrated registries: built-in Pi, Codex, Claude Code.
+pub const DEFAULT_ENABLED_AGENTS: [&str; 3] = ["builtin-pi", "codex-acp", "claude-acp"];
+
+/// Enable-switch key: the template id for catalog and built-in agents (stable
+/// across re-registration and legacy ids), the agent id for custom agents.
+pub fn agent_enable_key(agent: &AgentDescriptor) -> String {
+    match agent.template {
+        AgentTemplate::Custom => agent.id.clone(),
+        ref template => template.as_str().to_string(),
+    }
+}
+
+impl AgentRegistryState {
+    /// Enabled keys, falling back to the defaults for an unseeded registry.
+    pub fn enabled_keys(&self) -> Vec<String> {
+        self.enabled_agents.clone().unwrap_or_else(|| {
+            DEFAULT_ENABLED_AGENTS
+                .iter()
+                .map(|key| key.to_string())
+                .collect()
+        })
+    }
+
+    pub fn is_agent_enabled(&self, agent: &AgentDescriptor) -> bool {
+        let key = agent_enable_key(agent);
+        self.enabled_keys().contains(&key)
+    }
 }
 
 impl Default for AgentRegistryState {
@@ -203,6 +239,7 @@ impl Default for AgentRegistryState {
             proxy_url: default_agent_proxy_url(),
             user_agent: String::new(),
             user_agent_provider_ids: String::new(),
+            enabled_agents: None,
         }
     }
 }

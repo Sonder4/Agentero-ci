@@ -1,11 +1,26 @@
 import { LoaderCircle } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import {
+	lazy,
+	Suspense,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
+import {
+	type NotesVersion,
+	overwriteReaderNotes,
+	readReaderNotes,
+	type SaveNotesResult,
+	saveReaderNotes,
+} from "@/components/mobile/reader-notes";
 import type { MobileReaderMode } from "@/components/mobile/types";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { bridgeRpc } from "@/lib/bridge/client";
 import { loadBridgePaperPdf } from "@/lib/bridge/pdf";
+import { errorText } from "@/lib/core/error";
+import { notifyError } from "@/lib/core/notify";
 import { paperRemoteAssetsFromMetadata } from "@/lib/paper";
 import type { PaperMetadata } from "@/lib/paper/types";
 
@@ -24,24 +39,41 @@ export function MobileReaderPage({
 }) {
 	const { t } = useTranslation("mobile");
 	const [notes, setNotes] = useState("");
+	// Version of NOTES.md as last read or saved; sent back on save so an edit
+	// made on the computer in between is reported instead of overwritten.
+	const versionRef = useRef<NotesVersion>(null);
+	const [conflict, setConflict] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [pdfSource, setPdfSource] = useState<string | null>(null);
 	const [pdfBytes, setPdfBytes] = useState<ArrayBuffer | null>(null);
 	const [pdfError, setPdfError] = useState<string | null>(null);
 
+	const loadNotes = useCallback(
+		async (isActive: () => boolean = () => true) => {
+			if (!paper.path) return;
+			try {
+				const next = await readReaderNotes(paper.path);
+				if (!isActive()) return;
+				versionRef.current = next.version;
+				setNotes(next.content);
+				setConflict(false);
+			} catch {
+				// Unknown version: a later save sends null and conflicts with an
+				// existing file rather than overwriting it.
+			}
+		},
+		[paper.path],
+	);
+
 	useEffect(() => {
 		setNotes("");
+		versionRef.current = null;
+		setConflict(false);
 		setPdfSource(null);
 		setPdfBytes(null);
 		setPdfError(null);
 		let active = true;
-		if (paper.path) {
-			void bridgeRpc<string>("vault_read_text", {
-				path: `${paper.path}/NOTES.md`,
-			})
-				.then((content) => active && setNotes(content))
-				.catch(() => undefined);
-		}
+		void loadNotes(() => active);
 
 		const remotePdf = paperRemoteAssetsFromMetadata(paper).pdfUrl;
 		const loadPdf = async () => {
@@ -79,19 +111,33 @@ export function MobileReaderPage({
 		return () => {
 			active = false;
 		};
-	}, [paper, t]);
+	}, [paper, t, loadNotes]);
 
-	const save = async () => {
+	const runSave = async (
+		write: (path: string) => Promise<SaveNotesResult>,
+	): Promise<void> => {
 		if (!paper.path) return;
 		setSaving(true);
 		try {
-			await bridgeRpc("vault_write_text", {
-				path: `${paper.path}/NOTES.md`,
-				content: notes,
-			});
+			const result = await write(paper.path);
+			if (result.status === "conflict") {
+				setConflict(true);
+				return;
+			}
+			versionRef.current = result.version;
+			setConflict(false);
+		} catch (error) {
+			notifyError(t("reader.saveFailed"), { description: errorText(error) });
 		} finally {
 			setSaving(false);
 		}
+	};
+	const save = () =>
+		runSave((path) => saveReaderNotes(path, notes, versionRef.current));
+	const overwrite = () => runSave((path) => overwriteReaderNotes(path, notes));
+	const reload = () => {
+		setConflict(false);
+		void loadNotes();
 	};
 	const pdf = (
 		<MobilePdfPreview
@@ -111,16 +157,50 @@ export function MobileReaderPage({
 					className="min-h-full w-full resize-none overflow-y-auto rounded-none border-0 p-4 font-mono text-base leading-6 shadow-none field-sizing-fixed focus-visible:ring-0 md:px-6 md:text-base"
 				/>
 			</div>
-			<footer className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-end border-t bg-background/95 px-4 py-3 backdrop-blur md:px-6">
-				<Button
-					size="sm"
-					className="pointer-events-auto"
-					disabled={saving}
-					onClick={() => void save()}
-				>
-					{saving ? <LoaderCircle className="size-3.5 animate-spin" /> : null}
-					{saving ? t("reader.saving") : t("reader.save")}
-				</Button>
+			<footer className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur md:px-6">
+				{conflict ? (
+					<div
+						role="alert"
+						data-mobile-notes-conflict
+						className="pointer-events-auto flex flex-wrap items-center gap-2 text-sm"
+					>
+						<p className="min-w-0 flex-1 break-words text-destructive">
+							{t("reader.conflict")}
+						</p>
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							disabled={saving}
+							data-ui-action="mobile.reader.notes.reload"
+							onClick={reload}
+						>
+							{t("reader.reload")}
+						</Button>
+						<Button
+							type="button"
+							size="sm"
+							variant="destructive"
+							disabled={saving}
+							data-ui-action="mobile.reader.notes.overwrite"
+							onClick={() => void overwrite()}
+						>
+							{t("reader.overwrite")}
+						</Button>
+					</div>
+				) : null}
+				<div className="flex justify-end">
+					<Button
+						size="sm"
+						className="pointer-events-auto"
+						disabled={saving}
+						data-ui-action="mobile.reader.notes.save"
+						onClick={() => void save()}
+					>
+						{saving ? <LoaderCircle className="size-3.5 animate-spin" /> : null}
+						{saving ? t("reader.saving") : t("reader.save")}
+					</Button>
+				</div>
 			</footer>
 		</div>
 	);

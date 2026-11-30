@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/context-menu";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
+import { isTabletWorkspace } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { formatShortcutById } from "@/lib/shell/shortcuts";
 import { revealInOsLabelKey } from "@/lib/vault/reveal";
@@ -41,7 +42,7 @@ function report(action: () => Promise<void>): void {
 /** Path actions every writing tab and file row offers. */
 export function useWritingPathItems(path: string): WritingMenuItem[] {
 	const { t } = useTranslation("sidebar");
-	return [
+	const items: WritingMenuItem[] = [
 		{
 			id: "copy",
 			label: t("fileTree.copyPath"),
@@ -65,6 +66,9 @@ export function useWritingPathItems(path: string): WritingMenuItem[] {
 			run: () => addFilePathToChat(path),
 		},
 	];
+	return isTabletWorkspace()
+		? items.filter((item) => item.id !== "terminal")
+		: items;
 }
 
 export function WritingMenuContent({

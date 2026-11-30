@@ -8,6 +8,7 @@ import {
 	Info,
 	Keyboard,
 	Languages,
+	Laptop,
 	LayoutTemplate,
 	Paintbrush,
 	Plug,
@@ -38,6 +39,7 @@ import type {
 } from "@/components/settings/types";
 import { Button } from "@/components/ui/button";
 import { scrollBehavior } from "@/lib/core/motion";
+import { isTabletWorkspace } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import {
 	broadcastOnboardingRequest,
@@ -45,6 +47,7 @@ import {
 } from "@/lib/onboarding/api";
 import { pluginsSurfaceEnabled } from "@/lib/plugins/visibility";
 import type { AppSettings } from "@/lib/settings";
+import { settingsSectionOnThisDevice } from "@/lib/shell/settings-sections";
 import { closeSettingsWindow } from "@/lib/shell/settings-window";
 import {
 	getRemoteSessionMeta,
@@ -72,6 +75,8 @@ const PANE_LOADERS = {
 	keyboard: () => import("@/components/settings/panes/keyboard-pane"),
 	"remote-access": () =>
 		import("@/components/settings/panes/remote-access-pane"),
+	"computer-access": () =>
+		import("@/components/settings/panes/computer-access-pane"),
 	sync: () => import("@/components/settings/panes/sync-pane"),
 	about: () => import("@/components/settings/panes/about-pane"),
 } satisfies Record<SettingsSection, () => Promise<unknown>>;
@@ -80,9 +85,10 @@ const PANE_LOADERS = {
  * Warm the chunk for `section` before the shell renders. Module promises are
  * cached, so the matching `lazy()` below resolves without a second request.
  */
+
+/** See settingsSectionOnThisDevice: the one rule for every device. */
 function sectionVisible(id: SettingsSection): boolean {
-	if (!pluginsSurfaceEnabled && id === "plugins") return false;
-	return true;
+	return settingsSectionOnThisDevice(id);
 }
 
 export function preloadSettingsPane(section: string): Promise<unknown> {
@@ -158,6 +164,13 @@ const RemoteAccessPane = memo(
 		})),
 	),
 );
+const ComputerAccessPane = memo(
+	lazy(() =>
+		PANE_LOADERS["computer-access"]().then((m) => ({
+			default: m.ComputerAccessPane,
+		})),
+	),
+);
 const SyncPane = memo(
 	lazy(() => PANE_LOADERS.sync().then((m) => ({ default: m.SyncPane }))),
 );
@@ -173,6 +186,7 @@ const NAV: {
 	{ id: "general", icon: SlidersHorizontal },
 	{ id: "appearance", icon: Paintbrush },
 	{ id: "activity", icon: ChartColumn },
+	{ id: "computer-access", icon: Laptop },
 	{ id: "agent", icon: Bot, dividerBefore: true },
 	{ id: "skills", icon: BookOpen },
 	{ id: "mcp", icon: Plug },
@@ -223,7 +237,11 @@ export function SettingsContent({
 		[],
 	);
 	const activeSection =
-		sectionVisible(section) && section in PANE_LOADERS ? section : "general";
+		sectionVisible(section) && section in PANE_LOADERS
+			? section
+			: isTabletWorkspace()
+				? "appearance"
+				: "general";
 
 	useEffect(() => {
 		if (activeSection !== section) onSectionChange(activeSection);
@@ -399,6 +417,7 @@ export function SettingsContent({
 							variant="ghost"
 							size="icon-xs"
 							className="shrink-0"
+							data-ui-action="settings.close"
 							aria-label={t("common:close")}
 							onClick={onClose}
 						>
@@ -437,11 +456,7 @@ export function SettingsContent({
 								<li className="relative z-10">
 									<button
 										id={`settings-nav-${item.id}`}
-										data-ui-action={
-											item.id === "skills" || item.id === "mcp"
-												? `settings.${item.id}.open`
-												: undefined
-										}
+										data-ui-action={`settings.${item.id.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())}.open`}
 										ref={(el) => {
 											if (el) navItemRefs.current[item.id] = el;
 											else delete navItemRefs.current[item.id];
@@ -479,23 +494,29 @@ export function SettingsContent({
 
 				{/* Sidebar footer: replay the first-run wizard / feature tour. */}
 				<div className="flex flex-col gap-1.5 border-t border-sidebar-border px-2 py-2">
+					{/* The setup wizard is not mounted on the tablet (it configures the
+					    computer), so its replay button would do nothing there. */}
+					{isTabletWorkspace() ? null : (
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							data-ui-action="settings.quickSetup"
+							className="w-full border-sidebar-border bg-sidebar/40 hover:bg-sidebar-accent"
+							onClick={() => {
+								broadcastOnboardingRequest();
+								closeSettingsWindow();
+							}}
+						>
+							<Wand2 data-icon="inline-start" />
+							<span className="max-sm:sr-only">{t("nav.quickSetup")}</span>
+						</Button>
+					)}
 					<Button
 						type="button"
 						variant="outline"
 						size="sm"
-						className="w-full border-sidebar-border bg-sidebar/40 hover:bg-sidebar-accent"
-						onClick={() => {
-							broadcastOnboardingRequest();
-							closeSettingsWindow();
-						}}
-					>
-						<Wand2 data-icon="inline-start" />
-						<span className="max-sm:sr-only">{t("nav.quickSetup")}</span>
-					</Button>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
+						data-ui-action="settings.featureTour"
 						className="w-full border-sidebar-border bg-sidebar/40 hover:bg-sidebar-accent"
 						onClick={() => {
 							broadcastTourRequest();
@@ -639,7 +660,11 @@ export function SettingsContent({
 									settings={settings}
 									vaultPath={vaultPath}
 									patch={patch}
-									onOpenAgentSettings={() => onSectionChange("agent")}
+									onOpenAgentSettings={
+										sectionVisible("agent")
+											? () => onSectionChange("agent")
+											: undefined
+									}
 								/>
 							</Suspense>
 						</div>
@@ -694,6 +719,19 @@ export function SettingsContent({
 						>
 							<Suspense fallback={<PaneFallback />}>
 								<RemoteAccessPane vaultPath={vaultPath} />
+							</Suspense>
+						</div>
+					)}
+					{visitedSections.includes("computer-access") && (
+						<div
+							data-settings-pane
+							data-active={
+								activeSection === "computer-access" ? "true" : "false"
+							}
+							hidden={activeSection !== "computer-access"}
+						>
+							<Suspense fallback={<PaneFallback />}>
+								<ComputerAccessPane />
 							</Suspense>
 						</div>
 					)}

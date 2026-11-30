@@ -79,6 +79,7 @@ import {
 	READING_ANNOTATION_RENDERERS,
 } from "@/components/viewer/pdf/layers/reading-annotation-renderers";
 import { SelectionGutter } from "@/components/viewer/pdf/layers/selection-gutter";
+import { TabletInkLayer } from "@/components/viewer/pdf/layers/tablet-ink-layer";
 import { PDF_VISUAL_REGION_FRAME_CLASS } from "@/components/viewer/pdf/layers/visual-region-frame";
 import { PdfSentenceHighlight } from "@/components/viewer/pdf/layout-sentence-pairing";
 import {
@@ -148,6 +149,8 @@ import {
 } from "@/lib/pdf/page-theme";
 import type { PdfNavigationRegion } from "@/lib/pdf/pending-pdf-page";
 import type { SelectionPin } from "@/lib/pdf/selection";
+import type { InkEntry, InkStroke } from "@/lib/pdf/tablet-ink";
+import type { PdfCommentDisplay } from "@/lib/settings";
 
 /**
  * Paint unrotated PDF-point layers (highlights, selection tint) in the same
@@ -276,8 +279,8 @@ function TranslationLiveSelection({
 	return (
 		<div
 			aria-hidden="true"
-			className="pointer-events-none absolute inset-0 z-[5]"
-			style={{ opacity: 0.28, isolation: "isolate" }}
+			className="pdf-mark-selection-layer pointer-events-none absolute inset-0 z-[5]"
+			style={{ isolation: "isolate" }}
 		>
 			{rects.map((rect) => (
 				<div
@@ -468,6 +471,8 @@ export type PdfPageModeSlice = {
 	plainViewer?: boolean;
 	/** Narrow embeds show active comment cards inside the page. */
 	insetCommentCards?: boolean;
+	/** `gutter` replaces the comment rail with a pin per note. */
+	commentDisplay?: PdfCommentDisplay;
 	/** Dual-pane translation page paints the shared sentence wash. */
 	sentencePairing?: boolean;
 };
@@ -502,6 +507,8 @@ export type PdfPageHandlers = {
 	) => void;
 	/** Start in-place edit on a comment-rail card. */
 	onOpenComment: (comment: PageAnnotationComment) => void;
+	/** Pointer left a gutter pin; a note pin also hides its preview card. */
+	onLeavePin: (pin: SelectionPin) => void;
 	/** Commit in-place edit on a comment-rail card. */
 	onSaveComment: (comment: PageAnnotationComment, text: string) => void;
 	/** Discard in-place edit (Escape). */
@@ -538,6 +545,11 @@ type AnnotationCapabilityProvides = ReturnType<
 >["provides"];
 
 export type PdfPageLayersProps = {
+	tabletInk?: {
+		entries: InkEntry[] | null;
+		eraser: boolean;
+		change: (stroke: InkStroke, erase?: InkEntry) => Promise<void>;
+	};
 	onBookmarkPage?: (pageIndex: number) => void;
 	pageBookmarked?: boolean;
 	bookmarkSaving?: boolean;
@@ -644,6 +656,7 @@ const PageTranslateTab = memo(function PageTranslateTab({
 });
 
 export const PdfPageLayers = memo(function PdfPageLayers({
+	tabletInk,
 	onBookmarkPage,
 	pageBookmarked = false,
 	bookmarkSaving = false,
@@ -795,6 +808,11 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 				? pins.map((pin) => selectionPinForVisibleTranslation(pin, true))
 				: pins,
 		[pins, translationVisible],
+	);
+	// Gutter comment cards open from these, so they share the pins' placement.
+	const annotatePins = useMemo(
+		() => shownPins.filter((pin) => pin.kind === "annotate"),
+		[shownPins],
 	);
 	const askHighlights = useMemo(() => {
 		const paints: { id: string; rects: readonly PdfAskNormalizedRect[] }[] = [];
@@ -1211,6 +1229,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 			layoutTranslateOnPage.some((item) => item.status === "running")) ? (
 			<LayoutTranslateOverlay
 				items={layoutTranslateOnPage}
+				docId={docId}
 				pageIndex={pageIndex}
 				reflowDocumentId={reflowDocumentId}
 				reflowDocumentVersion={reflowDocumentVersion}
@@ -1428,6 +1447,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 			<PagePointerProvider
 				documentId={docId}
 				pageIndex={pageIndex}
+				data-pdf-page-pointer
 				style={PAGE_LAYER_STYLE}
 			>
 				<UnrotatedPageFrame
@@ -1436,10 +1456,19 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 					heightPx={frameHeight}
 					className="z-[5]"
 				>
+					{tabletInk && (
+						<TabletInkLayer
+							shell={pageShellRef}
+							page={pageIndex + 1}
+							rotation={pageRotation}
+							width={frameWidth}
+							height={frameHeight}
+							{...tabletInk}
+						/>
+					)}
 					<PdfTextSelectionLayer
 						documentId={docId}
 						pageIndex={pageIndex}
-						background={PDF_TEXT_SELECTION_BACKGROUND}
 						armed={selectionArmed}
 						insertionRegions={layout.selectionInsertionRegions}
 						selectionStartPageIndex={layout.selectionStartPageIndex}
@@ -1702,7 +1731,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 						activeId={marks.activeCardId}
 						onOpen={handlers.onOpenPin}
 						onEnter={handlers.onCardHoverEnter}
-						onLeave={handlers.onCardHoverLeave}
+						onLeave={handlers.onLeavePin}
 					/>
 				) : null}
 				{/*
@@ -1808,6 +1837,8 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 					<CommentCardsLayer
 						items={shownComments}
 						inset={mode.insetCommentCards}
+						display={mode.commentDisplay}
+						annotatePins={annotatePins}
 						pageWidthPx={width}
 						pageHeightPx={height}
 						editingId={marks.editingCommentId}

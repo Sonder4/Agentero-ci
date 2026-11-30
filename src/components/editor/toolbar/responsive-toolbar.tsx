@@ -20,7 +20,7 @@ import { Toolbar, ToolbarButton } from "./primitives";
 /* shrink-0 in the flex editor column — avoid sticky+z-50 so the bar cannot
  * paint over dockview tab chrome if content height overflows. */
 const fixedBarClassName =
-	"h-9 w-full shrink-0 items-center justify-between rounded-none border-b border-b-border bg-background/95 p-1 backdrop-blur-sm supports-backdrop-blur:bg-background/60";
+	"h-9 w-full shrink-0 items-center rounded-none border-b border-b-border bg-background/95 p-1 backdrop-blur-sm supports-backdrop-blur:bg-background/60";
 
 export type ToolbarAction = {
 	id: string;
@@ -115,7 +115,12 @@ export function ResponsiveFixedToolbar({
 			const widths = actionsRef.current.map(
 				(_, index) => items[index]?.offsetWidth ?? 0,
 			);
-			const trailingWidth = trailingRef.current?.offsetWidth ?? 0;
+			// `getBoundingClientRect` rather than `offsetWidth`: the pinned cluster
+			// can be inside a scrolling/rounded box, where `offsetWidth` rounds to 0
+			// before the first paint. A zero here would hand the actions the whole
+			// bar and push the cluster out of view.
+			const trailingWidth =
+				trailingRef.current?.getBoundingClientRect().width ?? 0;
 			setVisibleCount(
 				fitToolbarActions(widths, inner - trailingWidth, overflowWidth),
 			);
@@ -134,9 +139,14 @@ export function ResponsiveFixedToolbar({
 		observer.observe(bar);
 		observer.observe(measure);
 		if (trailingRef.current) observer.observe(trailingRef.current);
+		// A window resize can change the bar's available width without a
+		// ResizeObserver delivery (fractional widths, DPR changes), which left the
+		// pinned cluster unmeasured until some unrelated relayout.
+		window.addEventListener("resize", schedule);
 		update();
 
 		return () => {
+			window.removeEventListener("resize", schedule);
 			observer.disconnect();
 			if (frame) window.cancelAnimationFrame(frame);
 		};
@@ -146,10 +156,7 @@ export function ResponsiveFixedToolbar({
 	const hidden = actions.slice(visibleCount);
 
 	return (
-		<Toolbar
-			ref={barRef}
-			className={cn(fixedBarClassName, "overflow-hidden", className)}
-		>
+		<Toolbar ref={barRef} className={cn(fixedBarClassName, className)}>
 			<div className="flex min-w-0 flex-1 items-center overflow-hidden">
 				{visible.map((action, index) => (
 					<ActionButton
@@ -201,7 +208,7 @@ export function ResponsiveFixedToolbar({
 			{trailing ? (
 				<div
 					ref={trailingRef}
-					className="ml-auto flex shrink-0 items-center gap-0.5"
+					className="flex w-max shrink-0 items-center gap-0.5"
 				>
 					{/* Always rendered: a separator that comes and goes with the
 					    visible count changes the trailing width, which changes the

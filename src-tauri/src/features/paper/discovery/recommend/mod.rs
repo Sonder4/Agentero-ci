@@ -425,14 +425,20 @@ async fn embed_all(
     endpoint: &str,
     api_key: Option<&str>,
     model: &str,
+    identity: &str,
+    expected_dim: Option<usize>,
     texts: &[String],
 ) -> Result<Vec<Vec<f32>>, AppError> {
     let hashes: Vec<String> = texts.iter().map(|t| text_hash(t)).collect();
     let cached = {
         let vault = vault_root.to_path_buf();
-        let model = model.to_string();
+        let model = identity.to_string();
         let hashes = hashes.clone();
-        with_catalog(&vault, |conn| read_cached_vectors(conn, &model, &hashes))?
+        let mut cached = with_catalog(&vault, |conn| read_cached_vectors(conn, &model, &hashes))?;
+        if let Some(dim) = expected_dim {
+            cached.retain(|_, vector| valid_managed_vector(vector, dim));
+        }
+        cached
     };
 
     // Unique misses only: the same abstract can appear twice in one request.
@@ -444,14 +450,29 @@ async fn embed_all(
         missing.push((hash.clone(), text.clone()));
     }
 
-    let client = http::client_builder()
-        .timeout(EMBED_TIMEOUT)
-        .build()
-        .map_err(|e| AppError::message(format!("recommend http client: {e}")))?;
+    let client = if expected_dim.is_some() {
+        reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+    } else {
+        http::client_builder()
+    }
+    .timeout(EMBED_TIMEOUT)
+    .build()
+    .map_err(|e| AppError::message(format!("recommend http client: {e}")))?;
     let mut fresh: Vec<(String, Vec<f32>)> = Vec::new();
     for chunk in missing.chunks(embeddings::EMBED_BATCH) {
         let inputs: Vec<String> = chunk.iter().map(|(_, t)| t.clone()).collect();
         let vectors = embeddings::embed_batch(&client, endpoint, api_key, model, &inputs).await?;
+        if expected_dim.is_some_and(|dim| {
+            vectors
+                .iter()
+                .any(|vector| !valid_managed_vector(vector, dim))
+        }) {
+            return Err(AppError::message(
+                "recommend.local_embedding_dimension_changed",
+            ));
+        }
         for ((hash, _), vector) in chunk.iter().zip(vectors) {
             fresh.push((hash.clone(), vector));
         }
@@ -459,7 +480,7 @@ async fn embed_all(
 
     if !fresh.is_empty() {
         let vault = vault_root.to_path_buf();
-        let model = model.to_string();
+        let model = identity.to_string();
         let entries = fresh.clone();
         with_catalog(&vault, |conn| write_cached_vectors(conn, &model, &entries))?;
     }
@@ -479,6 +500,10 @@ async fn embed_all(
         .collect()
 }
 
+fn valid_managed_vector(vector: &[f32], dim: usize) -> bool {
+    vector.len() == dim && vector.iter().all(|value| value.is_finite())
+}
+
 /// Weights for corpus papers ordered newest-first: `1/(1+log10(rank+1))`,
 /// normalized to sum to 1 so recently added papers dominate the score.
 fn time_decay_weights(len: usize) -> Vec<f32> {
@@ -494,14 +519,13 @@ fn time_decay_weights(len: usize) -> Vec<f32> {
 
 /// Recompute recommendations, or return the stored run when it is still fresh.
 ///
-/// `settings` is the resolved embedding endpoint `(base_url, api_key, model)`;
-/// callers read it from `AppSettingsStore` before awaiting.
+/// The resolved endpoint and its cache identity are captured together.
 pub async fn recommend(
     vault_root: &Path,
     requested_categories: Option<Vec<String>>,
     top_n: Option<usize>,
     force: bool,
-    embedding: Option<(String, Option<String>, String)>,
+    embedding: Option<RecommendationEmbedding>,
 ) -> Result<RecommendResult, AppError> {
     let categories = {
         let vault = vault_root.to_path_buf();
@@ -515,13 +539,13 @@ pub async fn recommend(
     // cannot compute the key, so fall back to the latest run (still same-day
     // gated) — this keeps page-open/prewarm rendering a stored result when the
     // endpoint is temporarily unavailable.
-    let cache_key = embedding.as_ref().map(|(_, _, model)| {
+    let cache_key = embedding.as_ref().map(|embedding| {
         run_key(
             "arxiv",
             &RunParams {
                 categories: categories.clone(),
                 top_n,
-                model: model.clone(),
+                model: embedding.identity.clone(),
             },
         )
     });
@@ -542,9 +566,19 @@ pub async fn recommend(
         }
     }
 
-    let Some((base_url, api_key, model)) = embedding else {
+    let Some(RecommendationEmbedding {
+        config,
+        identity,
+        expected_dim,
+    }) = embedding
+    else {
         return Err(AppError::message(ERR_NO_EMBEDDING));
     };
+    let embeddings::EmbeddingConfig {
+        base_url,
+        api_key,
+        model,
+    } = config;
     let endpoint = embeddings::resolve_endpoint(&base_url);
     if endpoint.is_empty() {
         return Err(AppError::message(ERR_NO_EMBEDDING));
@@ -586,6 +620,8 @@ pub async fn recommend(
         &endpoint,
         api_key.as_deref(),
         &model,
+        &identity,
+        expected_dim,
         &corpus_texts,
     )
     .await?;
@@ -594,6 +630,8 @@ pub async fn recommend(
         &endpoint,
         api_key.as_deref(),
         &model,
+        &identity,
+        expected_dim,
         &candidate_texts,
     )
     .await?;
@@ -645,7 +683,7 @@ pub async fn recommend(
         let params = RunParams {
             categories: result.categories.clone(),
             top_n,
-            model: model.clone(),
+            model: identity,
         };
         let key = run_key("arxiv", &params);
         let vault = vault_root.to_path_buf();
@@ -811,3 +849,11 @@ mod tests {
 
 /// Tauri command shells for this feature.
 pub mod commands;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+pub mod managed_embedding;
+
+pub struct RecommendationEmbedding {
+    config: embeddings::EmbeddingConfig,
+    identity: String,
+    expected_dim: Option<usize>,
+}

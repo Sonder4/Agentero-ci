@@ -13,7 +13,7 @@ import {
 } from "@/lib/agent/selection-store";
 import { markdownDocumentQuote } from "@/lib/chatgpt/document-quote";
 import { openChatGptQuote, openChatGptSidebar } from "@/lib/chatgpt/window";
-import { isMacOS, isWindows } from "@/lib/core/tauri";
+import { isMacOS, isTabletWorkspace, isWindows } from "@/lib/core/tauri";
 import { openMagicWand } from "@/lib/paper/import-actions";
 import { refreshLibrary } from "@/lib/paper/library-store";
 import {
@@ -157,7 +157,7 @@ export const paletteCommands: AppCommand[] = [
 		id: "vault.terminal",
 		titleKey: "commands.vaultTerminal",
 		categoryKey: "commands.catVault",
-		when: hasVault,
+		when: () => !isTabletWorkspace() && hasVault(),
 		run: () => openSelectedInTerminal(),
 	},
 	{

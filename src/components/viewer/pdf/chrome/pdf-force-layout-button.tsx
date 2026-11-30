@@ -18,6 +18,8 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useSettings } from "@/hooks/use-app-stores";
+import { isTabletBridgeClient } from "@/lib/bridge/host-only";
+import { isBridgeVaultPath } from "@/lib/bridge/vault-scope";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import {
@@ -48,8 +50,10 @@ export function PdfForceLayoutButton({
 	const [open, setOpen] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const busyRef = useRef(false);
-
 	if (!paperAbsPath || isRemotePaper) return null;
+	// Tablet: a forced re-parse is a Host job the bridge does not carry, so the
+	// computer's Vault has no such button here.
+	if (isTabletBridgeClient() && isBridgeVaultPath(paperAbsPath)) return null;
 
 	const confirm = () => {
 		if (busyRef.current) return;
@@ -88,6 +92,7 @@ export function PdfForceLayoutButton({
 							<QuietIconButton
 								aria-label={t("figures.forceReanalyze")}
 								disabled={busy}
+								data-ui-action="pdf.figures.forceReanalyze"
 								onClick={() => setOpen(true)}
 							>
 								{busy ? (

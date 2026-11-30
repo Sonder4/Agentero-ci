@@ -8,5 +8,15 @@
 	"remove": "Remove",
 	"loading": "Loading",
 	"steps": "Steps",
-	"listening": "listening"
+	"listening": "listening",
+	"connectionPath": {
+		"direct": "Direct",
+		"relay": "Relay",
+		"ipv6": "IPv6",
+		"ipv4Lan": "IPv4 LAN",
+		"ipv4": "IPv4",
+		"irohRelay": "iroh",
+		"wss": "WSS",
+		"rtt": "{{ms}} ms"
+	}
 }

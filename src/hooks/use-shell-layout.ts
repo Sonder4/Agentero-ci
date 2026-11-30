@@ -4,13 +4,23 @@
  * ui-store so plain actions (palette, shortcuts, agent) can drive layout.
  */
 
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import {
+	type RefObject,
+	useEffect,
+	useMemo,
+	useRef,
+	useSyncExternalStore,
+} from "react";
 import { usePanelRef } from "react-resizable-panels";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { isTabletWorkspace, isTauri } from "@/lib/core/tauri";
 import {
+	clampRailPx,
+	defaultLeftRailPx,
 	getShellLayoutPrefs,
+	leftRailLimits,
+	leftRailMaxPx,
 	type RailLimits,
 	railWidthsForSlot,
 	seedBootWidths,
@@ -39,15 +49,44 @@ import { getActiveTab, getActiveTabId, getTabs } from "@/lib/workspace/store";
 import { tabHasNotesSplit, tabNotesEligible } from "@/lib/workspace/tabs";
 import { resolveActivePdfTabId } from "@/lib/workspace/viewer/pdf-viewer-registry";
 
-const SIDEBAR_DEFAULT_PX = 200;
 const RIGHT_SIDEBAR_DEFAULT_PX = 320;
-// Keep in sync with the Panel min/max constraints in App.tsx.
-export const SIDEBAR_MIN_PX = 160;
-export const SIDEBAR_MAX_RATIO = 0.3;
+// The form factor never changes at runtime (see isTabletWorkspace), so the
+// left rail limits are fixed per build target. Keep in sync with the Panel
+// min/max constraints in App.tsx (useLeftRailMaxSize).
+const TABLET_RAILS = isTabletWorkspace();
+const LEFT_LIMITS: RailLimits = leftRailLimits(TABLET_RAILS);
+export const SIDEBAR_MIN_PX = LEFT_LIMITS.minPx;
+export const SIDEBAR_MAX_RATIO = LEFT_LIMITS.maxRatio;
 export const RIGHT_SIDEBAR_MIN_PX = 260;
 export const RIGHT_SIDEBAR_MAX_RATIO = 0.5;
 /** Collapse detection tolerance (collapsedSize is 0; sub-pixel rounding). */
 export const RAIL_COLLAPSED_MAX_PX = 1;
+
+/** Left rail width when nothing is remembered, for the current viewport. */
+const sidebarDefaultPx = () =>
+	defaultLeftRailPx(TABLET_RAILS, window.innerWidth);
+
+/**
+ * `maxSize` for the left Panel. Desktop is a plain 30%; the tablet also has
+ * an absolute cap, so it is recomputed in px when the viewport rotates.
+ */
+export function useLeftRailMaxSize(): number | string {
+	const width = useSyncExternalStore(
+		subscribeViewport,
+		() => window.innerWidth,
+		() => 0,
+	);
+	if (!TABLET_RAILS || width <= 0)
+		return `${Math.round(SIDEBAR_MAX_RATIO * 100)}%`;
+	// Split screen or a floating window can be far narrower than the screen
+	// that made this a tablet; never let the cap fall below the minimum.
+	return leftRailMaxPx(width, LEFT_LIMITS);
+}
+
+function subscribeViewport(onChange: () => void): () => void {
+	window.addEventListener("resize", onChange);
+	return () => window.removeEventListener("resize", onChange);
+}
 
 type ReadingSnapshot = {
 	/** Layout to restore when reading is toggled off (reading never nests). */
@@ -58,10 +97,6 @@ type ReadingSnapshot = {
 	rightPx: number;
 };
 
-const LEFT_LIMITS: RailLimits = {
-	minPx: SIDEBAR_MIN_PX,
-	maxRatio: SIDEBAR_MAX_RATIO,
-};
 const RIGHT_LIMITS: RailLimits = {
 	minPx: RIGHT_SIDEBAR_MIN_PX,
 	maxRatio: RIGHT_SIDEBAR_MAX_RATIO,
@@ -101,7 +136,7 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 				window.innerWidth,
 				LEFT_LIMITS,
 				RIGHT_LIMITS,
-				{ leftPx: SIDEBAR_DEFAULT_PX, rightPx: RIGHT_SIDEBAR_DEFAULT_PX },
+				{ leftPx: sidebarDefaultPx(), rightPx: RIGHT_SIDEBAR_DEFAULT_PX },
 			),
 		[],
 	);
@@ -134,7 +169,12 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 				} else {
 					const targetPx =
 						rememberedWidths().leftPx ??
-						(leftWidthPxRef.current || SIDEBAR_DEFAULT_PX);
+						// A width measured under older, wider limits is clamped too.
+						clampRailPx(
+							leftWidthPxRef.current || sidebarDefaultPx(),
+							window.innerWidth,
+							LEFT_LIMITS,
+						);
 					try {
 						panel.expand();
 						panel.resize(targetPx);
@@ -420,10 +460,14 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			// Flag first so the rail setters do not persist the temporary collapse.
 			uiStore.setState({ immersiveReading: true });
 			setLeftCollapsed(true);
+			const tablet = isTabletWorkspace();
 			// Fullscreen keeps the AI rail: an open rail stays as it is, a
 			// closed one opens in its remembered mode. Exit restores rail geometry,
 			// while a mode chosen in fullscreen remains the user's last choice.
-			if (!state.rightSidebarOpen) {
+			// The tablet reads with the paper only: the Agent rail closes too.
+			if (tablet) {
+				if (state.rightSidebarOpen) setRightCollapsed(true);
+			} else if (!state.rightSidebarOpen) {
 				setRightCollapsed(false);
 			}
 			if (!immersiveSnapshot.maximized)
@@ -433,8 +477,13 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 						: (resolveActivePdfTabId() ?? undefined),
 				);
 			try {
-				if (await setBorderlessFullscreen(true)) await armFullscreenWatch();
-				else exitAfterEnter = true;
+				// The tablet has no window fullscreen API; its system bars follow
+				// `immersiveReading` through use-android-tablet-window instead.
+				if (tablet) {
+					// Interface-only immersive mode: nothing to arm.
+				} else if (await setBorderlessFullscreen(true)) {
+					await armFullscreenWatch();
+				} else exitAfterEnter = true;
 			} catch (error) {
 				notifyError(errorText(error));
 				exitAfterEnter = true;
@@ -463,7 +512,11 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			if (snapshot) {
 				// The OS may already have left fullscreen (macOS Esc). Don't
 				// push the window back into it on the way out.
-				await setBorderlessFullscreen(restoreFullscreen && snapshot.fullscreen);
+				// The tablet never entered window fullscreen (see enterImmersive).
+				if (!isTabletWorkspace())
+					await setBorderlessFullscreen(
+						restoreFullscreen && snapshot.fullscreen,
+					);
 				if (!snapshot.maximized) {
 					dockHandle()?.exitMaximizedPanel();
 					if (snapshot.activePanelId)
@@ -576,7 +629,9 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 				LEFT_LIMITS,
 				RIGHT_LIMITS,
 			);
-			const width = saved.leftPx ?? leftWidthPxRef.current;
+			const width =
+				saved.leftPx ??
+				clampRailPx(leftWidthPxRef.current, window.innerWidth, LEFT_LIMITS);
 			if (state.sidebarCollapsed) panel.collapse();
 			else panel.resize(width);
 			leftWidthPxRef.current = width;
@@ -626,6 +681,46 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			window.clearTimeout(stopTimer);
 		};
 	}, [sidebarPanelRef, rightSidebarPanelRef]);
+
+	useEffect(() => {
+		if (!TABLET_RAILS) return;
+		// Rotating the tablet changes the left rail's cap, and the panel keeps
+		// whatever pixel width the narrower cap squeezed it to. That width is
+		// never saved (only user drags are). Put the rail back to the width the
+		// user dragged, re-applied to this viewport, or to the default when
+		// they never dragged it. This resize is programmatic, so it is not
+		// saved either.
+		let timer = 0;
+		const resetUndraggedRail = () => {
+			const state = uiStore.getState();
+			if (state.sidebarCollapsed || state.immersiveReading) return;
+			const saved = railWidthsForSlot(
+				getShellLayoutPrefs(),
+				state.lastAppliedPreset ?? "custom",
+				window.innerWidth,
+				LEFT_LIMITS,
+				RIGHT_LIMITS,
+			);
+			const width =
+				saved.leftPx !== undefined
+					? clampRailPx(saved.leftPx, window.innerWidth, LEFT_LIMITS)
+					: sidebarDefaultPx();
+			sidebarPanelRef.current?.resize(width);
+			leftWidthPxRef.current = width;
+		};
+		const onResize = () => {
+			window.clearTimeout(timer);
+			timer = window.setTimeout(
+				resetUndraggedRail,
+				RAIL_BOOT_RESIZE_DEBOUNCE_MS,
+			);
+		};
+		window.addEventListener("resize", onResize);
+		return () => {
+			window.removeEventListener("resize", onResize);
+			window.clearTimeout(timer);
+		};
+	}, [sidebarPanelRef]);
 
 	return {
 		sidebarPanelRef,

@@ -1,0 +1,12 @@
+# Agentero iroh relay. The systemd unit supplies TLS files as credentials.
+enable_relay = true
+enable_quic_addr_discovery = true
+enable_metrics = false
+http_bind_addr = "127.0.0.1:7844"
+
+[tls]
+https_bind_addr = "0.0.0.0:7843"
+quic_bind_addr = "0.0.0.0:7842"
+cert_mode = "Manual"
+manual_cert_path = "/run/credentials/agentero-iroh-relay.service/tls-cert.pem"
+manual_key_path = "/run/credentials/agentero-iroh-relay.service/tls-key.pem"

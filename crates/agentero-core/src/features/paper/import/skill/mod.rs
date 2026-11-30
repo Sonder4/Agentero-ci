@@ -756,7 +756,7 @@ async fn install_from_sparse_discovery(
 fn discovery_dir(discovery_id: &str) -> Result<PathBuf, AppError> {
     let id = uuid::Uuid::parse_str(discovery_id)
         .map_err(|_| AppError::message("invalid skill discovery id"))?;
-    Ok(std::env::temp_dir().join(format!("agentero-skill-discovery-{id}")))
+    Ok(tempfile::env::temp_dir().join(format!("agentero-skill-discovery-{id}")))
 }
 
 fn parse_skill_metadata(content: &str) -> Result<(String, String), AppError> {

@@ -18,6 +18,9 @@ use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 use tauri::{AppHandle, Manager};
 
+#[path = "remote_compile.rs"]
+pub(crate) mod compile;
+
 /// Vault folder that holds writing projects.
 pub const SHELF: &str = "thesis";
 /// Host events forwarded to the device that enqueued the compile job.
@@ -34,7 +37,7 @@ const MANIFEST: &str = "agentero.project.json";
 
 /// Serializes remote writes and remembers recent `operationId`s so a retry
 /// after a path switch gets the first answer instead of a false conflict.
-static WRITES: Mutex<VecDeque<(String, WriteOutcome)>> = Mutex::new(VecDeque::new());
+static WRITES: Mutex<VecDeque<(PathBuf, String, WriteOutcome)>> = Mutex::new(VecDeque::new());
 
 fn fail(code: &'static str, message: impl Into<String>) -> AppError {
     AppError::Domain {
@@ -74,6 +77,7 @@ pub async fn dispatch(
     #[serde(rename_all = "camelCase")]
     struct InspectParams {
         tex_path: String,
+        build: Option<compile::BuildOptions>,
         #[serde(default)]
         root_path: Option<String>,
     }
@@ -81,6 +85,7 @@ pub async fn dispatch(
     #[serde(rename_all = "camelCase")]
     struct RootParams {
         root_path: String,
+        build: Option<compile::BuildOptions>,
     }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -104,11 +109,17 @@ pub async fn dispatch(
         )?),
         "writing_project_inspect" => {
             let args: InspectParams = serde_json::from_value(params)?;
-            project_inspect(vault_root, &args.tex_path, args.root_path.as_deref()).await
+            project_inspect(
+                vault_root,
+                &args.tex_path,
+                args.root_path.as_deref(),
+                args.build,
+            )
+            .await
         }
         "writing_build_artifacts" => {
             let args: RootParams = serde_json::from_value(params)?;
-            build_artifacts(vault_root, &args.root_path).await
+            build_artifacts(vault_root, &args.root_path, args.build).await
         }
         "writing_compile_enqueue" => {
             compile_enqueue(app, vault_root, serde_json::from_value(params)?).await
@@ -116,6 +127,15 @@ pub async fn dispatch(
         "writing_compile_cancel" => {
             let args: JobParams = serde_json::from_value(params)?;
             compile_cancel(app, vault_root, args.job_id).await
+        }
+        "writing_compile_status" => {
+            let args: JobParams = serde_json::from_value(params)?;
+            compile::status(
+                app.state::<crate::features::jobs::JobCenter>().inner(),
+                vault_root,
+                &args.job_id,
+            )
+            .await
         }
         "writing_pdf_info" => {
             let args: PathParams = serde_json::from_value(params)?;
@@ -468,14 +488,26 @@ pub struct TextFile {
 
 pub fn read_text(vault_root: &Path, path: &str) -> Result<TextFile, AppError> {
     let (file, rel) = resolve(vault_root, path, false)?;
-    let meta = fs::metadata(&file)?;
+    read_resolved_text(&file, rel)
+}
+
+pub(crate) fn read_resolved_text(file: &Path, rel: String) -> Result<TextFile, AppError> {
+    let mut file = fs::File::open(file)?;
+    let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(fail("writing_path_invalid", "path must identify a file"));
     }
     if meta.len() > MAX_TEXT_BYTES {
         return Err(fail("writing_too_large", "file is larger than 8 MiB"));
     }
-    let bytes = fs::read(&file)?;
+    let mut bytes = Vec::new();
+    (&mut file)
+        .take(MAX_TEXT_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_TEXT_BYTES {
+        return Err(fail("writing_too_large", "file is larger than 8 MiB"));
+    }
+    let size = bytes.len() as u64;
     let sha256 = sha256_hex(&bytes);
     let content =
         String::from_utf8(bytes).map_err(|_| fail("writing_not_text", "file is not UTF-8 text"))?;
@@ -483,7 +515,7 @@ pub fn read_text(vault_root: &Path, path: &str) -> Result<TextFile, AppError> {
         path: rel,
         content,
         sha256,
-        size: meta.len(),
+        size,
         modified_at: modified_ms(&meta),
     })
 }
@@ -523,14 +555,35 @@ pub enum WriteOutcome {
 /// Compare-and-swap write. Matching base → atomic replace; otherwise the disk
 /// stays untouched and the current version comes back as a conflict.
 pub fn write_if_version(vault_root: &Path, args: WriteArgs) -> Result<WriteOutcome, AppError> {
-    if args.content.len() as u64 > MAX_TEXT_BYTES {
+    write_versioned(vault_root, args, resolve)
+}
+
+pub(crate) fn write_versioned(
+    vault_root: &Path,
+    args: WriteArgs,
+    resolve: impl FnOnce(&Path, &str, bool) -> Result<(PathBuf, String), AppError>,
+) -> Result<WriteOutcome, AppError> {
+    let (file, rel) = resolve(vault_root, &args.path, true)?;
+    write_versioned_bytes(
+        &file,
+        rel,
+        args.content.as_bytes(),
+        args.base_sha256.as_deref(),
+        args.operation_id.as_deref(),
+    )
+}
+
+pub(crate) fn write_versioned_bytes(
+    file: &Path,
+    rel: String,
+    bytes: &[u8],
+    expected: Option<&str>,
+    operation_id: Option<&str>,
+) -> Result<WriteOutcome, AppError> {
+    if bytes.len() as u64 > MAX_TEXT_BYTES {
         return Err(fail("writing_too_large", "content is larger than 8 MiB"));
     }
-    let base = args
-        .base_sha256
-        .as_deref()
-        .map(|sha| sha.trim().to_ascii_lowercase())
-        .filter(|sha| !sha.is_empty());
+    let base = expected.map(|sha| sha.trim().to_ascii_lowercase());
     if base
         .as_deref()
         .is_some_and(|sha| sha.len() != 64 || !sha.bytes().all(|byte| byte.is_ascii_hexdigit()))
@@ -540,13 +593,10 @@ pub fn write_if_version(vault_root: &Path, args: WriteArgs) -> Result<WriteOutco
             "baseSha256 must be a hex SHA-256",
         ));
     }
-    let operation = args
-        .operation_id
-        .as_deref()
+    let operation = operation_id
         .map(str::trim)
         .filter(|id| !id.is_empty())
-        .map(str::to_string);
-    let (file, rel) = resolve(vault_root, &args.path, true)?;
+        .map(str::to_owned);
     if file.is_dir() {
         return Err(fail("writing_path_invalid", "path must identify a file"));
     }
@@ -555,14 +605,26 @@ pub fn write_if_version(vault_root: &Path, args: WriteArgs) -> Result<WriteOutco
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(id) = &operation {
-        if let Some((_, outcome)) = recent.iter().find(|(seen, outcome)| {
-            seen == id && matches!(outcome, WriteOutcome::Written { path, .. } if *path == rel)
-        }) {
+        if let Some((_, _, outcome)) = recent
+            .iter()
+            .find(|(path, seen, _)| path == file && seen == id)
+        {
             return Ok(outcome.clone());
         }
     }
 
-    let current = match fs::read(&file) {
+    match fs::metadata(file) {
+        Ok(metadata) if metadata.len() > MAX_TEXT_BYTES => {
+            return Err(fail(
+                "writing_too_large",
+                "existing file is larger than 8 MiB",
+            ));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let current = match fs::read(file) {
         Ok(bytes) => Some(bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(error.into()),
@@ -579,16 +641,16 @@ pub fn write_if_version(vault_root: &Path, args: WriteArgs) -> Result<WriteOutco
         });
     }
 
-    let sha256 = sha256_hex(args.content.as_bytes());
+    let sha256 = sha256_hex(bytes);
     // Same bytes: skip the write so the desktop watcher sees nothing.
     if current_sha.as_deref() != Some(sha256.as_str()) {
         let opts = agentero_core::fs::AtomicOpts {
-            temp_name: Some(temp_name(&file)),
+            temp_name: Some(temp_name(file)),
             ..Default::default()
         };
-        agentero_core::fs::atomic_write_with(&file, args.content.as_bytes(), &opts)?;
+        agentero_core::fs::atomic_write_with(file, bytes, &opts)?;
     }
-    let meta = fs::metadata(&file)?;
+    let meta = fs::metadata(file)?;
     let outcome = WriteOutcome::Written {
         path: rel,
         sha256,
@@ -596,7 +658,7 @@ pub fn write_if_version(vault_root: &Path, args: WriteArgs) -> Result<WriteOutco
         modified_at: modified_ms(&meta),
     };
     if let Some(id) = operation {
-        recent.push_back((id, outcome.clone()));
+        recent.push_back((file.to_path_buf(), id, outcome.clone()));
         while recent.len() > OPERATION_CACHE {
             recent.pop_front();
         }
@@ -680,18 +742,29 @@ async fn project_inspect(
     vault_root: &Path,
     tex_path: &str,
     root_path: Option<&str>,
+    build: Option<compile::BuildOptions>,
 ) -> Result<Value, AppError> {
     let (_, tex) = resolve(vault_root, tex_path, false)?;
     let root = root_path
         .map(|root| resolve(vault_root, root, false))
         .transpose()?
         .map(|(_, rel)| path_string(&host_spelling(vault_root, &rel)));
+    let source = host_spelling(vault_root, &tex);
+    let build = build
+        .map(|build| {
+            compile::options(
+                vault_root,
+                root.as_deref().map_or(source.as_path(), Path::new),
+                build,
+            )
+        })
+        .transpose()?;
     let info = api_data(
         crate::features::compile::project::latex_project_inspect(
-            path_string(&host_spelling(vault_root, &tex)),
+            path_string(&source),
             path_string(vault_root),
             root,
-            None,
+            build,
         )
         .await,
     )?;
@@ -705,14 +778,18 @@ async fn project_inspect(
     }))
 }
 
-async fn build_artifacts(vault_root: &Path, root_path: &str) -> Result<Value, AppError> {
+async fn build_artifacts(
+    vault_root: &Path,
+    root_path: &str,
+    build: Option<compile::BuildOptions>,
+) -> Result<Value, AppError> {
     let (_, root) = resolve(vault_root, root_path, false)?;
+    let root = host_spelling(vault_root, &root);
+    let build = build
+        .map(|build| compile::options(vault_root, &root, build))
+        .transpose()?;
     let artifacts = api_data(
-        crate::features::compile::types::latex_build_artifacts(
-            path_string(&host_spelling(vault_root, &root)),
-            None,
-        )
-        .await,
+        crate::features::compile::types::latex_build_artifacts(path_string(&root), build).await,
     )?;
     let rel = Relativizer::new(vault_root);
     Ok(json!({
@@ -733,6 +810,7 @@ pub struct CompileArgs {
     pub engine: Option<String>,
     #[serde(default)]
     pub force: bool,
+    build: Option<compile::BuildOptions>,
 }
 
 async fn compile_enqueue(
@@ -757,16 +835,21 @@ async fn compile_enqueue(
             "engine must be pdflatex, xelatex or lualatex",
         ));
     }
+    let source = host_spelling(vault_root, &tex);
+    let build = args
+        .build
+        .map(|build| compile::options(vault_root, &source, build))
+        .transpose()?;
     let result = job_latex_compile_enqueue(
         app.clone(),
         app.state::<JobCenter>(),
         JobLatexCompileEnqueueArgs {
             vault_path: path_string(vault_root),
-            tex_path: path_string(&host_spelling(vault_root, &tex)),
+            tex_path: path_string(&source),
             engine,
             lane: None,
-            force: args.force,
-            build: None,
+            force: args.force || build.as_ref().is_some_and(|build| build.force),
+            build,
         },
     )
     .await
@@ -818,7 +901,14 @@ pub struct CompileSubscriptions {
 impl CompileSubscriptions {
     /// Record the job id returned by a successful `writing_compile_enqueue`.
     pub fn observe_rpc(&mut self, method: &str, result: &Result<Value, AppError>) {
-        if method != "writing_compile_enqueue" {
+        if !matches!(method, "writing_compile_enqueue" | "writing_compile_status") {
+            return;
+        }
+        if method == "writing_compile_status"
+            && !result
+                .as_ref()
+                .is_ok_and(|data| matches!(data["state"].as_str(), Some("queued" | "running")))
+        {
             return;
         }
         if let Some(job) = result

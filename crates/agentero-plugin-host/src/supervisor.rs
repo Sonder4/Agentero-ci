@@ -1,4 +1,4 @@
-use crate::protocol::{encode, encode_invocation, Frame, Invocation, Request};
+use crate::protocol::{encode, encode_invocation, Frame, Invocation, Request, RpcError};
 use serde_json::Value;
 use std::{
     future::Future,
@@ -31,6 +31,9 @@ where
     if cancel.is_cancelled() {
         return Err(closed("plugin_cancelled", ""));
     }
+    let allow_json = input.context.get("kind").and_then(Value::as_str) == Some("cli");
+    let v2 = allow_json || input.context.get("apiVersion").and_then(Value::as_u64) == Some(2);
+    let timeout = crate::invocation_timeout(&input);
     let initial = encode_invocation(&input)?;
     if !executable.is_file() {
         return Err(closed("plugin_worker_missing", ""));
@@ -71,8 +74,8 @@ where
             _ => return Err(closed("plugin_invalid_frame", "")),
         };
         let value = tokio::time::timeout(
-            crate::TIME_LIMIT,
-            call_loop(&mut input_pipe, &mut output, &mut broker),
+            timeout,
+            call_loop(&mut input_pipe, &mut output, &mut broker, allow_json, v2),
         )
         .await
         .map_err(|_| closed("plugin_timeout", ""))??;
@@ -92,6 +95,8 @@ async fn call_loop<R, F, Fut>(
     input_pipe: &mut tokio::process::ChildStdin,
     output: &mut R,
     broker: &mut F,
+    allow_json: bool,
+    v2: bool,
 ) -> Result<Value, String>
 where
     R: AsyncBufRead + Unpin,
@@ -101,10 +106,10 @@ where
     let mut calls = 0usize;
     loop {
         match read_child_frame(output).await? {
-            Frame::Done { value } => return accept_result(value),
+            Frame::Done { value } => return accept_result(value, allow_json),
             Frame::Failed { code, message } => return Err(from_child(&code, &message)),
             Frame::Ready { .. } => return Err(closed("plugin_invalid_frame", "")),
-            Frame::Call { request } => {
+            Frame::Call { request } if !v2 => {
                 if calls >= crate::MAX_CALLS {
                     // The extra Call must not reach the broker.
                     return Err(closed("plugin_call_limit", ""));
@@ -121,11 +126,56 @@ where
                     .map_err(|err| io_error(&err))?;
                 input_pipe.flush().await.map_err(|err| io_error(&err))?;
             }
+            Frame::Request { id, method, params } if v2 => {
+                if calls >= crate::MAX_CALLS {
+                    return Err(closed("plugin_call_limit", ""));
+                }
+                calls += 1;
+                if id != calls as u64 || method != "broker.call" {
+                    return Err(closed("plugin_invalid_frame", ""));
+                }
+                let request = serde_json::from_value(params)
+                    .map_err(|_| closed("plugin_invalid_frame", ""))?;
+                let frame = match broker(request).await {
+                    Ok(data) => Frame::Response {
+                        id,
+                        result: Some(data),
+                        error: None,
+                    },
+                    Err(message) => Frame::Response {
+                        id,
+                        result: None,
+                        error: Some(RpcError {
+                            code: message
+                                .split(':')
+                                .next()
+                                .unwrap_or("plugin_failed")
+                                .to_string(),
+                            message,
+                        }),
+                    },
+                };
+                let bytes = encode(&frame)?;
+                input_pipe
+                    .write_all(&bytes)
+                    .await
+                    .map_err(|err| io_error(&err))?;
+                input_pipe.flush().await.map_err(|err| io_error(&err))?;
+            }
+            _ => return Err(closed("plugin_invalid_frame", "")),
         }
     }
 }
 
-fn accept_result(value: Value) -> Result<Value, String> {
+fn accept_result(value: Value, allow_json: bool) -> Result<Value, String> {
+    if allow_json {
+        let bytes = serde_json::to_vec(&value).map_err(|_| closed("plugin_invalid_result", ""))?;
+        return if bytes.len() <= crate::MAX_FRAME / 2 {
+            Ok(value)
+        } else {
+            Err(closed("plugin_invalid_result", ""))
+        };
+    }
     if value.is_null() {
         return Ok(value);
     }

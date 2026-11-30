@@ -164,10 +164,18 @@ fn prepare_pdf_upload(
     pdf_base64: &str,
     file_name: Option<&str>,
 ) -> Result<(Vec<u8>, String), AppError> {
+    prepare_pdf_upload_with_limit(pdf_base64, file_name, MAX_PDF_BASE64_CHARS)
+}
+
+fn prepare_pdf_upload_with_limit(
+    pdf_base64: &str,
+    file_name: Option<&str>,
+    max_base64_chars: usize,
+) -> Result<(Vec<u8>, String), AppError> {
     if pdf_base64.trim().is_empty() {
         return Err(AppError::message("layout_remote: PDF is empty"));
     }
-    if pdf_base64.len() > MAX_PDF_BASE64_CHARS {
+    if pdf_base64.len() > max_base64_chars {
         return Err(AppError::message("layout_remote: PDF too large"));
     }
     let bytes = base64::engine::general_purpose::STANDARD

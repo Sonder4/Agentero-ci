@@ -2,7 +2,8 @@
  * Multi-selection (Ctrl/Cmd/Shift click), row activation, and the
  * selection-scoped actions (batch delete, cut, paste).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { isDriveVirtualPath } from "@/lib/google-drive/tree";
 import { LIBRARY_VIRTUAL_PATH, TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
 import {
 	isPlazaVirtualPath,
@@ -68,17 +69,29 @@ export function useTreeSelection({
 	onDeletePaths?: (paths: string[]) => void | Promise<void>;
 	onCutPaths?: (paths: string[]) => void;
 	onPasteInto?: (targetPath: string) => void;
-	onSelectionChange?: (count: number) => void;
+	onSelectionChange?: (count: number, drive: boolean) => void;
 }): TreeSelection {
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const [anchor, setAnchor] = useState<string | null>(null);
 
-	// Reset the multi-selection whenever the tree changes (post delete/move).
-	// biome-ignore lint/correctness/useExhaustiveDependencies: reset on nodes change
+	const previousLocalNodes = useRef<FileNode[]>([]);
+
+	// Vault file mutations clear the local selection. A Drive folder listing
+	// preserves Drive selections whose rows are still present.
 	useEffect(() => {
-		setSelected(new Set());
-		setAnchor(null);
-	}, [nodes]);
+		const local = nodes.filter((node) => !isDriveVirtualPath(node.path));
+		const unchanged =
+			local.length === previousLocalNodes.current.length &&
+			local.every((node, index) => node === previousLocalNodes.current[index]);
+		previousLocalNodes.current = local;
+		const keep = (path: string) =>
+			(isDriveVirtualPath(path) || unchanged) && byPath.has(path);
+		setSelected((previous) => {
+			const next = [...previous].filter(keep);
+			return next.length === previous.size ? previous : new Set(next);
+		});
+		setAnchor((previous) => (previous && keep(previous) ? previous : null));
+	}, [nodes, byPath]);
 
 	const clearSelection = useCallback(() => {
 		setSelected(new Set());
@@ -86,12 +99,12 @@ export function useTreeSelection({
 	}, []);
 
 	useEffect(() => {
-		onSelectionChange?.(selected.size);
-	}, [onSelectionChange, selected.size]);
+		onSelectionChange?.(selected.size, [...selected].some(isDriveVirtualPath));
+	}, [onSelectionChange, selected]);
 
 	const prepareContextSelection = useCallback(
 		(path: string) => {
-			if (isVirtualTreePath(path)) {
+			if (isVirtualTreePath(path) && !isDriveVirtualPath(path)) {
 				clearSelection();
 				return;
 			}
@@ -126,7 +139,7 @@ export function useTreeSelection({
 				return;
 			}
 			const node = byPath.get(path);
-			if (!node) return;
+			if (!node || isDriveVirtualPath(path)) return;
 			// Files, paper folders, and org folders (e.g. papers/nlp/pretrain) —
 			// parent opens paper / scoped library via onSelectFile.
 			onSelectFile(node);
@@ -145,31 +158,49 @@ export function useTreeSelection({
 	const handleSelectRow = useCallback(
 		(path: string, mods: RowClickMods) => {
 			if (createDraft || renameDraft) return;
-			if (isVirtualTreePath(path)) {
+			const drive = isDriveVirtualPath(path);
+			if (isVirtualTreePath(path) && !drive) {
 				clearSelection();
 				openRow(path);
 				return;
 			}
-			if (mods.shift && anchor) {
+			if (mods.shift && anchor && isDriveVirtualPath(anchor) === drive) {
 				const a = selectableOrder.indexOf(anchor);
 				const b = selectableOrder.indexOf(path);
 				if (a !== -1 && b !== -1) {
 					const [lo, hi] = a <= b ? [a, b] : [b, a];
 					setSelected(
-						new Set(normalizeTreeSelection(selectableOrder.slice(lo, hi + 1))),
+						new Set(
+							normalizeTreeSelection(
+								selectableOrder
+									.slice(lo, hi + 1)
+									.filter(
+										(row) =>
+											isDriveVirtualPath(row) === drive &&
+											(!drive || byPath.get(row)?.kind === "file"),
+									),
+							),
+						),
 					);
 					return;
 				}
 			}
-			if (mods.meta || mods.ctrl) {
+			if (
+				(mods.meta || mods.ctrl) &&
+				(!drive || byPath.get(path)?.kind === "file")
+			) {
 				setSelected((prev) => {
-					const next = new Set(prev);
+					const next = new Set(
+						[...prev].filter((row) => isDriveVirtualPath(row) === drive),
+					);
 					// Fold the current open/anchored row into a fresh multi-selection
 					// so the count matches the highlighted rows.
 					if (
 						next.size === 0 &&
 						anchor &&
 						anchor !== path &&
+						isDriveVirtualPath(anchor) === drive &&
+						(!drive || byPath.get(anchor)?.kind === "file") &&
 						selectableOrder.includes(anchor)
 					) {
 						next.add(anchor);
@@ -182,12 +213,15 @@ export function useTreeSelection({
 				return;
 			}
 			// Plain click: drop any multi-selection and open the row.
-			setSelected(new Set());
+			setSelected(
+				new Set(drive && byPath.get(path)?.kind === "file" ? [path] : []),
+			);
 			setAnchor(path);
 			openRow(path);
 		},
 		[
 			anchor,
+			byPath,
 			clearSelection,
 			createDraft,
 			renameDraft,
@@ -213,7 +247,7 @@ export function useTreeSelection({
 
 	const runBatchDelete = useCallback(() => {
 		const paths = orderedSelected();
-		if (paths.length === 0) return;
+		if (paths.length === 0 || paths.some(isDriveVirtualPath)) return;
 		if (onDeletePaths) void onDeletePaths(paths);
 		else if (onDeletePath && paths[0]) void onDeletePath(paths[0]);
 	}, [orderedSelected, onDeletePaths, onDeletePath]);
@@ -225,16 +259,21 @@ export function useTreeSelection({
 				: selectedPath
 					? [selectedPath]
 					: [];
-		if (paths.length > 0) {
+		if (paths.length > 0 && !paths.some(isDriveVirtualPath)) {
 			onCutPaths?.(paths);
 		}
 	}, [selected.size, selectedPath, orderedSelected, onCutPaths]);
 
+	const hasDriveSelection = [...selected].some(isDriveVirtualPath);
 	const pasteIntoSelected = useCallback(() => {
-		if (selectedPath) {
+		if (
+			!hasDriveSelection &&
+			selectedPath &&
+			!isDriveVirtualPath(selectedPath)
+		) {
 			onPasteInto?.(selectedPath);
 		}
-	}, [selectedPath, onPasteInto]);
+	}, [hasDriveSelection, selectedPath, onPasteInto]);
 
 	// Delete / clear the multi-selection via the keyboard.
 	useEffect(() => {

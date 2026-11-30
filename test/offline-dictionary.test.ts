@@ -11,7 +11,10 @@ import { buildTranslateMessages } from "@/lib/translate/prompt";
 import { defaultGlossaryConstraint } from "@/lib/translate/terminology";
 import compoundFixture from "./fixtures/translate-compounds.json";
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/core/tauri", () => ({
+	isTauri: () => true,
+	isTabletWorkspace: () => false,
+}));
 vi.mock("@/lib/core/bindings", () => ({
 	commands: { dictionaryLookup: vi.fn() },
 }));

@@ -27,6 +27,7 @@ import {
 	FILE_TREE_ROW_STATE,
 } from "@/components/sidebar/tree-row-styles";
 import { cn } from "@/lib/core/utils";
+import { isDriveVirtualPath } from "@/lib/google-drive/tree";
 
 export type SelectMods = { meta: boolean; ctrl: boolean; shift: boolean };
 
@@ -395,6 +396,11 @@ export const FileTreeFolderRow = ({
 	return (
 		<div
 			data-path={path}
+			data-ui-action={
+				isDriveVirtualPath(path)
+					? `vault.drive.folder.open.${encodeURIComponent(path)}`
+					: undefined
+			}
 			data-cursor={cursorPath === path ? "true" : undefined}
 			draggable
 			className={cn(
@@ -598,6 +604,11 @@ export const FileTreeFile = ({
 		<FileTreeFileContext.Provider value={fileContextValue}>
 			<div
 				data-path={path}
+				data-ui-action={
+					isDriveVirtualPath(path)
+						? `vault.drive.file.select.${encodeURIComponent(path)}`
+						: undefined
+				}
 				data-cursor={cursorPath === path ? "true" : undefined}
 				draggable
 				className={cn(

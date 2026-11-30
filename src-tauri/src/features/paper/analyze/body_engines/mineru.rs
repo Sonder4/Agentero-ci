@@ -4,7 +4,7 @@
 use crate::core::error::AppError;
 use crate::features::paper::analyze::layout::hosted::engine::HostedProviderCredentials;
 use crate::features::paper::analyze::layout::hosted::mineru::{
-    read_mineru_markdown_bundle, run_mineru_extract,
+    read_mineru_markdown_parts, run_mineru_extract,
 };
 use crate::features::paper::analyze::parse::engines::{
     BodyParseCtx, BodyParseEngine, BodyParseOutcome,
@@ -36,12 +36,11 @@ impl BodyParseEngine for MineruBodyEngine {
             is_ocr: ctx.credentials.is_ocr,
             self_hosted: ctx.credentials.self_hosted,
         };
-        let zip_bytes =
-            run_mineru_extract(&credentials, pdf_bytes, &file_name, &|_, _, _| {}, &|| {
-                ctx.is_cancelled()
-            })
-            .await?;
-        let bundle = read_mineru_markdown_bundle(&zip_bytes)?;
+        let parts = run_mineru_extract(&credentials, pdf_bytes, &file_name, &|_, _, _| {}, &|| {
+            ctx.is_cancelled()
+        })
+        .await?;
+        let bundle = read_mineru_markdown_parts(&parts)?;
         Ok(BodyParseOutcome {
             markdown: bundle.markdown,
             assets: bundle
@@ -86,7 +85,7 @@ mod tests {
             ..Default::default()
         };
         let pdf_bytes = std::fs::read(&pdf).expect("read pdf");
-        let zip = run_mineru_extract(
+        let parts = run_mineru_extract(
             &credentials,
             pdf_bytes,
             "live-test.pdf",
@@ -95,16 +94,17 @@ mod tests {
         )
         .await
         .expect("mineru extract");
-        println!("result zip: {} bytes", zip.len());
+        for part in parts.iter() {
+            println!("result zip: {} bytes", part.zip.len());
+            let cursor = std::io::Cursor::new(part.zip.as_slice());
+            let mut archive = zip::ZipArchive::new(cursor).expect("open zip");
+            let names: Vec<String> = (0..archive.len())
+                .map(|i| archive.by_index(i).unwrap().name().unwrap().to_string())
+                .collect();
+            println!("zip entries: {names:?}");
+        }
 
-        let cursor = std::io::Cursor::new(zip.as_slice());
-        let mut archive = zip::ZipArchive::new(cursor).expect("open zip");
-        let names: Vec<String> = (0..archive.len())
-            .map(|i| archive.by_index(i).unwrap().name().unwrap().to_string())
-            .collect();
-        println!("zip entries: {names:?}");
-
-        let bundle = read_mineru_markdown_bundle(&zip).expect("MinerU markdown bundle");
+        let bundle = read_mineru_markdown_parts(&parts).expect("MinerU markdown bundle");
         println!(
             "--- markdown ({} chars), assets={} ---\n{}",
             bundle.markdown.len(),

@@ -13,7 +13,10 @@ vi.mock("@/lib/core/bindings", () => ({
 		cliInstallCommand: vi.fn(),
 	},
 }));
-vi.mock("@/lib/core/tauri", () => ({ isTauri: vi.fn() }));
+vi.mock("@/lib/core/tauri", () => ({
+	isTauri: vi.fn(),
+	isTabletWorkspace: () => false,
+}));
 vi.mock("@/lib/core/logger", () => ({
 	logger: { info: vi.fn(), warn: vi.fn() },
 }));

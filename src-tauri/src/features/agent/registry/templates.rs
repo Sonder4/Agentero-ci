@@ -388,7 +388,7 @@ pub fn builtin_templates() -> Vec<AgentTemplateInfo> {
         },
         AgentTemplateInfo {
             id: AgentTemplate::ClaudeAcp.as_str().to_string(),
-            name: "Claude".to_string(),
+            name: "Claude Code".to_string(),
             description: "Claude Code via official ACP adapter (`claude-agent-acp`).".to_string(),
             // ACP entrypoint is the adapter; "installed" badge uses host Claude Code.
             command: "claude-agent-acp".to_string(),

@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Star } from "lucide-react";
+import { Bot, Check, ChevronDown, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -89,6 +89,9 @@ export function ComposerModelSelector({
 	onReasoningEffortChange: (id: string) => void;
 }) {
 	const { t } = useTranslation(["agent", "settings"]);
+	const pillLabel = `${activeAgent?.name ?? t("defaultName")}${
+		selectedModelName ? ` · ${selectedModelName}` : ""
+	}`;
 	const permissionMode = useStore(settingsStore, (s) => s.agentPermissionMode);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const selectedItemRef = useRef<HTMLDivElement>(null);
@@ -154,13 +157,19 @@ export function ComposerModelSelector({
 				<PromptInputButton
 					type="button"
 					data-ui-action="agent.composer.modelPill"
-					aria-label={t("composer.configuration")}
-					title={t("composer.configuration")}
+					aria-label={`${t("composer.configuration")}: ${pillLabel}`}
+					title={`${t("composer.configuration")}: ${pillLabel}`}
 					className="h-7 min-w-0 max-w-full shrink gap-1 rounded-full bg-muted/50 px-2 text-muted-foreground text-xs"
 				>
-					<span className="truncate">
-						{activeAgent?.name ?? t("defaultName")}
-						{selectedModelName ? ` · ${selectedModelName}` : ""}
+					{/* Narrow composer (the rail is user-resizable): icon only, the
+					    full agent · model stays in title/aria. Same 24rem breakpoint
+					    as the permission pill, so "Ag…" never shows. */}
+					<Bot
+						className="size-3.5 shrink-0 @min-[24rem]/composer:hidden"
+						aria-hidden
+					/>
+					<span className="hidden truncate @min-[24rem]/composer:inline">
+						{pillLabel}
 					</span>
 					<ChevronDown className="size-3 shrink-0" aria-hidden />
 				</PromptInputButton>
@@ -170,7 +179,8 @@ export function ComposerModelSelector({
 				align="start"
 				collisionPadding={8}
 				aria-label={t("composer.configuration")}
-				className="w-[min(20rem,calc(100vw-1rem))] max-h-[min(30rem,var(--radix-popover-content-available-height))] overflow-auto rounded-xl p-2"
+				// 24rem: at 20rem the two-column grid cut permission names off.
+				className="w-[min(24rem,calc(100vw-1rem))] max-h-[min(30rem,var(--radix-popover-content-available-height))] overflow-auto rounded-xl p-2"
 				onOpenAutoFocus={(event) => {
 					event.preventDefault();
 					searchRef.current?.focus();
@@ -417,19 +427,33 @@ function ConfigChoice({
 	hideLabel?: boolean;
 	onChange: (id: string) => void;
 }) {
+	const current = choices.find((choice) => choice.id === value);
+	const currentName = current ? current.name || current.id : undefined;
 	return (
-		<div className="min-w-0">
-			{hideLabel ? null : <div className="truncate px-1">{label}</div>}
+		<div className={cn("min-w-0", hideLabel && "max-w-48 shrink-0")}>
+			{hideLabel ? null : (
+				<div className="truncate px-1" title={label}>
+					{label}
+				</div>
+			)}
 			<Select value={value ?? ""} disabled={disabled} onValueChange={onChange}>
 				<SelectTrigger
 					size="sm"
 					aria-label={label}
 					data-ui-action={action}
+					// Full value on hover when the trigger truncates it.
+					title={currentName ? `${label}: ${currentName}` : label}
 					className="w-full border-0 bg-muted/60 px-2"
 				>
 					<SelectValue placeholder={label} />
 				</SelectTrigger>
-				<SelectContent position="popper">
+				{/* Inside the config popover the list scrolls natively; Radix's
+				    scroll arrows sat on top of the popover edge, so hide them. */}
+				<SelectContent
+					position="popper"
+					sideOffset={4}
+					className="max-h-64 min-w-(--radix-select-trigger-width) [&_[data-slot=select-scroll-down-button]]:hidden [&_[data-slot=select-scroll-up-button]]:hidden"
+				>
 					{choices.map((choice) => (
 						<SelectItem
 							key={choice.id}

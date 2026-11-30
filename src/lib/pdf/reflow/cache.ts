@@ -5,16 +5,21 @@
  * work. The translation sidecar already makes a restart cheap for text, but
  * the character geometry still had to be rebuilt from scratch. This cache
  * stores only the source `ReflowDocument` pages (never translations) under the
- * app cache directory, keyed by PDF bytes + `layout.json` bytes + the exact
- * page inputs + the IR schema/algorithm versions.
+ * app cache directory. A page hits when the cache format, IR schema, and
+ * algorithm versions match, together with the paper, the PDF bytes, and that
+ * page's item and region fingerprints. `layout.json` timestamps, JSON
+ * formatting, and fields extraction does not read are not part of the key.
  *
  * One file per page keeps page-only and full-document runs independent. Every
  * file carries its full key in the header; a mismatch, corrupt gzip stream, or
- * unreadable page simply falls back to a fresh extract.
+ * unreadable page simply falls back to a fresh extract. Older files for a page
+ * are removed only after the new file has been renamed into place. The
+ * per-paper cap still drops leftovers that replacement did not reach.
  */
 
-import { appCacheDir, join } from "@tauri-apps/api/path";
+import { join } from "@tauri-apps/api/path";
 import {
+	BaseDirectory,
 	mkdir,
 	readDir,
 	readFile,
@@ -23,21 +28,17 @@ import {
 	stat,
 	writeFile,
 } from "@tauri-apps/plugin-fs";
-import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
 import { isTauri } from "@/lib/core/tauri";
-import { layoutSidecarPath } from "@/lib/pdf/layout/io";
 import type {
 	LayoutTranslateItem,
 	PdfLayoutRegion,
 } from "@/lib/pdf/layout/types";
-import { readVaultBytes } from "@/lib/vault/fs";
 import {
 	gunzipBytes,
 	gzipBytes,
 	paperSlug,
 	pdfSha256,
-	sha256Bytes,
 	sha256Text,
 } from "./cache-utils";
 import {
@@ -53,15 +54,21 @@ import {
 } from "./types";
 
 export const REFLOW_IR_CACHE_FORMAT = "agentero.reflow-ir";
-/** Bump when this file's header/filename contract changes. */
-export const REFLOW_IR_CACHE_FORMAT_VERSION = 1;
+/**
+ * Bump when this file's header or filename contract changes. Version 2 drops
+ * the whole-`layout.json` byte hash; preservation text lives in the page
+ * region fingerprint instead. Old files miss the key check and are re-extracted.
+ */
+export const REFLOW_IR_CACHE_FORMAT_VERSION = 2;
 /**
  * Bump whenever extraction, paragraph grouping, formula detection, or coverage
  * changes the IR for the same PDF and layout, even if the persisted shape stays
  * compatible. Old cache files then fail the key check and are re-extracted.
  */
-export const REFLOW_IR_ALGORITHM_VERSION = 5;
+export const REFLOW_IR_ALGORITHM_VERSION = 6;
 const CACHE_DIR = "reflow-ir";
+const cacheScope = { baseDir: BaseDirectory.AppCache } as const;
+const CACHE_PAGE_FILE = /^\d+-[a-f0-9]{20}\.json\.gz$/;
 /** Bound stale-key accumulation; the app cache directory may also be cleared by the OS. */
 const MAX_FILES_PER_PAPER = 96;
 
@@ -98,7 +105,6 @@ export type ReflowIrPageHeader = {
 	key: string;
 	paperKey: string;
 	pdfSha256: string;
-	layoutSha256: string;
 	pageIndex: number;
 	itemsSha256: string;
 	regionsSha256: string;
@@ -109,21 +115,20 @@ type CacheBase = {
 	paperKey: string;
 	dir: string;
 	pdfSha256: string;
-	layoutSha256: string;
 };
 type PageIdentity = {
 	pageIndex: number;
 	dir: string;
 	filePath: string;
+	fileName: string;
 	header: ReflowIrPageHeader;
 };
 
 const boxParts = (box: Box) => [box.x, box.y, box.w, box.h];
 
 /**
- * Fingerprint only what extraction reads. Item status/translation and region
- * text change during a run and must not churn the key; their geometry and
- * classification do.
+ * Fingerprint only what extraction reads from each item. Status, source, and
+ * translated text change during a run and must not churn the key.
  */
 function itemsFingerprint(items: readonly LayoutTranslateItem[]): string {
 	return JSON.stringify(
@@ -137,6 +142,12 @@ function itemsFingerprint(items: readonly LayoutTranslateItem[]): string {
 	);
 }
 
+/**
+ * Fields `extractReflowDocument` and `preservedLayoutRegions` actually read.
+ * Text, title, caption role, and source font size decide whether a reference,
+ * running header, or paper title is kept out of the IR. Bold, italic, caption
+ * boxes, and sidecar metadata such as `generatedAt` do not.
+ */
 function regionsFingerprint(regions: readonly PdfLayoutRegion[]): string {
 	return JSON.stringify(
 		regions.map((region) => [
@@ -148,6 +159,10 @@ function regionsFingerprint(regions: readonly PdfLayoutRegion[]): string {
 			region.readingOrder,
 			...boxParts(region.rect),
 			...boxParts(region.bbox),
+			region.text ?? null,
+			region.title ?? null,
+			region.captionRole ?? null,
+			region.sourceStyle?.fontSize ?? null,
 		]),
 	);
 }
@@ -164,7 +179,6 @@ function pageCacheKey(
 		`algorithm=${REFLOW_IR_ALGORITHM_VERSION}`,
 		`paper=${base.paperKey}`,
 		`pdf=${base.pdfSha256}`,
-		`layout=${base.layoutSha256}`,
 		`page=${pageIndex}`,
 		`items=${itemsSha256}`,
 		`regions=${regionsSha256}`,
@@ -187,30 +201,25 @@ async function resolveBase(
 	source: ReflowIrCacheSource,
 ): Promise<CacheBase | null> {
 	const paperKey = source.paperKey?.trim();
-	const paperAbsPath = source.paperAbsPath?.trim();
-	if (!isTauri() || !paperKey || !paperAbsPath || !source.pdfBytes) return null;
-	let layoutBytes: Uint8Array;
-	try {
-		layoutBytes = await readVaultBytes(layoutSidecarPath(paperAbsPath));
-	} catch {
-		// No usable layout sidecar means there is no stable key to cache under.
+	if (
+		!isTauri() ||
+		!paperKey ||
+		!source.paperAbsPath?.trim() ||
+		!source.pdfBytes
+	)
 		return null;
-	}
-	const [pdfHash, layoutHash, paperHash] = await Promise.all([
+	const [pdfHash, paperHash] = await Promise.all([
 		pdfSha256(source.pdfBytes),
-		sha256Bytes(layoutBytes),
 		sha256Text(paperKey),
 	]);
 	return {
 		paperKey,
 		// Spell the folder with a readable paper name plus a stable hash.
 		dir: await join(
-			await appCacheDir(),
 			CACHE_DIR,
 			`${paperSlug(paperKey)}-${paperHash.slice(0, 12)}`,
 		),
 		pdfSha256: pdfHash,
-		layoutSha256: layoutHash,
 	};
 }
 
@@ -231,14 +240,16 @@ export function createReflowIrCache(
 	const pages = new Map<number, Promise<PageIdentity | null>>();
 
 	const baseIdentity = (): Promise<CacheBase | null> => {
-		base ??= resolveBase(source).catch((error) => {
-			logger.warn("pdf.reflow.cache key failed", { error: errorText(error) });
+		base ??= resolveBase(source).catch(() => {
+			logger.warn("pdf.reflow.cache key failed");
 			return null;
 		});
 		return base;
 	};
 
 	const pageIdentity = (pageIndex: number): Promise<PageIdentity | null> => {
+		if (!Number.isSafeInteger(pageIndex) || pageIndex < 0)
+			return Promise.resolve(null);
 		const existing = pages.get(pageIndex);
 		if (existing) return existing;
 		const pending = (async () => {
@@ -258,10 +269,12 @@ export function createReflowIrCache(
 				regionsSha256,
 			);
 			const keyHash = (await sha256Text(key)).slice(0, 20);
+			const fileName = `${pageIndex}-${keyHash}.json.gz`;
 			return {
 				pageIndex,
 				dir: cacheBase.dir,
-				filePath: await join(cacheBase.dir, `${pageIndex}-${keyHash}.json.gz`),
+				filePath: await join(cacheBase.dir, fileName),
+				fileName,
 				header: {
 					format: REFLOW_IR_CACHE_FORMAT,
 					formatVersion: REFLOW_IR_CACHE_FORMAT_VERSION,
@@ -270,16 +283,14 @@ export function createReflowIrCache(
 					key,
 					paperKey: cacheBase.paperKey,
 					pdfSha256: cacheBase.pdfSha256,
-					layoutSha256: cacheBase.layoutSha256,
 					pageIndex,
 					itemsSha256,
 					regionsSha256,
 				},
 			};
-		})().catch((error) => {
+		})().catch(() => {
 			logger.warn("pdf.reflow.cache key failed", {
 				page: pageIndex,
-				error: errorText(error),
 			});
 			return null;
 		});
@@ -297,7 +308,7 @@ export function createReflowIrCache(
 					if (!identity) return;
 					let bytes: Uint8Array;
 					try {
-						bytes = await readFile(identity.filePath);
+						bytes = await readFile(identity.filePath, cacheScope);
 					} catch {
 						// Missing page cache is a normal miss.
 						return;
@@ -307,7 +318,6 @@ export function createReflowIrCache(
 					else
 						logger.warn("pdf.reflow.cache rejected", {
 							page: pageIndex,
-							paper: identity.header.paperKey,
 						});
 				}),
 			);
@@ -323,48 +333,88 @@ export function createReflowIrCache(
 				}),
 			);
 			if (!targets.some(Boolean)) return;
-			await Promise.all(
-				targets.filter(Boolean).map(async (target) => {
-					if (!target) return;
+			const saved = await Promise.all(
+				targets.map(async (target) => {
+					if (!target) return false;
+					const { identity, page } = target;
+					let stage: "mkdir" | "encode" | "write" | "rename" = "mkdir";
+					let temp: string | undefined;
 					try {
-						await mkdir(target.identity.dir, { recursive: true });
+						await mkdir(identity.dir, { ...cacheScope, recursive: true });
+						stage = "encode";
 						const payload = await encodeReflowIrCachePage({
-							...target.identity.header,
-							page: target.page,
+							...identity.header,
+							page,
 						});
-						const temp = `${target.identity.filePath}.${crypto.randomUUID()}.tmp`;
-						await writeFile(temp, payload);
-						try {
-							await rename(temp, target.identity.filePath);
-						} catch (error) {
-							await remove(temp).catch(() => {});
-							throw error;
-						}
-					} catch (error) {
+						temp = `${identity.filePath}.${crypto.randomUUID()}.tmp`;
+						stage = "write";
+						await writeFile(temp, payload, cacheScope);
+						stage = "rename";
+						await rename(temp, identity.filePath, {
+							oldPathBaseDir: BaseDirectory.AppCache,
+							newPathBaseDir: BaseDirectory.AppCache,
+						});
+						await removeStalePageFiles(identity);
+						return true;
+					} catch {
+						if (temp) await remove(temp, cacheScope).catch(() => {});
 						logger.warn("pdf.reflow.cache write failed", {
-							page: target.page.index,
-							error: errorText(error),
+							page: page.index,
+							stage,
 						});
+						return false;
 					}
 				}),
 			);
+			const count = saved.filter(Boolean).length;
+			if (!count) return;
+			logger.info("pdf.reflow.cache persisted", { pages: count });
 			const cacheBase = await baseIdentity();
 			if (cacheBase) await pruneCacheDir(cacheBase.dir);
 		},
 	};
 }
 
+async function removeStalePageFiles(identity: PageIdentity): Promise<void> {
+	// `1-` must not match `10-`.
+	const prefix = `${identity.pageIndex}-`;
+	try {
+		const entries = await readDir(identity.dir, cacheScope);
+		await Promise.all(
+			entries.map(async (entry) => {
+				if (
+					!entry.isFile ||
+					entry.isSymlink ||
+					!CACHE_PAGE_FILE.test(entry.name)
+				)
+					return;
+				if (!entry.name.startsWith(prefix) || entry.name === identity.fileName)
+					return;
+				await remove(await join(identity.dir, entry.name), cacheScope).catch(
+					() => {},
+				);
+			}),
+		);
+	} catch {
+		// Same-page cleanup must not fail a translation.
+	}
+}
+
 async function pruneCacheDir(directory: string): Promise<void> {
 	try {
-		const entries = await readDir(directory);
+		const entries = await readDir(directory, cacheScope);
 		const files = entries.filter(
-			(entry) => entry.isFile && entry.name.endsWith(".json.gz"),
+			(entry) =>
+				entry.isFile && !entry.isSymlink && CACHE_PAGE_FILE.test(entry.name),
 		);
 		if (files.length <= MAX_FILES_PER_PAPER) return;
 		const dated = await Promise.all(
 			files.map(async (entry) => {
 				try {
-					const info = await stat(await join(directory, entry.name));
+					const info = await stat(
+						await join(directory, entry.name),
+						cacheScope,
+					);
 					return { name: entry.name, at: info.mtime?.getTime() ?? 0 };
 				} catch {
 					return { name: entry.name, at: 0 };
@@ -374,7 +424,7 @@ async function pruneCacheDir(directory: string): Promise<void> {
 		const stale = dated.sort((a, b) => b.at - a.at).slice(MAX_FILES_PER_PAPER);
 		await Promise.all(
 			stale.map(async (entry) =>
-				remove(await join(directory, entry.name)).catch(() => {}),
+				remove(await join(directory, entry.name), cacheScope).catch(() => {}),
 			),
 		);
 	} catch {
@@ -419,7 +469,6 @@ function sameHeader(a: ReflowIrPageHeader, b: ReflowIrPageHeader): boolean {
 		a.key === b.key &&
 		a.paperKey === b.paperKey &&
 		a.pdfSha256 === b.pdfSha256 &&
-		a.layoutSha256 === b.layoutSha256 &&
 		a.pageIndex === b.pageIndex &&
 		a.itemsSha256 === b.itemsSha256 &&
 		a.regionsSha256 === b.regionsSha256
@@ -606,7 +655,6 @@ function parsePageHeader(
 		"key",
 		"paperKey",
 		"pdfSha256",
-		"layoutSha256",
 		"itemsSha256",
 		"regionsSha256",
 	] as const)

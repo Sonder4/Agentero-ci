@@ -1,4 +1,4 @@
-use crate::core::error::AppError;
+use agentero_core::error::AppError;
 use crypto_box::aead::{Aead, AeadCore, OsRng};
 use crypto_box::{PublicKey, SalsaBox, SecretKey};
 

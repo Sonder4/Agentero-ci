@@ -1103,6 +1103,33 @@ export function cancelCreate(): void {
 	setCreateDraft(null);
 }
 
+/**
+ * Create one folder under `parentPath` and return its absolute path.
+ *
+ * Used by the library's folder dialog, which is not the tree's create draft:
+ * a name collision must surface as an error next to the input, not as a toast
+ * on a draft the tree owns.
+ */
+export async function createVaultFolder(
+	vaultPath: string,
+	parentPath: string,
+	name: string,
+): Promise<string> {
+	const trimmed = name.trim();
+	if (!isValidVaultEntryName(trimmed)) {
+		throw new Error(i18n.t("sidebar:fileTree.invalidName"));
+	}
+	const path = joinVaultPath(parentPath, trimmed);
+	if (await vaultPathExists(path)) {
+		throw new Error(
+			i18n.t("sidebar:fileTree.alreadyExists", { name: trimmed }),
+		);
+	}
+	await createVaultDirectory(path);
+	await refreshTree(vaultPath);
+	return path;
+}
+
 export async function confirmCreate(name: string): Promise<void> {
 	const { createDraft } = vaultStore.getState();
 	const vaultPath = getVaultPath();
@@ -1126,12 +1153,22 @@ export async function confirmCreate(name: string): Promise<void> {
 			await writeExperimentPair(vaultPath, createDraft.parentPath, trimmed);
 			return;
 		}
+		// Folder creation carries its own name-collision check.
+		if (kind === "folder") {
+			const path = await createVaultFolder(
+				vaultPath,
+				createDraft.parentPath,
+				trimmed,
+			);
+			setTreeSelectedPath(path);
+			return;
+		}
 		// Use vault-aware exists: local FS plugin cannot see `remote:<id>/…`.
 		if (await vaultPathExists(full)) {
 			notifyError(i18n.t("sidebar:fileTree.alreadyExists", { name: trimmed }));
 			return;
 		}
-		if (kind !== "folder") {
+		{
 			const { createResearchTable, isResearchTablePath, researchTableStem } =
 				await import("@/lib/research-table/model");
 			const table = isResearchTablePath(trimmed)
@@ -1140,10 +1177,6 @@ export async function confirmCreate(name: string): Promise<void> {
 			if (table) table.fields[0].name = i18n.t("editor:researchTable.name");
 			const initialContent = table ? `${JSON.stringify(table, null, 2)}\n` : "";
 			await writeAndOpenVaultText(vaultPath, full, initialContent);
-		} else {
-			await createVaultDirectory(full);
-			await refreshTree(vaultPath);
-			setTreeSelectedPath(full);
 		}
 	} catch (e) {
 		notifyError(errorText(e));

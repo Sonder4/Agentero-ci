@@ -58,6 +58,9 @@ pub enum DriveExpiredReason {
 #[serde(rename_all = "camelCase")]
 pub struct DriveAccount {
     pub id: String,
+    /// Opaque connection generation, renewed on every successful sign-in.
+    #[serde(default)]
+    pub connection_generation: String,
     /// Display label (the Google account email).
     pub label: String,
     /// `connected` or `expired`.
@@ -287,6 +290,7 @@ fn save(record: &AccountRecord) -> Result<(), AppError> {
 /// client changed) and from the in-memory set (a rejection seen this run).
 fn present_account(record: &AccountRecord) -> DriveAccount {
     let mut account = record.account.clone();
+    account.connection_generation = record.session.to_string();
     let runtime_reason = EXPIRED
         .lock()
         .expect("Drive status lock")
@@ -439,8 +443,10 @@ async fn connect_with(
         let _held = lock.lock().expect("Drive account lock");
         let _all = ACCOUNTS.lock().expect("Drive account lock");
         let previous = previous_record(&id)?;
+        let session = Uuid::new_v4();
         let account = DriveAccount {
             id: id.clone(),
+            connection_generation: session.to_string(),
             label: tokens.label.trim().to_owned(),
             status: "connected".into(),
             expired_reason: None,
@@ -460,7 +466,7 @@ async fn connect_with(
             client_id,
             client_secret,
             refresh_token: String::new(),
-            session: Uuid::new_v4(),
+            session,
             scopes: granted,
             expires_at: tokens.expires_at,
             expired_reason: None,
@@ -561,11 +567,9 @@ pub fn accounts() -> Result<Vec<DriveAccount>, AppError> {
         // One unreadable or malformed file must not hide every other account.
         let record = match load(id) {
             Ok(record) => record,
-            Err(error) => {
+            Err(_) => {
                 log::warn!(
-                    "skipping unreadable Google Drive account file {}: {}",
-                    path.display(),
-                    error.code()
+                    "skipping unreadable Google Drive account record code=record_unreadable"
                 );
                 continue;
             }
@@ -1324,6 +1328,7 @@ mod tests {
         AccountRecord {
             account: DriveAccount {
                 id: id.into(),
+                connection_generation: String::new(),
                 label: format!("{id}@example.com"),
                 status: "connected".into(),
                 expired_reason: None,

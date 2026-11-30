@@ -1,7 +1,13 @@
-import { isMacOS, isMobileApp, isTauri } from "@/lib/core/tauri";
+import {
+	isMacOS,
+	isMobileApp,
+	isTabletWorkspace,
+	isTauri,
+} from "@/lib/core/tauri";
 import type { ThemePreference } from "@/lib/settings";
 
 let applied: ThemePreference | null = null;
+let androidThemeUpdate = Promise.resolve();
 
 /**
  * Mirror the theme preference onto the window's native chrome.
@@ -15,9 +21,24 @@ let applied: ThemePreference | null = null;
  * already, and `set_theme` there overrides the app-wide `NSAppearance`.
  */
 export function applyNativeWindowTheme(preference: ThemePreference): void {
-	if (!isTauri() || isMobileApp() || isMacOS()) return;
+	if (!isTauri() || isMacOS()) return;
+	const tablet = isTabletWorkspace();
+	if (isMobileApp() && !tablet) return;
 	if (applied === preference) return;
 	applied = preference;
+	if (tablet) {
+		// Apply in order so a slow native call can't override a newer setting.
+		androidThemeUpdate = androidThemeUpdate
+			.then(async () => {
+				const { invoke } = await import("@tauri-apps/api/core");
+				await invoke("set_android_window_theme", { preference });
+			})
+			.catch((error) => {
+				if (applied === preference) applied = null;
+				console.warn("[theme] Android system bars update failed", error);
+			});
+		return;
+	}
 	void import("@tauri-apps/api/window")
 		.then(({ getCurrentWindow }) =>
 			getCurrentWindow().setTheme(preference === "system" ? null : preference),

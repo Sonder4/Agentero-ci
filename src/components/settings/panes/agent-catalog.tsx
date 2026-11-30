@@ -156,7 +156,7 @@ export function buildDefaultAgentChoices(
 	const seenAgentIds = new Set<string>();
 
 	for (const entry of scan.entries) {
-		if (entry.dismissed) continue;
+		if (entry.dismissed || entry.enabled === false) continue;
 		const needsInstall = showInstallAgent(entry) || showInstallAcp(entry);
 		const canUse = entry.acpCommandAvailable && !needsInstall;
 		if (!canUse && !entry.registeredId) continue;
@@ -175,6 +175,7 @@ export function buildDefaultAgentChoices(
 
 	for (const agent of scan.customAgents) {
 		if (!agent.available && agent.lastProbeOk !== true) continue;
+		if (scan.enabledAgents && !scan.enabledAgents.includes(agent.id)) continue;
 		if (seenAgentIds.has(agent.id)) continue;
 		seenAgentIds.add(agent.id);
 		choices.push({

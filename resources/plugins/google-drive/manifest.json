@@ -1,0 +1,163 @@
+{
+	"apiVersion": 2,
+	"id": "google-drive",
+	"version": "1.0.0",
+	"engines": { "agentero": ">=0.9" },
+	"name": { "en": "Google Drive", "zh-CN": "Google 云端硬盘" },
+	"main": "main.js",
+	"permissions": [
+		"net:www.googleapis.com",
+		"oauth:accounts",
+		"oauth:connect",
+		"vault:write",
+		"vault:read",
+		"agent:tools"
+	],
+	"network": {
+		"hosts": ["www.googleapis.com"],
+		"loopback": false,
+		"secrets": [
+			{
+				"key": "drive",
+				"label": { "en": "Google Drive", "zh-CN": "Google 云端硬盘" },
+				"hint": {
+					"en": "Browse and download your Drive files; write only files Agentero creates.",
+					"zh-CN": "浏览和下载你的云端硬盘文件；只写入 Agentero 创建的文件。"
+				},
+				"source": "oauth",
+				"inject": {
+					"header": "Authorization",
+					"format": "Bearer {value}",
+					"hosts": ["www.googleapis.com"]
+				},
+				"oauth": {
+					"authorizeUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+					"tokenUrl": "https://oauth2.googleapis.com/token",
+					"scopes": [
+						"openid",
+						"https://www.googleapis.com/auth/userinfo.email",
+						"https://www.googleapis.com/auth/drive.readonly",
+						"https://www.googleapis.com/auth/drive.file"
+					],
+					"pkce": true,
+					"extraAuthorizeParams": {
+						"access_type": "offline",
+						"prompt": "consent"
+					},
+					"identity": {
+						"url": "https://www.googleapis.com/oauth2/v3/userinfo",
+						"labelPath": "email",
+						"idPath": "sub"
+					}
+				}
+			}
+		]
+	},
+	"cli": {
+		"namespace": "gdrive",
+		"commands": [
+			{
+				"id": "accounts",
+				"summary": {
+					"en": "List connected Google Drive accounts",
+					"zh-CN": "列出已连接的 Google 云端硬盘账号"
+				},
+				"args": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {}
+				},
+				"output": { "type": "object", "required": ["accounts"] },
+				"permissions": ["oauth:accounts"],
+				"headless": true
+			},
+			{
+				"id": "list",
+				"summary": {
+					"en": "List a Drive folder or search Drive",
+					"zh-CN": "列出云端硬盘目录或搜索文件"
+				},
+				"args": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"folder": {
+							"type": "string",
+							"description": "Folder id; omit for My Drive root",
+							"x-flag": "--folder"
+						},
+						"search": {
+							"type": "string",
+							"description": "Name contains this text",
+							"x-flag": "--search"
+						},
+						"page": {
+							"type": "string",
+							"description": "Opaque page token from a previous call",
+							"x-flag": "--page"
+						},
+						"account": {
+							"type": "string",
+							"description": "Account id from `gdrive accounts`; omit for the default account",
+							"x-flag": "--account"
+						}
+					}
+				},
+				"output": {
+					"type": "object",
+					"required": ["files"],
+					"properties": {
+						"files": { "type": "array" },
+						"nextPageToken": { "type": "string" }
+					}
+				},
+				"permissions": ["net:www.googleapis.com", "oauth:accounts"],
+				"headless": true
+			},
+			{
+				"id": "download",
+				"summary": {
+					"en": "Download a Drive file into the Vault",
+					"zh-CN": "把云端硬盘文件下载到 Vault"
+				},
+				"args": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": ["file", "path"],
+					"properties": {
+						"file": {
+							"type": "string",
+							"description": "Drive file id",
+							"x-flag": "--file"
+						},
+						"path": {
+							"type": "string",
+							"description": "Vault-relative destination path",
+							"x-flag": "--path"
+						},
+						"account": {
+							"type": "string",
+							"description": "Account id from `gdrive accounts`; omit for the default account",
+							"x-flag": "--account"
+						}
+					}
+				},
+				"output": {
+					"type": "object",
+					"required": ["path", "bytes", "sha256"],
+					"properties": {
+						"path": { "type": "string" },
+						"bytes": { "type": "number" },
+						"sha256": { "type": "string" }
+					}
+				},
+				"permissions": [
+					"net:www.googleapis.com",
+					"oauth:accounts",
+					"vault:write"
+				],
+				"headless": true
+			}
+		]
+	}
+}

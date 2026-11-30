@@ -687,7 +687,8 @@ export function PlazaFeedsView({ className }: { className?: string }) {
 										type="button"
 										variant="ghost"
 										size="icon-sm"
-										className="absolute top-0 right-0.5 bottom-0 my-auto size-6 opacity-0 transition-opacity duration-150 group-hover/feed:opacity-100 focus-visible:opacity-100"
+										className="absolute top-0 right-0.5 bottom-0 my-auto size-6 opacity-0 transition-opacity duration-150 group-hover/feed:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+										data-ui-action="plaza.feeds.subscription.more"
 										aria-label={t("plaza.feeds.more")}
 										onClick={(event) => {
 											event.stopPropagation();

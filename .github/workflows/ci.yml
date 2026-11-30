@@ -200,6 +200,74 @@ jobs:
               ;;
           esac
 
+  # Linux build and tests for the same packages as `rust` above. fmt and clippy
+  # already run in `rust (quality)`, so they are not repeated here.
+  rust-linux:
+    name: Rust linux (${{ matrix.task }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        task:
+          - agentero-tests
+          - cli-tests
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # agentero-cli path-depends on agentero_lib (Tauri), so both tasks link
+      # WebKit. Same package list as the Linux steps in release.yml.
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+      - uses: pnpm/action-setup@v4
+        if: matrix.task != 'cli-tests'
+      - name: Install dictionary build dependencies
+        if: matrix.task != 'cli-tests'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Stage offline dictionary
+        if: matrix.task != 'cli-tests'
+        run: pnpm dictionary:stage
+      - name: Stage bundled ACP adapters
+        if: matrix.task != 'cli-tests'
+        run: node scripts/prepare-adapters.mjs
+      - name: Stage plugin worker sidecar
+        if: matrix.task != 'cli-tests'
+        run: node scripts/prepare-plugin-worker.mjs
+      - name: Stage PDFium
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/prepare-pdfium.mjs
+      - name: Point PDFium at the staged library
+        run: |
+          echo "PDFIUM_LIB_PATH=$GITHUB_WORKSPACE/src-tauri/pdfium" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/src-tauri/pdfium${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+      - name: Run Rust checks
+        run: |
+          set -euo pipefail
+          case "${{ matrix.task }}" in
+            agentero-tests)
+              cargo test -p agentero -p agentero-plugin-host
+              ;;
+            cli-tests)
+              cargo test -p agentero-core -p agentero-mcp -p agentero-cli
+              cargo build -p agentero-cli
+              ;;
+            *)
+              echo "::error::Unknown Rust CI task: ${{ matrix.task }}"
+              exit 1
+              ;;
+          esac
+
   # Same three tasks as `rust` above. macos-15 never compiles `#[cfg(windows)]`.
   rust-windows:
     name: Rust windows (${{ matrix.task }})

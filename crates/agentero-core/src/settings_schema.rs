@@ -167,6 +167,13 @@ pub struct AppSettings {
     /// In-page translate tab: `hover` (default) | `always` | `hidden`.
     #[serde(default = "default_pdf_translate_tab")]
     pub pdf_translate_tab: String,
+    /// Sentence wash and whole-sentence double-click. Default on.
+    #[serde(default = "default_true")]
+    pub pdf_sentence_hover: bool,
+    /// Where PDF annotation notes show: `rail` (default) stacks comment cards
+    /// beside the page; `gutter` gives each note a pin that previews on hover.
+    #[serde(default = "default_pdf_comment_display")]
+    pub pdf_comment_display: String,
     #[serde(default = "default_library_columns")]
     pub library_columns: Vec<LibraryColumnPref>,
     #[serde(default)]
@@ -621,6 +628,8 @@ impl Default for AppSettings {
             sound_enabled: true,
             pdf_spread_mode: default_pdf_spread_mode(),
             pdf_translate_tab: default_pdf_translate_tab(),
+            pdf_sentence_hover: true,
+            pdf_comment_display: default_pdf_comment_display(),
             library_columns: default_library_columns(),
             connector_enabled: false,
             connector_port: default_connector_port(),
@@ -713,6 +722,10 @@ pub fn default_pdf_spread_mode() -> String {
 #[doc(hidden)]
 pub fn default_pdf_translate_tab() -> String {
     "hover".into()
+}
+#[doc(hidden)]
+pub fn default_pdf_comment_display() -> String {
+    "rail".into()
 }
 /// Canonical papers-Library column keys, in default order.
 #[doc(hidden)]

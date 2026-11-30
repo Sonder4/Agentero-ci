@@ -492,6 +492,7 @@ export function PlazaWebFrame({
 							type="button"
 							variant="ghost"
 							size="icon-xs"
+							data-ui-action="plaza.frame.openExternal"
 							aria-label={t("plaza.openInSystemBrowser")}
 							onClick={() =>
 								openExternalUrl(new URL(currentPath, homeUrl).href)

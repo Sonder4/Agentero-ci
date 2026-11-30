@@ -5,9 +5,11 @@
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { scrollBehavior } from "@/lib/core/motion";
+import { isTabletWorkspace } from "@/lib/core/tauri";
 import { TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
 import { PLAZA_VIRTUAL_PATH } from "@/lib/plaza";
 import { useUiScale } from "@/lib/settings";
+import { TABLET_TREE_ROW_PX } from "@/lib/ui/tablet-sizing";
 import { isVirtualTreePath, pathKey } from "../tree-helpers";
 import type { FlatRow } from "../types";
 
@@ -48,7 +50,9 @@ export function useTreeReveal({
 	const rowVirtualizer = useVirtualizer({
 		count: flatRows.length,
 		getScrollElement: () => treeScrollRef.current,
-		estimateSize: () => Math.round(28 * uiScale),
+		// Tablet rows follow --tablet-row-h (tablet-ui.css).
+		estimateSize: () =>
+			Math.round((isTabletWorkspace() ? TABLET_TREE_ROW_PX : 28) * uiScale),
 		getItemKey: (index) => flatRowKeys[index] ?? index,
 		overscan: 15,
 		// Defer ResizeObserver measure to the next frame so React 19 commits

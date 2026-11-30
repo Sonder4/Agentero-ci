@@ -12,7 +12,10 @@ const mocks = vi.hoisted(() => ({
 	list: vi.fn(),
 	enqueue: vi.fn(),
 }));
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/core/tauri", () => ({
+	isTauri: () => true,
+	isTabletWorkspace: () => false,
+}));
 vi.mock("@/lib/core/ipc", () => ({
 	callApiResult: (fn: () => Promise<unknown>) => fn(),
 }));
@@ -46,6 +49,7 @@ const job = (patch: Partial<JobSnapshot> = {}) =>
 		kind: "layoutTranslate",
 		vaultPath: "/vault",
 		paperPath: "papers/a",
+		dependsOn: [],
 		state: "running",
 		...patch,
 	}) as JobSnapshot;
@@ -143,6 +147,39 @@ it("hydrates progress from another window and ignores unrelated vaults", async (
 	emit(remote);
 	expect(observer.onUpdate.mock.lastCall?.[1]?.items[0].progress).toBe(0.5);
 	expect(translationSnapshot(remote)?.revision).toBe(4);
+});
+
+// LOCAL VERIFICATION ONLY — do not commit these additional regressions.
+it("a restored idle observer follows later jobs and ignores stale live events", async () => {
+	const observer = { ...options(false), onJob: vi.fn() };
+	const subscription = await observePaperTranslation(observer);
+	expect(subscription?.jobId).toBeNull();
+	emit(job({ vaultPath: "/another-vault" }));
+	emit(job({ paperPath: "papers/b" }));
+	expect(observer.onUpdate).not.toHaveBeenCalled();
+	emit(job({ state: "queued" }));
+	emit(job({ state: "cancelled" }));
+	emit(job({ state: "running" }));
+	expect(observer.onUpdate.mock.lastCall?.[0].state).toBe("cancelled");
+	emit(job({ id: "job-next", state: "running" }));
+	expect(observer.onJob.mock.calls).toEqual([["job-a"], ["job-next"]]);
+	expect(observer.onUpdate.mock.lastCall?.[0].id).toBe("job-next");
+	expect(mocks.enqueue).not.toHaveBeenCalled();
+	subscription?.dispose();
+	emit(job({ id: "job-next", state: "succeeded" }));
+	expect(observer.onUpdate.mock.lastCall?.[0].state).toBe("running");
+});
+
+it("observes a job started and finished while the initial list is in flight", async () => {
+	const observer = options(false);
+	mocks.list.mockImplementation(async () => {
+		emit(job());
+		emit(job({ state: "succeeded" }));
+		return [];
+	});
+	await observePaperTranslation(observer);
+	expect(observer.onUpdate.mock.lastCall?.[0].state).toBe("succeeded");
+	expect(mocks.enqueue).not.toHaveBeenCalled();
 });
 
 it("coalesces Host snapshots and flushes the latest update before completion", async () => {

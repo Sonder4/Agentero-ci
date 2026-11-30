@@ -6,6 +6,7 @@ import {
 	type Json,
 } from "@/lib/core/bindings";
 import { callApiResult } from "@/lib/core/ipc";
+import { logger } from "@/lib/core/logger";
 import { normalizePath, sameRelPaperPath } from "@/lib/core/path";
 import type { TaskReportArgs } from "@/lib/core/tasks";
 import { isTauri } from "@/lib/core/tauri";
@@ -26,6 +27,10 @@ const localSnapshots = new Map<string, TranslationSnapshot>();
 const listeners = new Set<
 	(jobId: string, snapshot: TranslationSnapshot) => void
 >();
+
+function isLive(job: JobSnapshot): boolean {
+	return job.state === "queued" || job.state === "running";
+}
 
 export function translationSnapshot(
 	job: JobSnapshot,
@@ -122,6 +127,8 @@ export async function observePaperTranslation(options: {
 	vaultPath: string;
 	paperPath: string;
 	start: boolean;
+	/** Keep watching after the job this pane started reaches a terminal state. */
+	followFuture?: boolean;
 	force?: boolean;
 	forceLayout?: boolean;
 	/** Gap-fill from the partial-translation action. Omitted for a full run. */
@@ -129,11 +136,14 @@ export async function observePaperTranslation(options: {
 	signal: AbortSignal;
 	onUpdate: (job: JobSnapshot, snapshot: TranslationSnapshot | null) => void;
 	onJob?: (jobId: string) => void;
-}): Promise<{ jobId: string; dispose: () => void } | null> {
-	if (!isTauri()) return null;
+}): Promise<{ jobId: string | null; dispose: () => void } | null> {
+	if (!isTauri() || options.signal.aborted) return null;
 	let jobId: string | null = null;
 	let current: JobSnapshot | null = null;
 	const seen = new Map<string, JobSnapshot>();
+	const followFuture = !options.start || options.followFuture;
+	const seenLive = new Set<string>();
+	let ready = false;
 	const matches = (job: JobSnapshot) =>
 		job.kind === "layoutTranslate" &&
 		sameRelPaperPath(job.paperPath, options.paperPath) &&
@@ -143,10 +153,24 @@ export async function observePaperTranslation(options: {
 		);
 	const accept = (job: JobSnapshot) => {
 		if (!matches(job) || options.signal.aborted) return;
-		seen.set(job.id, job);
+		if (!ready) {
+			seen.set(job.id, job);
+			if (isLive(job)) seenLive.add(job.id);
+			return;
+		}
+		if (
+			followFuture &&
+			isLive(job) &&
+			job.id !== jobId &&
+			(!current || !isLive(current))
+		) {
+			jobId = job.id;
+			current = null;
+			options.onJob?.(job.id);
+		}
 		if (job.id !== jobId) return;
+		if (current && !isLive(current) && isLive(job)) return;
 		current = job;
-		seen.clear();
 		options.onUpdate(job, translationSnapshot(job));
 	};
 	const localListener = (id: string, snapshot: TranslationSnapshot) => {
@@ -185,22 +209,29 @@ export async function observePaperTranslation(options: {
 							path: options.paperPath,
 						}),
 					)
-				).find(
-					(job) =>
-						job.kind === "layoutTranslate" &&
-						(job.state === "queued" || job.state === "running"),
-				);
-		if (!job) {
+				).find((job) => matches(job) && isLive(job));
+		if (options.start && job) {
+			logger.info("pdf.translate.enqueue", {
+				jobId: job.id,
+				state: job.state,
+				dependencies: job.dependsOn.length,
+			});
+			options.onJob?.(job.id);
+		}
+		if (options.signal.aborted || (options.start && !job)) {
 			dispose();
 			return null;
 		}
-		options.onJob?.(job.id);
-		if (options.signal.aborted) {
-			dispose();
-			return null;
+		ready = true;
+		const initial =
+			job ?? [...seen.values()].find((event) => seenLive.has(event.id));
+		if (initial) {
+			jobId = initial.id;
+			if (!options.start) options.onJob?.(initial.id);
+			accept(seen.get(initial.id) ?? initial);
 		}
-		jobId = job.id;
-		accept(seen.get(job.id) ?? job);
+		seen.clear();
+		seenLive.clear();
 		return { jobId, dispose };
 	} catch (error) {
 		dispose();

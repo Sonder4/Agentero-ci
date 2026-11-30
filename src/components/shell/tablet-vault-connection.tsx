@@ -13,8 +13,31 @@ import {
 import { errorText } from "@/lib/core/error";
 import { notifyError, notifyInfo, notifyWarning } from "@/lib/core/notify";
 import { activateVault, refreshAll } from "@/lib/vault/actions";
+import { isMarkdownPath } from "@/lib/vault/path-kinds";
 import { getSavedTabletBridgeVault } from "@/lib/vault/session";
 import { getVaultPath } from "@/lib/vault/store";
+import { applyDiskChange } from "@/lib/workspace/persistence";
+import { getTabs } from "@/lib/workspace/store";
+
+async function refreshOpenVault(handle: string): Promise<void> {
+	refreshAll();
+	const prefix = `${handle}/`;
+	const paths = new Set<string>();
+	for (const tab of getTabs()) {
+		if (
+			(tab.mode === "text" ||
+				tab.mode === "research-table" ||
+				isMarkdownPath(tab.path)) &&
+			tab.path.startsWith(prefix)
+		) {
+			paths.add(tab.path);
+		}
+		if (tab.notesPath?.startsWith(prefix)) paths.add(tab.notesPath);
+	}
+	// File events missed during a disconnect are not replayed. Reuse the desktop
+	// reload path so dirty editors keep their drafts and use the same prompt.
+	await Promise.all([...paths].map((path) => applyDiskChange(path)));
+}
 
 export function TabletVaultConnection() {
 	const { t } = useTranslation("mobile");
@@ -73,7 +96,7 @@ export function TabletVaultConnection() {
 					return;
 				}
 				if (getVaultPath() !== vault.handle) await activateVault(vault.handle);
-				else refreshAll();
+				else await refreshOpenVault(vault.handle);
 			} catch (error) {
 				notifyError(errorText(error));
 			}
@@ -116,7 +139,7 @@ export function TabletVaultConnection() {
 						getVaultPath() !== path
 					)
 						return;
-					if (path) refreshAll();
+					if (path) await refreshOpenVault(path);
 					else await activateVault(vault.handle);
 				})
 				.catch((error) => {

@@ -24,6 +24,10 @@ import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath, vaultStore } from "@/lib/vault/store";
 import { getActiveTab, getTabs, workspaceStore } from "@/lib/workspace/store";
 import type { PluginManifest } from "./api";
+import {
+	cancelPluginArguments,
+	requestPluginArguments,
+} from "./command-arguments";
 
 type Entry = {
 	info: DevelopmentPluginInfo;
@@ -113,13 +117,15 @@ function invoke(
 			entry.failures = 0;
 			if (
 				result &&
-				kind === "command" &&
+				(kind === "command" || kind === "cli") &&
 				generation === epoch &&
 				loaded.get(entry.info.pluginId) === entry
 			) {
-				const title = entry.manifest.commands.find(
-					(c) => c.id === command,
-				)?.title;
+				const title =
+					kind === "cli"
+						? entry.manifest.cli?.commands.find((c) => c.id === command)
+								?.summary
+						: entry.manifest.commands.find((c) => c.id === command)?.title;
 				notifySuccess(title ? label(title) : entry.info.pluginId, {
 					description: result,
 				});
@@ -155,6 +161,7 @@ function register(info: DevelopmentPluginInfo, vault: string): void {
 		info,
 		manifest,
 		dispose: () => {
+			cancelPluginArguments(info.pluginId);
 			for (const dispose of disposers) dispose();
 		},
 		queue: Promise.resolve(),
@@ -176,6 +183,49 @@ function register(info: DevelopmentPluginInfo, vault: string): void {
 					when: () => getVaultPath() === vault,
 					run: (ctx) =>
 						invoke(entry, vault, command.id, ctx).catch(reportError),
+				}),
+			);
+		}
+		for (const command of manifest.cli?.commands ?? []) {
+			if (!command.headless) continue;
+			const needsArguments = (command.args.required ?? []).some(
+				(key) => command.args.properties?.[key]?.default === undefined,
+			);
+			disposers.push(
+				registerCommand({
+					id: `plugin:${manifest.id}:cli:${command.id}`,
+					get title() {
+						return i18n.t("app:plugins.commandTitle", {
+							title: label(command.summary),
+						});
+					},
+					when: () => getVaultPath() === vault,
+					run: async (ctx) => {
+						const epoch = generation;
+						const args = needsArguments
+							? await requestPluginArguments(
+									manifest.id,
+									label(command.summary),
+									command.args,
+								)
+							: {};
+						if (
+							!args ||
+							generation !== epoch ||
+							getVaultPath() !== vault ||
+							loaded.get(info.pluginId) !== entry
+						)
+							return;
+						await invoke(
+							entry,
+							vault,
+							command.id,
+							ctx,
+							"cli",
+							null,
+							args,
+						).catch(reportError);
+					},
 				}),
 			);
 		}

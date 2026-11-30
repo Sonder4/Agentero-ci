@@ -47,6 +47,8 @@ pub const UI_ACTION_SCROLL: &str = "scroll";
 pub const UI_ACTION_ASSERT: &str = "assert";
 /// Capture the native window to a PNG next to the request file.
 pub const UI_ACTION_SCREENSHOT: &str = "screenshot";
+/// Export a finished PDF translation from a rendered reader.
+pub const UI_ACTION_PDF_EXPORT: &str = "pdf-export";
 /// Wait until the Host job queue stays empty; `path` carries [`UiIdleSpec`].
 /// Answered by the Host itself, not by a renderer.
 pub const UI_ACTION_WAIT_IDLE: &str = "wait-idle";
@@ -63,9 +65,18 @@ pub const LOCAL_UI_ACTIONS: &[&str] = &[
     UI_ACTION_ASSERT,
     UI_ACTION_SLIDE,
     UI_ACTION_SCREENSHOT,
+    UI_ACTION_PDF_EXPORT,
     UI_ACTION_WAIT_IDLE,
     UI_ACTION_CHATGPT,
 ];
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiPdfExportSpec {
+    pub out: String,
+    pub bilingual: bool,
+    pub occurrence: Option<usize>,
+}
 
 /// Longest `ui wait` the desktop will honour.
 pub const UI_WAIT_MAX_MS: u64 = 120_000;
@@ -124,6 +135,34 @@ pub struct UiSlideSpec {
     pub occurrence: Option<usize>,
     /// A number, `min`, `max`, or a signed step count such as `+3` / `-2`.
     pub value: String,
+}
+
+/// `ui screenshot` options, JSON-encoded in [`UiRequestPayload::path`].
+///
+/// The default sends no path, so apps that predate the options still accept
+/// a plain screenshot request.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiScreenshotSpec {
+    /// Report `window_minimized` instead of restoring a minimized window.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_restore: bool,
+}
+
+impl UiScreenshotSpec {
+    /// Options carried by a request; `None` when the path is not a valid spec.
+    pub fn from_request(path: Option<&str>) -> Option<Self> {
+        match path {
+            None => Some(Self::default()),
+            Some(spec) => serde_json::from_str(spec).ok(),
+        }
+    }
+
+    /// Request path for these options; the defaults send none.
+    pub fn to_path(&self) -> Option<String> {
+        (*self != Self::default())
+            .then(|| serde_json::to_string(self).expect("screenshot spec serializes"))
+    }
 }
 
 impl UiWaitSpec {
@@ -817,8 +856,21 @@ fn local_ui_id(req: &UiRequestPayload) -> Result<uuid::Uuid, AppError> {
     {
         return Err(AppError::message("invalid Agentero window label"));
     }
+    // Name the unsupported option (serde's `unknown field ...`), so a newer
+    // CLI talking to this app learns which one it does not know.
+    if let (UI_ACTION_SCREENSHOT, Some(spec)) = (req.action.as_str(), req.path.as_deref()) {
+        serde_json::from_str::<UiScreenshotSpec>(spec).map_err(|error| {
+            AppError::message(format!("unsupported screenshot options: {error}"))
+        })?;
+    }
     let valid_target = match req.action.as_str() {
-        "actions" | UI_ACTION_SCREENSHOT => req.path.is_none(),
+        "actions" => req.path.is_none(),
+        UI_ACTION_SCREENSHOT => UiScreenshotSpec::from_request(req.path.as_deref()).is_some(),
+        UI_ACTION_PDF_EXPORT => req.path.as_deref().is_some_and(|raw| {
+            raw.len() <= 4096
+                && serde_json::from_str::<UiPdfExportSpec>(raw)
+                    .is_ok_and(|spec| !spec.out.trim().is_empty() && spec.occurrence != Some(0))
+        }),
         UI_ACTION_WAIT | UI_ACTION_ASSERT => req.path.as_deref().is_some_and(|spec| {
             serde_json::from_str::<UiWaitSpec>(spec).is_ok_and(|spec| spec.is_valid())
         }),
@@ -866,7 +918,11 @@ pub fn write_local_ui_request(req: &UiRequestPayload) -> Result<PathBuf, AppErro
 }
 
 pub fn take_local_ui_requests() -> Vec<UiRequestPayload> {
-    let Ok(entries) = std::fs::read_dir(local_ui_dir()) else {
+    take_local_ui_requests_in(&local_ui_dir())
+}
+
+fn take_local_ui_requests_in(dir: &Path) -> Vec<UiRequestPayload> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut requests = Vec::new();
@@ -886,7 +942,7 @@ pub fn take_local_ui_requests() -> Vec<UiRequestPayload> {
             .and_then(|modified| modified.elapsed().ok())
             .is_some_and(|age| age.as_secs() > CLI_OPEN_REQUEST_MAX_AGE_SECS)
         {
-            if matches!(extension, Some("request" | "response" | "png")) {
+            if matches!(extension, Some("request" | "accepted" | "response" | "png")) {
                 let _ = std::fs::remove_file(&path);
             }
             continue;
@@ -902,14 +958,39 @@ pub fn take_local_ui_requests() -> Vec<UiRequestPayload> {
         let Ok(req) = serde_json::from_str::<UiRequestPayload>(&raw) else {
             continue;
         };
-        if LOCAL_UI_ACTIONS.contains(&req.action.as_str())
-            && local_ui_id(&req)
-                .is_ok_and(|id| path == entry.path().with_file_name(format!("{id}.request")))
-        {
-            requests.push(req);
+        if !LOCAL_UI_ACTIONS.contains(&req.action.as_str()) {
+            continue;
+        }
+        // Only a request whose id names its own file is answered.
+        let Some(id) = req
+            .reference
+            .as_deref()
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .filter(|id| path == entry.path().with_file_name(format!("{id}.request")))
+        else {
+            continue;
+        };
+        match local_ui_id(&req) {
+            Ok(_) => requests.push(req),
+            Err(error) => reject_local_ui_request(dir, id, &req.action, &error),
         }
     }
     requests
+}
+
+/// Answers a request this app cannot run (for example an option added by a
+/// newer CLI) with `invalid_argument`, so the CLI reports the reason at once
+/// instead of waiting for `no_ack`.
+fn reject_local_ui_request(dir: &Path, id: Uuid, action: &str, error: &AppError) {
+    log::warn!(
+        target: "agentero::op",
+        "reject local ui request id={id} action={action} error={error}"
+    );
+    let response = serde_json::json!({
+        "error": format!("Agentero cannot run this {action} request: {error}"),
+        "code": "invalid_argument",
+    });
+    let _ = write_local_ui_response_in(dir, id, &response.to_string());
 }
 
 /// Where the Host writes the PNG for a `ui screenshot` request; the CLI moves
@@ -920,16 +1001,25 @@ pub fn local_ui_screenshot_path(id: &str) -> Result<PathBuf, AppError> {
     Ok(local_ui_dir().join(format!("{id}.png")))
 }
 
+/// Acknowledges that the target renderer has taken a PDF export request.
+pub fn accept_local_pdf_export(id: &str) -> Result<(), AppError> {
+    let id =
+        uuid::Uuid::parse_str(id).map_err(|_| AppError::message("invalid local UI request id"))?;
+    crate::fs::atomic_write(&local_ui_dir().join(format!("{id}.accepted")), b"")?;
+    Ok(())
+}
+
 pub fn write_local_ui_response(id: &str, response: &str) -> Result<(), AppError> {
     let id =
         uuid::Uuid::parse_str(id).map_err(|_| AppError::message("invalid local UI request id"))?;
+    write_local_ui_response_in(&local_ui_dir(), id, response)
+}
+
+fn write_local_ui_response_in(dir: &Path, id: Uuid, response: &str) -> Result<(), AppError> {
     if response.len() > 1024 * 1024 {
         return Err(AppError::message("UI response exceeds size limit"));
     }
-    crate::fs::atomic_write(
-        &local_ui_dir().join(format!("{id}.response")),
-        response.as_bytes(),
-    )?;
+    crate::fs::atomic_write(&dir.join(format!("{id}.response")), response.as_bytes())?;
     Ok(())
 }
 
@@ -1048,6 +1138,74 @@ mod tests {
             ..spec
         };
         assert!(local_ui_id(&local(UI_ACTION_ASSERT, &zero_occurrence)).is_err());
+    }
+
+    #[test]
+    fn screenshot_options_keep_the_plain_request_and_reject_unknown_fields() {
+        let shot = |path: Option<String>| {
+            UiRequestPayload::local_action(UI_ACTION_SCREENSHOT, path, "main".into(), None)
+        };
+        // The default restores a minimized window and sends no path, as before.
+        assert_eq!(UiScreenshotSpec::default().to_path(), None);
+        assert!(local_ui_id(&shot(None)).is_ok());
+        assert_eq!(
+            UiScreenshotSpec::from_request(None),
+            Some(UiScreenshotSpec { no_restore: false })
+        );
+
+        let keep = UiScreenshotSpec { no_restore: true };
+        let path = keep.to_path();
+        assert_eq!(path.as_deref(), Some(r#"{"noRestore":true}"#));
+        assert_eq!(UiScreenshotSpec::from_request(path.as_deref()), Some(keep));
+        assert!(local_ui_id(&shot(path)).is_ok());
+
+        assert_eq!(UiScreenshotSpec::from_request(Some("{\"other\":1}")), None);
+        assert!(local_ui_id(&shot(Some("{\"other\":1}".into()))).is_err());
+        assert!(local_ui_id(&shot(Some("settings.open".into()))).is_err());
+    }
+
+    #[test]
+    fn unsupported_screenshot_options_are_answered_not_dropped() {
+        let dir = test_dir("ui-reject");
+        let write = |name: String, req: &UiRequestPayload| {
+            fs::write(dir.join(name), serde_json::to_vec(req).unwrap()).unwrap();
+        };
+        let shot = |path: Option<&str>| {
+            UiRequestPayload::local_action(
+                UI_ACTION_SCREENSHOT,
+                path.map(str::to_owned),
+                "main".into(),
+                None,
+            )
+        };
+        // An option this app does not know, as a newer CLI would send it.
+        let future = shot(Some(r#"{"noRestore":true,"future":1}"#));
+        let future_id = future.reference.clone().unwrap();
+        write(format!("{future_id}.request"), &future);
+        let plain = shot(None);
+        let plain_id = plain.reference.clone().unwrap();
+        write(format!("{plain_id}.request"), &plain);
+        // A request filed under another id is still dropped without an answer.
+        let stray = shot(Some(r#"{"future":1}"#));
+        let stray_name = Uuid::new_v4();
+        write(format!("{stray_name}.request"), &stray);
+
+        let taken = take_local_ui_requests_in(&dir);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].reference.as_deref(), Some(plain_id.as_str()));
+        assert!(!dir.join(format!("{future_id}.request")).exists());
+        assert!(!dir.join(format!("{stray_name}.request")).exists());
+
+        let raw = fs::read_to_string(dir.join(format!("{future_id}.response"))).unwrap();
+        let response: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(response["code"], "invalid_argument");
+        let error = response["error"].as_str().unwrap();
+        assert!(error.contains("future"), "{error}");
+        assert!(!dir.join(format!("{plain_id}.response")).exists());
+        let stray_id = stray.reference.clone().unwrap();
+        assert!(!dir.join(format!("{stray_id}.response")).exists());
+        assert!(!dir.join(format!("{stray_name}.response")).exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
 	enqueue: vi.fn(),
 	custom: vi.fn(),
 	dismiss: vi.fn(),
+	info: vi.fn(),
 }));
 vi.mock("@/lib/core/bindings", () => ({
 	commands: {
@@ -37,10 +38,11 @@ vi.mock("@/lib/core/ipc", () => ({
 	callApiResult: (fn: () => unknown) => fn(),
 }));
 vi.mock("sonner", () => ({
-	toast: { custom: mocks.custom, dismiss: mocks.dismiss },
+	toast: { custom: mocks.custom, dismiss: mocks.dismiss, info: mocks.info },
 }));
 vi.mock("@/lib/core/notify", () => ({
 	notifyError: vi.fn(),
+	notifyInfo: mocks.info,
 	notifySuccess: vi.fn(),
 }));
 vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
@@ -199,5 +201,30 @@ describe("Doctor paper backfill", () => {
 		});
 		expect(mocks.custom).not.toHaveBeenCalled();
 		await act(async () => root.unmount());
+	});
+});
+
+describe("enqueuePaperBackfill result notice", () => {
+	it("says nothing needed work instead of reporting success when nothing was queued", async () => {
+		const { notifySuccess } = await import("@/lib/core/notify");
+		vi.mocked(notifySuccess).mockClear();
+		mocks.info.mockClear();
+		// Every selected paper was still being recognized, or no longer needs
+		// work: the Host returns 0. Desktop and tablet both say so.
+		mocks.enqueue.mockResolvedValue(0);
+		await expect(enqueuePaperBackfill("/desk", ["papers/pdf"])).resolves.toBe(
+			0,
+		);
+		expect(notifySuccess).not.toHaveBeenCalled();
+		// Through notifyInfo (shortened text, tagged actions), same toast id.
+		expect(mocks.info).toHaveBeenCalledWith(
+			"settings:doctor.backfill.nothingQueued",
+			expect.objectContaining({ id: expect.stringMatching(/:empty$/) }),
+		);
+
+		mocks.enqueue.mockResolvedValue(2);
+		await enqueuePaperBackfill("/desk", ["papers/a", "papers/b"]);
+		expect(notifySuccess).toHaveBeenCalledTimes(1);
+		expect(mocks.info).toHaveBeenCalledTimes(1);
 	});
 });

@@ -14,6 +14,7 @@ import {
 	listSessions,
 } from "@/lib/agent/api";
 import { isBackgroundWorkflowHistoryTitle } from "@/lib/agent/chat-state";
+import { isAgentEnabled } from "@/lib/agent/enabled-agents";
 import { isDismissedAcpSession } from "@/lib/agent/history-title-cache";
 import { mergeWorkingDirectoryHistory } from "@/lib/agent/working-dir";
 import { isTauri } from "@/lib/core/tauri";
@@ -68,7 +69,10 @@ export function useZenHarnessHistory(
 		try {
 			const registry = await listAgents();
 			const agents = registry.agents
-				.filter((agent) => agent.available)
+				.filter(
+					(agent) =>
+						agent.available && isAgentEnabled(agent, registry.enabledAgents),
+				)
 				.sort(byDefaultThenName(registry.defaultId));
 			const loaded = await Promise.all(
 				agents.map(async (agent) => {

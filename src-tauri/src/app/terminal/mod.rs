@@ -227,7 +227,7 @@ fn open_terminal_confirm_remote_install_unix(
     // macOS always opens Terminal.app here, so the preset id is unused.
     #[cfg(target_os = "macos")]
     let _ = preferred;
-    let dir = std::env::temp_dir().join("agentero-install");
+    let dir = tempfile::env::temp_dir().join("agentero-install");
     fs::create_dir_all(&dir)
         .map_err(|e| AppError::message(format!("failed to create temp dir: {e}")))?;
     let path = dir.join(format!("remote-install-{}.sh", std::process::id()));
@@ -427,7 +427,7 @@ fn write_terminal_script_unix(
     copy: &ConfirmCopy,
     mode: RunMode,
 ) -> Result<PathBuf, AppError> {
-    let dir = std::env::temp_dir().join("agentero-install");
+    let dir = tempfile::env::temp_dir().join("agentero-install");
     fs::create_dir_all(&dir)
         .map_err(|e| AppError::message(format!("failed to create temp dir: {e}")))?;
     let path = dir.join(format!("{}-{}.sh", copy.stem, std::process::id()));
