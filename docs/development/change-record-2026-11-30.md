@@ -24,14 +24,14 @@
 | Windows 桌面译文导出（CLI `ui pdf-export`） | 代码完成 | [translate.md](../frontend/translate.md)、[cli.md](../backend/cli.md) | **未验收**：运行中的 Host 是 0.16.8，不认识新动作；带修复的重建替换 `agentero.exe` 时被 Windows 错误 5 中断（`tmp/acceptance/tablet-translate/report-0169-export-block.md`） |
 | Google Drive 账号状态（`label` / `status` / `expiredReason` / `scopeStale`）与重新授权撤销规则 | 代码完成 | [development/google-drive.md](google-drive.md)、[usage/google-drive.md](../usage/google-drive.md) | 0.16.2 安装包 e2e：connected、`scopeStale=false`、三个入口；0.16.3 侧栏验收部分通过，日志脱敏问题在 09:31 构建复测通过 |
 | 同步 #57 / #58、跳过提示、降级模式与发布锁 | 代码完成 | [sync.md](../backend/sync.md) | 引擎单测通过；WebDAV 双端真机未测，MinIO/WebDAV 集成测试仍忽略 |
-| Windows 托管 EmbeddingGemma 2 与论文语义索引 | 代码完成 | [library.md](../frontend/library.md)、[settings.md](../frontend/settings.md)、[api.md](../backend/api.md)、[cli.md](../backend/cli.md)、[catalog.md](../backend/catalog.md) | 0.16.10 QA Vault：CPU/Vulkan 加载、合成样本、真实库索引；**真实库目录 76 篇中实测索引 37 篇**，查询走 CLI。真实库的界面搜索因主窗口白屏未验收 |
+| Windows 托管 EmbeddingGemma 2 与论文语义索引 | 代码完成 | [library.md](../frontend/library.md)、[settings.md](../frontend/settings.md)、[api.md](../backend/api.md)、[cli.md](../backend/cli.md)、[catalog.md](../backend/catalog.md) | 0.16.10 QA Vault：CPU/Vulkan 加载、合成样本、真实库索引（**76 篇中实测索引 37 篇**）。真实库界面搜索已在补丁快照前端复验（`tmp/acceptance/qa-01610-semantic/report.md` 第 8 节）：中英文 UI 查询、面板关闭/重开、与同模型 CLI 排名和分数一致，未复现此前的白屏 |
 | 平板经配对电脑导入 Drive PDF | 代码完成 | [definition.md](../product/definition.md)、[mobile.md](../frontend/mobile.md) | `tablet-drive-import.tsx` 经 Bridge 取 `gdrive_accounts`；无独立实机验收 |
 
 ## 验收边界（不要写成已通过）
 
 - **平板包**：0.16.9 是正式包（`com.poco_ai.agentero`）；0.16.6 的 `com.poco_ai.agentero.translationqa` 是隔离 QA 包，因系统文件选择器过滤 PDF，端到端用例没有执行。平板 0.16.10 没有正式包验收。
 - **Windows 导出**：桌面 CLI 导出尚未验收，见上表；发布前需用版本匹配的 Host 与 CLI 复测。
-- **真实论文嵌入**：只对真实库做了只读索引（37 / 76 篇，实测范围），没有修改正文；真实库的界面搜索未验收。
+- **真实论文嵌入**：只对真实库做了只读索引（37 / 76 篇，实测范围），没有修改正文。真实库界面搜索已在补丁快照前端复验：中英文查询、面板关闭/重开、与同模型 CLI 的排名和分数一致，未复现此前的白屏；初次白屏的根因仍未确认，不能用非法响应单测当作根因。补丁只存在于 `tmp/acceptance/` 快照，**没有合入共享分支**。只读核对：`catalog.sqlite` 与 `catalog.sqlite-wal` 的大小、哈希、mtime 均未变；`catalog.sqlite-shm` 的 mtime 随 SQLite 打开更新，内容哈希未变。
 - **发布状态**：0.16.10 只有工作区版本号和 QA 证据，**没有 tag / release 记录，不能写成已发布**。
 - **平板同步**：平板上的 Drive 导入依赖已配对电脑；平板直连 Drive / WebDAV 未交付。
 
