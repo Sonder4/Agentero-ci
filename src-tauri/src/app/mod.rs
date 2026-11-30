@@ -124,6 +124,20 @@ fn migrate_legacy_agent_proxy(settings_store: &AppSettingsStore, agents: &AgentR
     }
 }
 
+fn load_settings_state() -> (
+    AppSettingsStore,
+    AgentRegistry,
+    crate::features::jobs::JobCenter,
+) {
+    let settings = AppSettingsStore::load();
+    let agents = AgentRegistry::load();
+    migrate_legacy_agent_proxy(&settings, &agents);
+    let center = crate::features::jobs::JobCenter::with_layout_backend(&settings.layout_backend())
+        .with_import_concurrency(settings.batch_import_concurrency())
+        .with_layout_translate_concurrency(settings.auto_translate_import_concurrency());
+    (settings, agents, center)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let run_start = Instant::now();
@@ -220,20 +234,21 @@ pub fn run() {
             );
     }
 
-    let settings_store = AppSettingsStore::load();
-    let agent_registry = AgentRegistry::load();
-    migrate_legacy_agent_proxy(&settings_store, &agent_registry);
+    #[cfg(not(target_os = "android"))]
+    let (settings_store, agent_registry, job_center) = load_settings_state();
     #[cfg(windows)]
     let webview_proxy = webview_proxy_url(&settings_store);
     #[cfg(not(windows))]
     let webview_proxy = None;
     let webview_proxy_config = crate::core::webview::WebviewProxyConfig::new(webview_proxy.clone());
-    let layout_backend = settings_store.layout_backend();
-    let import_concurrency = settings_store.batch_import_concurrency();
-    let translate_concurrency = settings_store.auto_translate_import_concurrency();
+    #[cfg(not(target_os = "android"))]
+    {
+        builder = builder
+            .manage(settings_store)
+            .manage(agent_registry)
+            .manage(job_center);
+    }
     builder = builder
-        .manage(settings_store)
-        .manage(agent_registry)
         .manage(AgentRunController::new())
         .manage(crate::features::agent::team::TeamService::new())
         .manage(std::sync::Arc::new(
@@ -251,11 +266,6 @@ pub fn run() {
         .manage(crate::features::agent::AskUserGate::new())
         .manage(crate::features::agent::delegate::DelegateBridge::new())
         .manage(crate::integration::bridge::BridgeController::new())
-        .manage(
-            crate::features::jobs::JobCenter::with_layout_backend(&layout_backend)
-                .with_import_concurrency(import_concurrency)
-                .with_layout_translate_concurrency(translate_concurrency),
-        )
         .manage(crate::features::paper::catalog::CapsCache::new())
         .manage(crate::app::vault_session::VaultHolders::new())
         .manage(WikiIndexState::new())
@@ -341,6 +351,20 @@ pub fn run() {
     }
 
     builder = builder.setup(move |app| {
+        #[cfg(target_os = "android")]
+        {
+            // Android's process CWD is read-only. Initialize the sandbox roots
+            // before loading stores or serving requests that use the cache.
+            agentero_core::paths::init_android_paths(
+                app.path().app_config_dir()?,
+                app.path().app_data_dir()?,
+                app.path().app_cache_dir()?,
+            )?;
+            let (settings, agents, center) = load_settings_state();
+            app.manage(settings);
+            app.manage(agents);
+            app.manage(center);
+        }
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {
             #[cfg(target_os = "android")]
@@ -395,8 +419,7 @@ pub fn run() {
         // the settings feature stays schema-agnostic with no edges into
         // agent/connector/import/jobs (P2-18 settings-layer refactor; mirrors
         // the JobCenter runner-registry pattern). The legacy Agent proxy is
-        // migrated before Builder::build, so WebView creation and these
-        // reactions observe the same persisted value.
+        // migrated when the stores load, before WebView creation on Windows.
         {
             let handle = app.handle().clone();
             settings_store.subscribe(move |s| {
