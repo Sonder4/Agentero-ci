@@ -246,6 +246,8 @@ export async function importLocalPdfs(opts: {
 	entries?: LocalPdfImportEntry[];
 	/** Background task receiving the host parse phase. */
 	progressTaskId?: string;
+	/** Verify that the selecting job and Vault still own the Android pick. */
+	checkAndroidSelection?: () => void;
 }): Promise<LocalPdfImportResult | null> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("sidebar:lookup.desktopOnly"));
@@ -269,6 +271,9 @@ export async function importLocalPdfs(opts: {
 	}
 	if (!entries.length) return null;
 
+	if (entries.some(({ filePath }) => filePath.startsWith("content://"))) {
+		opts.checkAndroidSelection?.();
+	}
 	const result = await callApiResult(
 		() =>
 			commands.paperImportLocalPdf({

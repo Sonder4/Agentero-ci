@@ -61,7 +61,11 @@ import {
 	uiStore,
 } from "@/lib/shell/ui-store";
 import { joinVaultPath } from "@/lib/vault";
-import { getVaultPath, refreshTree } from "@/lib/vault/store";
+import {
+	getVaultPath,
+	refreshTree,
+	vaultLoadGeneration,
+} from "@/lib/vault/store";
 import { toVaultRelative } from "@/lib/wiki";
 
 /** ⇧⌘I — expand the left rail (popover owns focus) and open the wand. */
@@ -713,8 +717,18 @@ export async function importLocalPdf(opts?: {
 export async function runLocalPdfImportJob(
 	ctx: TaskExecutorContext,
 ): Promise<void> {
+	const generation = vaultLoadGeneration();
 	const result = await importLocalPdfs({
 		vaultRoot: ctx.vaultPath,
+		checkAndroidSelection: () => {
+			throwIfTaskCancelled(ctx);
+			if (
+				getVaultPath() !== ctx.vaultPath ||
+				vaultLoadGeneration() !== generation
+			) {
+				throw new Error(i18n.t("sidebar:papersLibrary.importPdfVaultChanged"));
+			}
+		},
 		parentDir: ctx.paperPath || "papers",
 		entries: localPdfJobEntries(ctx.params),
 		// The job id doubles as the Host parse-phase progress task id.

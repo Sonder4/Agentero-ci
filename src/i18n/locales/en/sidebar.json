@@ -213,6 +213,7 @@
 		"exporting": "Exporting…",
 		"importDone": "Imported {{count}} papers",
 		"importPdfDone": "Imported {{count}} PDFs",
+		"importPdfVaultChanged": "The active Vault changed. Select the PDF again in the current Vault.",
 		"importPdfMerged": "Merged PDF into existing entry: “{{title}}”",
 		"importPdfMergedMany": "Merged {{count}} PDFs into existing entries",
 		"recognizeMerged": "Matched PDF merged into existing entry: {{id}}",

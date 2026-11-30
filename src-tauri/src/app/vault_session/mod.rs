@@ -42,6 +42,7 @@ impl VaultHolders {
         self.lock().keys().cloned().collect()
     }
 
+    #[cfg(not(target_os = "ios"))]
     pub fn holds(&self, key: &str, label: &str) -> bool {
         self.lock()
             .get(key)
