@@ -850,7 +850,7 @@ Updater 模块与命令注册均排除 Android / iOS，与 Cargo 的 updater 插
     text: string;
     sourceLang?: string;     // default "auto"
     targetLang: string;      // e.g. "zh-CN" | "en"
-    provider?: string;       // agentero (内置；注入 key 的构建里的默认) | tencenttransmart | huoshanweb | cnki | indextranslate | indextranslate2b | deepl | azure | googleCloud | openaiCompatible
+    provider?: string;       // agentero (内置；注入 key 的构建里的默认) | tencenttransmart | huoshanweb | cnki | indextranslate | indextranslate2b | googleapi | google | bing | deepl | azure | googleCloud | openaiCompatible
     apiKey?: string | null;  // 商用 BYOK；可省略或传同长度 "*" 掩码，Host 从 settings 注入真实密钥。provider 为 agentero 时被 Host 用构建期凭证**覆写**，调用方传什么都无效
     baseUrl?: string | null; // 商用 provider endpoint override（可选）；agentero 同样被覆写
     region?: string | null;  // azure 必填
@@ -2439,6 +2439,17 @@ CLI 不再暴露 usage 命令；清除通过桌面端设置 / Host API 操作。
 - **结构化错误**（前端转空态）：`recommend.no_embedding` 端点未配置（自定义来源缺字段，或构建无内置 key 且未填 BYOK）、`recommend.empty_corpus` 库里没摘要、`recommend.no_candidates` 分类下无新论文。
 
 前端入口：`src/lib/recommend/`。
+
+### 3.10.6 论文语义索引（`paper_semantic`）
+
+`paper_semantic { vaultPath, action, input, offset, limit }`，`action` 为 `status` / `rebuild` / `query` / `cancel`。Windows x64 用托管本地嵌入模型（设置 → Agent → 本地嵌入模型）对当前 Vault 的 `PAPER.md` 建向量索引并查询；其他平台返回 `paper_semantic_unsupported`，`recommend.local_embedding_unsupported` 同理。命令编排在 `src-tauri/src/features/paper/discovery/recommend/commands.rs`，索引与查询在 `agentero-core` 的 `paper/discovery/semantic_index`，存储见 [catalog.md](catalog.md#论文语义索引)。
+
+- `status`：不启动模型，返回已保存的论文与片段计数（按各模型分别统计）。
+- `rebuild`：`input` 为路径前缀，`offset` 续跑，`limit` 每批至多 50 篇；返回 `indexed`、`reused`、`skipped`、`failed`、片段数、维度和 `nextOffset`。模型未选择时返回 `paper_semantic_model_missing`。
+- `query`：`input` 为查询文本，`limit` 为结果数；只返回当前向量空间、仍匹配 Catalog 正文的片段，按余弦排序，每项含 `PAPER.md` 相对路径、1 起始行号和片段序号。
+- `cancel`：取消该 Vault 正在运行的重建，已提交的论文保留。
+
+未收录的动作返回 `unknown paper semantic action`。CLI 等价命令见 [cli.md](cli.md#论文语义索引paper-semantic)。
 
 ### 3.11 界面与本地化（UI / i18n）
 

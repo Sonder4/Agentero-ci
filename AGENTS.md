@@ -28,7 +28,7 @@ Agentero 是一个基于 Tauri 2 + React 19 的本地优先科研工作台，产
 关闭、移动和阅读：
 
 - 关闭前的保存否决只覆盖已注册的 Markdown 源码模式。Plate、CodeMirror 不能否决关闭。`closeUnderPath`、关闭广场和清空 Vault 不加新的保存门。标签条 Delete / Backspace 必须在捕获阶段走进 `closeTab`，不能先 `panel.api.close()`。
-- 移到新窗口：准备（源 label + 被点的视图 id；路径只给目标去重）→ 打开（失败则源视图留下；同路径已有文档窗只聚焦，不改模式）→ 目标接受（`window-created` 不是接受；目标有未保存草稿则拒绝）→ 用 `tabsAfterMovedView` + `removePanel` 提交，不走 `closeTab`。约 8 秒超时，迟到的接受忽略。被点的视图离开，论文 NOTES 留在源窗口。窗口内关闭正文时，正文的 NOTES 仍一起关闭。Library、Trash、Zen 不能移出；Plaza 可以。
+- 移到新窗口：准备（源 label + 被点的视图 id；路径只给目标去重）→ 打开（失败则源视图留下；同路径已有文档窗只聚焦，不改模式）→ 目标接受（`window-created` 不是接受；目标有未保存草稿则拒绝）→ 用 `tabsAfterMovedView` + `removePanel` 提交，不走 `closeTab`。约 8 秒超时，迟到的接受忽略。被点的视图离开，论文 NOTES 留在源窗口；被点的是正文时，它的译文栏必须一起移到目标窗口。窗口内关闭正文时，正文的 NOTES 和译文栏一起关闭。Library、Trash、Zen 不能移出；Plaza 可以。
 - 标准双列只由 `readingColumnAnchors` 判断，成对关闭只由 `readingPairCloseIds` 计算并由 `closeTab` 执行。预设和进入、退出阅读都走 `applyLayoutMode`。笔记预设不动左栏。`Ctrl+M` 仍进入并记住阅读模式。退出阅读是取消最大化再重放预设，不是 `fromJSON`。
 
 跨视图配对和 Agent：
@@ -38,6 +38,36 @@ Agentero 是一个基于 Tauri 2 + React 19 的本地优先科研工作台，产
 - 主窗口只在 `vault:opened` 持有 Vault。`activateVault` 不调用 `vaultHold`。弹出窗在打开成功后持有，离开时释放。
 
 平台补丁保持不变：新窗口命令必须 async；macOS 第二窗口在主线程 `setCollectionBehavior`；Windows 唤起顺序是 unminimize → show → set_focus；Windows 主窗口（`main`、`agentero-*`）无边框，其余窗口用原生装饰；`CREATE_NO_WINDOW`；`dragDropEnabled`；`PdfEngineHost` / `EditorDndProvider` 放在 StrictMode 外。沉浸全屏不并进这套布局。Windows 多窗口这次没有复验，不要写成已经验证。
+
+## 产品范围与插件系统
+
+- 核心只做论文阅读、翻译和 AI 读论文：入库、Vault / Catalog、PDF 阅读与批注、翻译、Agent 精读。其他站点和服务（Hugging Face 每日论文、AlphaXiv 文库与批注导入等）做成插件，由用户按 Vault 启用；核心功能不依赖这些插件。
+- 保留插件系统：`crates/agentero-plugin-host`、`src-tauri/src/integration/plugins/`、`src/lib/plugins/`、`plugins.json` 和「设置 → 插件」。上游删除或改写插件系统的提交不移植；同步上游遇到冲突时，先保住插件系统。契约见 [docs/backend/plugins.md](docs/backend/plugins.md)。
+- 插件能力不够时（例如需要联网、需要在广场加页面），扩展插件宿主的公开接口和权限，不要绕开插件把功能直接写回核心。
+
+### 新增基底功能必须同时开放给插件
+
+基底（core）的每项能力都要能被插件调用。权限模型是「默认开放 + 核心禁止名单」：op 的 stability 只表示契约成熟度，不决定插件能否调用。新增或改名任何 core 能力时，必须同时登记成插件可调用的 op 和 handler，除非把它加进禁止名单并写明理由。
+
+登记步骤：
+
+1. 在 `crates/agentero-core/src/ops/catalog.rs` 加 op（参数、返回、错误码、示例），在 `ops/classify.rs` 的 `TABLE` 里给它 stability 和权限类（`vault:read`、`vault:write`、`vault:delete`、`catalog:write`、`system:*`、`network:provider`、`ui:control` 等）。缺分类会让目录 invariant 测试失败。
+2. 在 `crates/agentero-core/src/plugins/broker.rs` 的 `handler_for` 里登记 handler。handler 复用 CLI / MCP 调用的同一个 core 函数，不另写一份逻辑；入参用 `fields` 白名单校验，路径走 `target`（拒绝隐藏路径、托管文件和符号链接），写入前调 `ctx.env.guard_write`，需要宿主协作（编辑器、wiki 索引、后台任务）时扩展 `HostEnv`。
+3. 同步文档：`docs/backend/plugins.md` 的权限表，`docs/backend/cli.md`。暂时做不了 handler 的（长任务、需要宿主钩子），写进 `docs/development/plugin-platform.md`「差距」一节并说明原因，op 仍保持开放授权，调用返回 `plugin_operation_unavailable`。
+
+禁止名单：`agentero_core::ops::PLUGIN_FORBIDDEN_OPERATIONS`（`crates/agentero-core/src/ops/mod.rs`），名单和每项理由见 [docs/backend/plugins.md](docs/backend/plugins.md#核心禁止名单)。只放凭据、整库删除/迁移、宿主更新、插件管理这类一旦开放就能越权或不可撤销的能力；普通删除不进名单，用 `vault:delete` 授权。加项时同步更新文档表格，名单保持短（invariant 限制 ≤ 12 项、不许裸 `*`）。
+
+需要的测试（按「测试与验证」规则默认只本地跑）：
+
+- `cargo test -p agentero-core --lib -- ops::`：目录分类完整、禁止名单 invariant、非禁止 op 不是 `reserved`。
+- broker 单测：新 handler 的正常路径、未授权返回 `plugin_permission_denied`、多余参数被拒、路径越界被拒；写操作还要验证 `guard_write` 拒绝时不落盘。
+- 改了插件清单或参数 schema 时跑 `cargo test -p agentero-plugin-service` 和 `cargo test -p agentero --lib -- integration::plugins`。
+
+## CLI 优先
+
+- 新功能先设计 CLI：业务逻辑放在 `agentero-core`（不依赖 Tauri），先提供 `agentero` 子命令或 core op，GUI 和 MCP 调用同一份实现，不在前端或 Tauri 命令里再写一份。
+- 每个能力都要能 headless 运行，支持 `--json` 输出，参数和错误码保持稳定，方便脚本和 Agent 调用。给 Agent 用的 op 登记到 `agentero describe`，同时更新 [docs/backend/cli.md](docs/backend/cli.md)。
+- 软件测试优先用 CLI：业务行为用 `cargo run -p agentero-cli -- …` 的 headless 命令验证，界面行为按下一节用 `agentero ui` 驱动。上游重排或删除 `agentero ui` 命令族的改动不移植。
 
 ## UI 可脚本化（CLI 驱动）
 
@@ -74,6 +104,24 @@ Agentero 是一个基于 Tauri 2 + React 19 的本地优先科研工作台，产
 - 不写仅匹配源码字符串/正则、锁定 className/样式值/组件顺序、重复类型检查或上游库行为、以及用大量 mock 重演实现的测试。确需验证静态契约时，明确契约及其实际故障风险；UI 布局和桌面交互用真实应用流程验证。
 - 提交前按改动范围运行最小必要检查及相关既有测试；遵守上方 IPC 与依赖检查要求。CI 变慢先区分安装、编译、测试收集和实际执行耗时，按故障风险、重复覆盖与维护成本评估删减，不以测试数量或覆盖率为目标。
 - 完成后向用户说明验证场景、执行命令与结果，以及新增单元测试仅作本地验证、未提交仓库；无法完成的验证明确说明原因。详细组织方式见 [测试文档](docs/test/index.md)。
+- 用 `node scripts/build-all.mjs --dry-run` 预览磁盘占用、清理范围和应保留的安装包。Linux 打包使用 `target/build-all-linux/`；Android APK 由 `pnpm tauri android build` 构建，Cargo 输出在仓库根目录的 `target/aarch64-linux-android/`。脚本只有 windows、linux、android 三个平台，手机和平板共用 android 那一个 APK；`--platforms tablet` 会报错并以退出码 1 结束，`--tablet-check` 已删除。清理时仍会清掉退役 Flutter 平板留下的旧缓存，但保留 `tablet/app/build/app` 和 `artifacts/tablet` 两个旧产物目录，等决定 `tablet/` 怎么处理后再定。脚本通过环境变量设置 `CARGO_INCREMENTAL=0` 和 `line-tables-only`。完整打包、空间不足时的清理和 `artifacts/latest/` 轮换待端到端验收。
+
+## 子代理使用
+
+- 同一时间最多 3 个子代理在跑；超过的等前面的结束再开。
+- 优先复用：同一类工作（同一模块的读代码、同一套测试、同一段历史）交给已建好、上下文还在的子代理继续做。只有原来的已经结束，或任务和它的上下文完全无关时，才新开。
+- 子代理的任务说明要原样带上父任务的约束（只读、不提交、不碰的目录等）。
+- 汇报时写明用了几个子代理、其中几个是复用的。
+
+## 版本升级、编译与 CI
+
+- 每完成一项功能更新或漏洞修复，直接升小版本号，不用另外问用户：`x.y.Z` 的 Z 加 1。用 `/bump <version>` 执行；打 tag 和发布流程见 [docs/test/release.md](docs/test/release.md)。
+- 版本号所有位置保持一致：`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`cli/Cargo.toml`、`crates/agentero-core/Cargo.toml`、`crates/agentero-mcp/Cargo.toml`、`crates/agentero-bridge/Cargo.toml`、`crates/agentero-plugin-service/Cargo.toml`，以及 `src-tauri/ios-project.yml` 的 `CFBundleShortVersionString` 和 `CFBundleVersion`。改完运行 `cargo metadata --no-deps --format-version 1`，让 `Cargo.lock` 跟着更新，并确认里面没有留下旧版本。`crates/agentero-plugin-host`、`patches/` 有各自的版本号，不跟着升；`tablet/` 是退役的 Flutter 工程，只留在本地，不跟踪，也不参与构建或发版；Android 的 versionName / versionCode 由构建生成，不手改。
+- 升级后编译：用统一构建脚本 `node scripts/build-all.mjs`。平台有 windows、linux（WSL）、android 三个。android 用 `pnpm tauri android build --apk --target aarch64` 构建 Tauri Android APK（`Agentero_<版本>_<commit>_android-arm64.apk`），手机和平板共用这一个包。Flutter 平板构建已退役，`--platforms tablet` 会报错退出，平板也用 `--platforms android`。脚本统一构建参数，产物放进 `artifacts/latest/` 并自动清理旧产物。先用 `--dry-run` 查看清理范围。编译失败不算完成。
+- 版本升级和对应的功能或修复放在同一个提交里，提交信息写上新版本号。其他规则照常：需要真机测试的改动，测完再按功能分开提交。
+- 推送到 GitHub（`origin` = `Sonder4/Agentero-ci`）后直接跑 CI，不用另外问用户。`.github/workflows/ci.yml` 只在 push 到 `main`、PR 和手动触发时运行；其他分支用 `gh workflow run ci.yml --repo Sonder4/Agentero-ci --ref <分支>` 手动触发，再用 `gh run list --workflow ci.yml --repo Sonder4/Agentero-ci --branch <分支> -L 1` 找到 run，用 `gh run watch <id>` 或 `gh run view <id>` 跟进。
+- 必须看 Linux 和 macOS 两端的结果。Linux（`ubuntu-latest`）：`TypeScript (quality / test-1 / test-2)`（biome、类型检查、依赖边界、vitest）、`Rust linux (agentero-tests)`（`cargo test -p agentero -p agentero-plugin-host`，桌面 host 在 Linux 上编译一次）、`Rust linux (cli-tests)`（`cargo test -p agentero-core -p agentero-mcp -p agentero-cli` 和 `cargo build -p agentero-cli`），以及 `Rust (android cfg)`（只对 Android 目标 `cargo check`）。macOS（`macos-15`）：`Rust (quality)`（fmt、clippy）、`Rust (agentero-tests)`（`cargo test -p agentero -p agentero-plugin-host`）、`Rust (cli-tests)`（core、mcp、cli 测试和 CLI 构建）。同一次 run 里的 `Rust windows (…)` 也要通过。前端测试只在 Linux 上跑，CI 不打包（安装包只在 `release.yml` 构建），这两点是有意为之。任何一项失败就修好、重新推送、再跑一次，全部通过才算完成；汇报时附上 run 链接。
+- 不要向 `upstream`（`poco-ai/Agentero`）推送或触发 CI。
 
 ## Windows 注意事项
 

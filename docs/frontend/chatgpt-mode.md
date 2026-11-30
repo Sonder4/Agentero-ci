@@ -54,6 +54,14 @@ Agentero 实现的范围是阅读提问。网页正文和划词共用 Agentero �
 
 项目和会话管理由 [Agentero CLI 的 ChatGPT 命令](../backend/cli.md#管理-chatgpt-网页会话与项目) 使用同一子 WebView 的网页控件完成。导出读取当前分支渲染出的消息文本及图片替代文字。此前对账号、会话 Markdown、图片资产、主题和主页的分析见 [ChatGPT Web 能力与桥接边界](../development/chatgpt-web-capability-analysis.md)。
 
+## 导出 Markdown
+
+打开本地 Vault 后，ChatGPT 侧栏顶栏的下载按钮将当前会话的可见分支保存到 Vault 的 `ChatGPT/` 目录，并在 Agentero 的 Markdown 阅读器中打开。文件包含标题、原会话链接、角色分段、消息文本和图片替代文字。网页附件和其他会话分支不随 Markdown 保存。
+
+顶栏的时钟按钮控制自动导出，默认关闭。开启后，侧栏打开期间会保存当前可见会话的已完成回复，须连续两次读到同一份内容。访问另一条已完成会话也会保存。自动导出不切换阅读标签。关闭侧栏或切到其他网页 AI 会暂停，切换 Vault 或重启会关闭开关。
+
+Markdown 文件名包含会话 ID 和内容指纹。相同内容归到同一文件，新增或修改回复会生成新的快照，现有文件不覆盖。CLI 可用 `agentero ui click chatgpt.export.markdown` 手动导出，或用 `agentero ui click chatgpt.export.auto` 切换自动导出。原有 `agentero ui chatgpt export --out …` 仍用于逐条导出 JSON。
+
 ## 验证范围
 
 用 [Agentero CLI](../backend/cli.md#触发运行中窗口的控件) 在 Windows WebView2 开发版验证了富文本笔记的全选、右键菜单和添加引用，也验证了文档弹窗将引用交回主窗口侧栏。侧栏重启后继续使用原有登录。PDF 及网页的鼠标划词流程、macOS WKWebView 和 Linux WebKitGTK 尚未完成本次实机验收。

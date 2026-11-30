@@ -32,7 +32,7 @@ debug 构建另有「加载开发插件…」：捕获目录源码快照，临�
 
 ## 包格式与 SDK
 
-固定文件为 `manifest.json` 与 `main.js`。Manifest 上限 16 KiB，源文件上限 128 KiB；解析后的路径必须在所选目录内。支持单文件 ES module，不提供 Node、DOM、网络、文件 IO 或原生模块 loader。
+固定文件为 `manifest.json` 与 `main.js`。Manifest 上限 16 KiB，源文件上限 128 KiB；解析后的路径必须在所选目录内。支持单文件 ES module，不提供 Node、DOM、网络、文件 IO 或原生模块 loader。`apiVersion: 2` 的包可以带包内模块：入口文件（`main`，默认 `main.js`，上限 128 KiB）之外，加载时一次性快照包目录里的 `.js` / `.mjs` 文件交给 worker（`crates/agentero-plugin-host/src/manifest.rs` 的 `snapshot_modules`）。不跟随符号链接；最多扫描 2048 个目录项、128 个模块，入口与模块合计上限 192 KiB，超出报 `plugin_asset_limit` / `plugin_asset_too_large`。worker 拿不到文件系统访问，改动源码后要重新加载目录。
 
 - `apiVersion`：当前为 `1`；兼容早期 `0`，拒绝更高代际。
 - `id`、`version`、`name`：包身份、显示版本、多语言名称。
@@ -61,17 +61,125 @@ export async function deactivate(context) { /* 可选：尽力清理 */ }
 
 | 权限 | 操作 |
 |---|---|
-| `vault:read` | `vault.list`、`vault.search`、`paper.list`、`paper.get`、`paper.paths`、`paper.notes.get`、`paper.tag.list`、`file.list`、`file.read`、`layout.list`、`layout.get`、`page.read` |
-| `catalog:write` | `paper.set_read`、`paper.set_meta`、`paper.tag.add`、`paper.tag.rm`、`paper.tag.set` |
+| `vault:read` | `vault.list`、`vault.search`、`paper.list`、`paper.get`、`paper.paths`、`paper.semantic.status`、`paper.semantic.query`、`paper.notes.get`、`paper.tag.list`、`file.list`、`file.read`、`layout.list`、`layout.get`、`page.read`、`table.query`、`describe`、`mark.list`、`mark.get` |
+| `catalog:write` | `paper.set_read`、`paper.set_meta`、`paper.tag.add`、`paper.tag.rm`、`paper.tag.set`、`paper.semantic.rebuild` |
 | `vault:notes:write` | `paper.notes.write` |
-| `vault:write` | `file.write`、`paper.move` |
+| `vault:write` | `file.write`、`paper.move`、`table.upsert`、`table.update_cells`、`mark.update` |
+| `vault:delete` | `mark.delete` |
+| `system:read` | `feed.list`、`feed.items`（订阅是应用级数据，不属于某个 Vault） |
+| `system:write` | `feed.read`、`feed.remove` |
+| `oauth:accounts` | `oauth.accounts`、`oauth.setDefault`、`oauth.reportInsufficientScopes` |
+| `oauth:connect` | `oauth.connect`、`oauth.disconnect` |
 | 插件自身命名空间 | `storage.get`、`storage.set`、`storage.delete` |
 
-业务操作还校验 core ops 的 stable 标记及权限分类。`vault.list` 只返回当前授权 Vault 的名称，不枚举其他 Vault。`page.read` 读取已有布局数据，不隐式启动 OCR。`paper.move` 复用 core 的目录、Catalog 与双链事务。删除、导入、执行程序等 internal 操作不公开。
+`vault:delete`、`system:read`、`system:write`、`network:provider`、`ui:control`、`agent:tools`、`oauth:accounts`、`oauth:connect` 仅 `apiVersion: 2` 可声明。
+
+`oauth:accounts` 只返回账号元数据（`id`、`label`、`status`、`scopeStale`、`isDefault`），用于让插件列出账号、设默认、上报权限不足；`oauth:connect` 用于发起和断开授权。两者都不返回访问令牌、刷新令牌或客户端密钥——令牌留在宿主，见下方「OAuth 账号」。
+
+业务操作采用「默认开放 + 核心禁止名单」：core ops 的 stability 只表示契约成熟度，不决定能否调用；不在禁止名单里的操作都按其权限类授权（每个操作的权限见 `agentero describe <op>` 的 `permission`）。已授权但宿主尚无插件实现的操作返回 `plugin_operation_unavailable`，清单见 [插件平台差距](../development/plugin-platform.md#差距内置-cli--mcp-尚未走统一-handler-分派)。`vault.list` 只返回当前授权 Vault 的名称，不枚举其他 Vault。`page.read` 读取已有布局数据，不隐式启动 OCR。`paper.move` 复用 core 的目录、Catalog 与双链事务。表格写入与文件写入一样要经过宿主写入守卫，headless（CLI / MCP）下拒绝。
+
+`paper.semantic.status` 接受空对象并返回已保存在授权 Vault 的索引计数。`paper.semantic.rebuild` 接受可选的 `prefix`、`offset`、`limit`、`force`。`paper.semantic.query` 接受 `query` 和可选的 `topK`。后两项使用桌面 Host 当前已就绪的本地模型，权限由上表控制。宿主校验目标范围，索引写入遵守 Vault 写入守卫。
+
+### 核心禁止名单
+
+`agentero_core::ops::PLUGIN_FORBIDDEN_OPERATIONS`，任何授权都无法打开，目录里对应操作的权限为 `reserved`。以 `.*` 结尾的项覆盖整个命名空间，包括以后新增的操作。
+
+| 项 | 理由 |
+|---|---|
+| `credentials.*`、`secrets.*`、`auth.*`、`settings.credentials.*`、`provider.credentials.*`、`agent.credentials.*` | 读写用户的 API Key、令牌和登录态；泄露后影响超出 Vault。插件自己的密钥走插件私有存储。OAuth 账号元数据走独立的 `oauth.*` 命名空间（见上表），令牌本身永远不对插件开放。 |
+| `vault.delete`、`vault.migrate` | 整库删除或迁移不可撤销，且会让其他窗口、同步和授权记录失效。 |
+| `app.install`、`app.update` | 更新安装会替换宿主二进制，等于获得执行任意代码的能力。 |
+| `plugin.*` | 插件管理（安装、授权、启停）必须由用户发起，否则插件可以给自己或其他插件提权。 |
+
+`ops` 的 invariant 测试保证：名单很短（≤ 12 项）、不含裸 `*`；目录里只有命中名单的操作是 `reserved`，且没有 handler；`file.delete`、`paper.delete` 等普通破坏性操作不在名单内，而是要求单独的 `vault:delete` 授权。
 
 文本读取返回 `content` 与 SHA-256 `revision`。写入必须提供 `expectedRevision`，不匹配返回 `plugin_revision_conflict`；替换 NOTES 保留原 frontmatter。正文上限 128 KiB，支持 replace / append。隐藏目录、AGENTS.md、路径越界、符号链接及通过普通文件写接口改 NOTES 均拒绝。
 
 执行时的未保存路径快照和编辑器状态更新共同保护未保存内容。同一 Vault 同时被多个窗口持有时，插件文本写入和论文移动直接拒绝；这版不尝试跨窗口编辑事务。磁盘版本检查是乐观并发控制，不提供对外部编辑器的文件锁。已经开始的 blocking 业务事务可能完成，取消不回滚已完成写入；进程结果会被丢弃。
+
+### OAuth 账号
+
+插件需要用户授权的外部账号时，在 manifest 里声明，宿主负责浏览器授权、令牌保存和请求注入，插件只拿到账号元数据。
+
+```json
+"network": {
+  "hosts": ["www.googleapis.com", "oauth2.googleapis.com"],
+  "secrets": [{
+    "key": "drive",
+    "label": { "en": "Google Drive", "zh-CN": "Google 云端硬盘" },
+    "source": "oauth",
+    "inject": {
+      "header": "Authorization",
+      "format": "Bearer {value}",
+      "hosts": ["www.googleapis.com"]
+    },
+    "oauth": {
+      "authorizeUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+      "tokenUrl": "https://oauth2.googleapis.com/token",
+      "scopes": ["https://www.googleapis.com/auth/drive.file"],
+      "pkce": true,
+      "extraAuthorizeParams": { "access_type": "offline" },
+      "identity": {
+        "url": "https://www.googleapis.com/oauth2/v3/userinfo",
+        "labelPath": "email"
+      }
+    }
+  }]
+}
+```
+
+`network.secrets` 可省略，旧清单照常安装。字段含义：
+
+| 字段 | 说明 |
+|---|---|
+| `key` | 插件在 `oauth.*` 和 `net.fetch` 的 `secret` 参数里使用的名字 |
+| `source` | 目前只有 `oauth`；其他值会被宿主拒绝，为将来留出扩展位 |
+| `inject` | 宿主注入凭据的方式：`header` 名称、`format` 模板（`{value}` 换成访问令牌）、允许接收该头部的 `hosts` |
+| `oauth.clientId` / `clientSecret` | 可选，仅用于插件自带客户端；`clientSecret` 会被解析但不读取——写在插件里的密钥等于公开。不填则用宿主内置客户端 |
+| `oauth.pkce` | 是否使用 PKCE（`S256`） |
+| `oauth.extraAuthorizeParams` | 额外授权参数，如 `access_type=offline` |
+| `oauth.identity` | 授权后用来取账号标签的端点与字段路径（如 `email`） |
+| `oauth.callbackPort` / `callbackPath` | 可选固定回调端口与路径；不填则用临时端口 |
+
+`net.fetch` 和 `net.download` 都可以带 `secret` 指定用哪份凭据，`account` 指定用哪个账号（省略则用默认账号）：
+
+```js
+await agentero.call("net.fetch", {
+  url: "https://www.googleapis.com/drive/v3/files",
+  secret: "drive",
+  account: "user@example.com",
+});
+```
+
+宿主只在目标主机命中 `inject.hosts` 且该主机也在 `network.hosts` 里时附加头部；重定向到别的主机会丢弃该头部。插件始终看不到令牌值。
+
+### 下载到 Vault：`net.download`
+
+`net.fetch` 只处理文本，响应上限 192 KiB。下载论文、附件这类二进制文件用 `net.download`：
+
+```js
+const result = await agentero.net.download(
+  "https://www.googleapis.com/drive/v3/files/abc?alt=media",
+  "papers/demo/paper.pdf",
+  { secret: "drive", account: "user@example.com" },
+);
+// { path: "papers/demo/paper.pdf", bytes: 1048576, sha256: "…", url: "…" }
+```
+
+| 项 | 说明 |
+|---|---|
+| 参数 | `url`、`path`（Vault 内相对路径）、可选 `secret` / `account` |
+| 返回 | `path`、`bytes`、`sha256`、`url`；**不含文件内容** |
+| 写入方式 | 先写同目录临时文件，全部收完并校验大小后原子改名；失败、超限或超时删除临时文件，目标路径不留残片 |
+| 路径校验 | 走与其它插件写入相同的 `target` 规则（拒绝隐藏路径、`AGENTS.md`、符号链接、越界），并过宿主写入守卫 |
+| 大小上限 | 512 MiB（`MAX_DOWNLOAD_BYTES`） |
+| 超时 | 30 秒（`DOWNLOAD_TIMEOUT`），与最长的调用时限 `CLI_TIME_LIMIT` 一致。broker 等待时间计入调用时限，所以实际上限是两者中较小的那个：headless CLI 调用最多 30 秒，界面命令只有 5 秒（`TIME_LIMIT`）。下载途中超时（无论是下载自身的时限还是 worker 的调用时限先到）都返回 `plugin_download_timeout`，message 为 `the download took longer than 30 s; the file is too large or the network is too slow`，临时文件随之删除 |
+| 域名 | 与 `net.fetch` 相同：manifest 声明 + 逐跳 `net:<host>` 授权，重定向到未授权域名即拒绝 |
+| 状态码 | 非 2xx 返回 `plugin_network_status:<code>`，不写文件 |
+
+**已知限制**：`net.download` 是同步 broker 调用，没有进度和取消，超时是唯一的时限手段。异步 handler 与进度 / 取消协议见 [plugin-platform.md](../development/plugin-platform.md#差距异步-handler-与进度--取消协议)。
+
+权限分两级：`oauth:accounts` 列出账号、设默认、上报权限不足；`oauth:connect` 发起和断开授权。授权流程由宿主执行（打开浏览器、等待回调、保存令牌）。broker handler 目前是同步函数，`oauth.connect` 与 `oauth.disconnect`（要联网撤销授权）都返回 `plugin_operation_unavailable`；交互式授权入口由应用界面提供，等异步 handler 协议落地后再开放给插件。
 
 ## 存储、会话和故障处理
 
@@ -83,7 +191,7 @@ export async function deactivate(context) { /* 可选：尽力清理 */ }
 
 - 每个实例只允许一个在途进程；前端队列最多 16 项。
 - 连续三次调用失败时暂停该窗口的实例，提示用户重新启用。
-- JS 堆 32 MiB、栈 256 KiB。用户脚本时限 5 秒，从子进程写完 `ready`、开始执行用户代码时起算；QuickJS interrupt 与父进程剩余交换共用这一时刻。进程启动、装载运行时和读取 invocation 不计入这 5 秒，另有 30 秒启动预算，超时为 `plugin_worker_start_timeout`。
+- JS 堆 32 MiB、栈 256 KiB。用户脚本时限 5 秒（`TIME_LIMIT`）；headless CLI 调用（invocation `context.kind == "cli"`）放宽到 30 秒（`CLI_TIME_LIMIT`），给已授权的 IO 留出等待时间。时限从子进程写完 `ready`、开始执行用户代码时起算，期间等待 broker 调用的时间也计入；QuickJS interrupt 与父进程剩余交换共用这一时刻。进程启动、装载运行时和读取 invocation 不计入这 5 秒，另有 30 秒启动预算，超时为 `plugin_worker_start_timeout`。
 - 协议帧：Call 的回复、Done、Failed 单帧 256 KiB。第一条父→子 Invocation 单独限额 2 MiB（128 KiB 源码经 JSON 转义后会膨胀，再加上已有上限的 selection / payload / settings）。超过 2 MiB 返回 `plugin_frame_too_large`，且不启动进程。Done 超过 256 KiB 时子进程改写 Failed，而不是直接退出。
 - 最多 64 次 `Call`（broker 调用）。`ready` 不计。第 65 次 Call 不调用 broker，终止子进程并返回 `plugin_call_limit`。64 次调用后的 Done 仍然成功。
 - 子进程在装好内存、栈和 interrupt 之后、执行用户代码之前写一帧 `{"type":"ready","cleanEnv":true|false}`。`cleanEnv` 仅表示子进程里 `std::env::vars()` 是否为空，不暴露给访客 JS。`run()` 会清空子进程环境。

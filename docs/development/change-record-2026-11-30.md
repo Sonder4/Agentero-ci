@@ -1,6 +1,6 @@
 # 0.16.10 工作区改动与验收记录
 
-> 记录 `design/refined-v2` 工作区中这一批改动：改了哪些功能、对应到哪些文档、代码做到什么程度、有哪些验收证据。版本按 `package.json` 的 0.16.10。本文只覆盖这一轮要同步文档的功能；代码审查与逐 hunk 提交清单另由审查 worker 维护，见 [code-review-2026-11.md](code-review-2026-11.md)。
+> 记录 `design/refined-v2` 工作区中这一批改动：改了哪些功能、对应到哪些文档、代码做到什么程度、有哪些验收证据。版本按 `package.json` 的 0.16.10。本文只覆盖这一轮要同步文档的功能。
 
 ## 状态口径
 
@@ -25,7 +25,7 @@
 | Google Drive 账号状态（`label` / `status` / `expiredReason` / `scopeStale`）与重新授权撤销规则 | 代码完成 | [development/google-drive.md](google-drive.md)、[usage/google-drive.md](../usage/google-drive.md) | 0.16.2 安装包 e2e：connected、`scopeStale=false`、三个入口；0.16.3 侧栏验收部分通过，日志脱敏问题在 09:31 构建复测通过 |
 | 同步 #57 / #58、跳过提示、降级模式与发布锁 | 代码完成 | [sync.md](../backend/sync.md) | 引擎单测通过；WebDAV 双端真机未测，MinIO/WebDAV 集成测试仍忽略 |
 | Windows 托管 EmbeddingGemma 2 与论文语义索引 | 代码完成 | [library.md](../frontend/library.md)、[settings.md](../frontend/settings.md)、[api.md](../backend/api.md)、[cli.md](../backend/cli.md)、[catalog.md](../backend/catalog.md) | 0.16.10 QA Vault：CPU/Vulkan 加载、合成样本、真实库索引（**76 篇中实测索引 37 篇**）。真实库界面搜索已在补丁快照前端复验（`tmp/acceptance/qa-01610-semantic/report.md` 第 8 节）：中英文 UI 查询、面板关闭/重开、与同模型 CLI 排名和分数一致，未复现此前的白屏 |
-| 平板经配对电脑导入 Drive PDF | 代码完成 | [definition.md](../product/definition.md)、[mobile.md](../frontend/mobile.md) | `tablet-drive-import.tsx` 经 Bridge 取 `gdrive_accounts`；无独立实机验收 |
+| 平板经配对电脑导入 Drive PDF | 代码完成 | [mobile.md](../frontend/mobile.md) | `tablet-drive-import.tsx` 经 Bridge 取 `gdrive_accounts`；无独立实机验收 |
 
 ## 验收边界（不要写成已通过）
 
@@ -39,4 +39,10 @@
 
 - 前端：[mobile.md](../frontend/mobile.md)、[tablet-sizing.md](../frontend/tablet-sizing.md)、[library.md](../frontend/library.md)、[translate.md](../frontend/translate.md)、[settings.md](../frontend/settings.md)、[pdf.md](../frontend/pdf.md)、[index.md](../frontend/index.md)
 - 后端：[sync.md](../backend/sync.md)、[api.md](../backend/api.md)、[cli.md](../backend/cli.md)、[catalog.md](../backend/catalog.md)
-- 开发/产品：[development/google-drive.md](google-drive.md)、[product/definition.md](../product/definition.md)、[usage/index.md](../usage/index.md)
+- 开发/产品：[development/google-drive.md](google-drive.md)、[usage/index.md](../usage/index.md)
+
+## 0.16.11 续记
+
+- ChatGPT 网页侧栏支持手动和自动保存 Markdown。Windows 开发版验证了默认关闭、开启后写盘、同一会话手动回读和重复导出去重。[使用说明](../frontend/chatgpt-mode.md)
+- Windows x64 安装包、更新签名和 CLI 均在本地构建。覆盖安装后 App 与 CLI 均为 0.16.11，CLI 可连接桌面窗口，已核对 PDFium、插件宿主及 CPU/Vulkan 运行时。现有模型权重完整。
+- Bridge、平板和 Windows PDF 导出仍以对应的验收边界为准。

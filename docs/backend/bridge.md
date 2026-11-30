@@ -1,6 +1,6 @@
 # 远程访问 Bridge（Relay + E2EE）
 
-> 状态：已实现。桌面 Host、iOS / Android 客户端和自建 Relay 都已实现。只支持 Relay 路径，没有 LAN 直连、多主机或 CLI 常驻 Host。
+> 状态：已实现。桌面 Host、iOS / Android 客户端和自建 Relay 都已实现。Relay 负责配对和兼容；配对后经 iroh 建立直连（局域网 IPv4、IPv6），见 [bridge-direct.md](bridge-direct.md)。直连代码未提交，tester 第 10 轮验收已实测可用。还没有多主机或 CLI 常驻 Host。
 
 手机没有本地 Vault。手机扫描桌面生成的二维码后，经公网 Relay 连接桌面 Agentero，读写桌面**当前打开的本地 Vault**，并驱动桌面上的 ACP Agent。Relay 只转发 WebSocket 帧。应用消息全部端到端加密，Relay 看不到 Vault 内容或 Agent 内容。
 
@@ -8,7 +8,7 @@
 
 ## 模块
 
-`src-tauri/src/integration/bridge/`：
+协议、身份与传输在 `crates/agentero-bridge/src/`（桌面和移动端共用）：
 
 | 文件 | 职责 |
 |---|---|
@@ -17,8 +17,17 @@
 | `crypto.rs` | `SessionCipher`：`crypto_box` SalsaBox（X25519 + XSalsa20-Poly1305），帧格式 `[24B nonce][密文]` |
 | `messages.rs` | 明文握手 `E2eeHandshake`、Relay 控制消息 `RelayControlMessage`、加密应用消息 `BridgeMessage` |
 | `relay.rs` | tokio-tungstenite 连接与收发。自动回 WebSocket Pong；非 Normal 的 Close 带码和原因报错 |
+| `direct.rs` / `direct_network.rs` | 直连链路（见 [bridge-direct.md](bridge-direct.md)） |
+| `client.rs` | 移动端客户端核心：`BridgeClientController`，负责连接循环、配对/认证和 RPC 往返（`client` feature） |
+
+`src-tauri/src/integration/bridge/`（Tauri 侧）：
+
+| 文件 | 职责 |
+|---|---|
 | `host.rs` | 桌面 Host：`BridgeController`、控制通道、每个连接一个数据通道、配对、设备认证、RPC 分发、Agent 事件转发 |
-| `client.rs` | 移动端客户端：`BridgeClientController`，负责连接循环、配对/认证和 RPC 往返 |
+| `workspace.rs` | 平板工作区 RPC：`vault_info`（含能力列表）、目录树与论文列表等 |
+| `tablet_rpc.rs` | 平板 Vault 服务的分发入口与路径规则（`visible_relative` / `resolve_relative` / `editable_path`），下挂 `tablet_fs.rs`（写字节、建目录、移动）、`tablet_marks.rs`（标注）、`tablet_paper_ops.rs`（导入、元数据、回收站、LaTeX） |
+| `client.rs` | 移动端客户端的 Tauri 封装 |
 | `commands.rs` | 桌面命令（非 iOS/Android 编译） |
 | `client_commands.rs` | 移动端命令（仅 iOS/Android 编译） |
 
@@ -60,11 +69,11 @@ offer 不带 token。`from_pair_url` 会校验以下几项：scheme/host 必须�
 5. **再次连接**：已配对的客户端发 `hello{deviceId, protocolVersion:1, appVersion}`。Host 只对 `devices.json` 中未吊销的设备回复 `device_challenge{nonce_b64}`（32 随机字节）。客户端用 Ed25519 签名后回复 `device_proof`。验签通过后，Host 认证该通道，更新 `lastSeenAt`，并发 `server_info{serverId, hostName, appVersion, vaultName}`。未知设备、已吊销设备或验签失败时 Host 不回复。
 6. **RPC**：只有经过第 4 步或第 5 步认证的通道才能调用 RPC。未认证时返回 `rpc_result{ok:false, error:{code:"unauthorized"}}`。请求格式为 `rpc{id, method, params}`，响应为 `rpc_result{id, ok, data?, error?{code, message}}`。另有 `ping{ts}`，Host 回复 `pong{ts}`。
 
-吊销只影响之后的 `hello` 验证。代码不会主动断开已认证的数据通道。客户端没有 RPC 超时：连接关闭或出错时，所有未完成请求一起失败。客户端断线后同样固定 2s 重连。
+吊销语义（#55 已修复，未提交）：吊销后 Host 立即断开该设备的所有已有连接（Relay 数据通道和直连链路），之后该设备的请求（`hello`、RPC）一律拒绝。`revoke_device` 写入 `devices.json` 后发 `device_revoked` 信号；Relay 数据通道认证后绑定设备 id（`RevocationWatch`），收到信号且设备已吊销时关闭直连链路（`close(b"revoked")`）并结束通道，同一轮已读到的消息处理前也会再查一次；离线直连会话同样监听该信号。设备表读不出来按已吊销处理，其他设备被吊销不影响本通道。客户端没有 RPC 超时：连接关闭或出错时，所有未完成请求一起失败。客户端断线后同样固定 2s 重连。
 
 ## RPC 方法
 
-分发入口是 `host.rs::dispatch_rpc`。路径参数都是 Vault 相对路径，经 `vault_relative_path` 解析（见下节）。未列出的方法一律返回 `Bridge RPC method is not allowed`。
+分发入口是 `host.rs::dispatch_rpc`。路径参数都是 Vault 相对路径；本表的文件方法与平板方法走同一套路径规则（`tablet_rpc.rs` 的 `visible_relative` / `resolve_relative` / `editable_path`，见下表后的说明）。未列出的方法一律返回 `Bridge RPC method is not allowed`。
 
 | 方法 | 参数 | 语义 |
 |---|---|---|
@@ -91,11 +100,34 @@ offer 不带 token。`from_pair_url` 会校验以下几项：scheme/host 必须�
 | `agent_list_sessions` | `agentId?`, `cursor?` | 分页列出该 Vault 的历史会话 |
 | `agent_load_session` / `agent_delete_session` | `sessionId`, `agentId?` | 恢复会话 / 删除会话 |
 
+**平板 Vault 方法**（`tablet_rpc.rs::dispatch`）。`dispatch_rpc` 先处理 `vault_info`（`workspace::vault_info` 加上 `tablet_rpc::add_capabilities` 的能力列表），再依次交给 `workspace::dispatch`、`tablet_rpc::dispatch`，然后按 `agent_` / `writing_` 前缀分发，最后才是 `host.rs` 自身的方法：
+
+| 方法 | 路径规则 | 语义 |
+|---|---|---|
+| `vault_read_text_versioned` | `editable_path`（读） | 返回 `{content, version}`，`version` 是 sha256；序列化后超过 12 MiB 报 `writing_too_large` |
+| `vault_write_text_versioned` | `editable_path`（写） | 带 `expectedVersion` 时按版本修改，不一致报 `vault_write_conflict`；不带时为新建。返回 `{version}` |
+| `vault_write_bytes_versioned` / `vault_mkdir` / `wiki_move` | `editable_path` | 按版本写字节、建目录、移动文件（移动同步更新 wiki 索引，源或目标为 `papers`、目标在源内或已存在时拒绝） |
+| `paper_marks_list` / `paper_mark_get` / `paper_mark_apply` | `resolve_relative` | 读取和应用论文标注；有变化时广播 `paper:marks-changed` |
+| `paper_import_local_pdf` / `paper_update_meta` | `resolve_relative`（文件名走 `visible_relative`） | 导入本地 PDF、更新论文元数据 |
+| `path_list_trash` / `path_trash` / `path_restore_item` / `path_purge_item` | `resolve_relative` | 回收站：列出、移入、恢复、清除单项。清空整个回收站不通过 Bridge 开放，调用 `path_purge_trash` 会返回 `bridge_unsupported`，原因是会连带删除点清空之后才进回收站的内容 |
+| `latex_clean` / `latex_synctex_forward` / `latex_synctex_backward` | `resolve_relative` | LaTeX 清理构建产物与 SyncTeX 正反向定位 |
+
+`writing_compile_status` 列在平板能力里，但 `tablet_rpc.rs` 没有对应分支，实际由 `host.rs` 的 `writing_` 前缀兜底分发。写入类方法成功后广播 `vault:file-changed`（`{paths, kind}`）。
+
+平板方法的路径规则比 `vault_relative_path` 严格：
+- `visible_relative`：`\` 统一成 `/`；任一段为空、以 `.` 开头、以 `.` 或空格结尾、含 `: < > " | ? *` 或控制字符都拒绝（`bridge_path_invalid`）。所以 `.agentero`、`.agents`、`.git` 等隐藏路径不可达。
+- `resolve_relative`：在 `visible_relative` 基础上逐段检查已存在的组件，遇到符号链接、规范化后与原路径不同或逃出 Vault 根都拒绝；目标不存在时报 `bridge_not_found`（写入时允许不存在）。
+- `editable_path`：在 `resolve_relative` 基础上拒绝任一段为 `marks`、`metadata.json`、`annotations.json`、`tablet-ink.json`（不区分大小写）的托管文件；写入时父目录必须已存在。
+
+上表之前列出的旧方法也走这套规则（#54 已修复，未提交；见 [代码审查记录](../development/code-review-2026-11.md) 第 4 批第 1 条）：`vault_read_text`、`vault_write_text`、`bridge_file_info`、`bridge_read_bytes` 经 `editable_path`，`bridge_paper_pdf_info` 的论文目录经 `resolve_relative`，候选 PDF 跳过以 `.` 开头的文件名（`host.rs` 的 `legacy_read_text` / `legacy_write_text` / `bridge_file_info` / `bridge_paper_pdf_info` / `bridge_read_bytes`）。因此隐藏路径（`.agentero`、`.agents`、`.git` 等）、托管文件（`metadata.json`、`marks/` 等）和路径上任一段为符号链接的目标都读写不到；`paper_get` 的 `path` 经 `visible_relative`。回归测试 `legacy_rpcs_refuse_hidden_and_managed_paths`。
+
 `agent_*` 系列复用 `features/agent/service.rs`，结果经 `ApiResult` 包络后取出 `data`。在 iOS 构建里，Host 的 `agent_*` 一律返回错误。
 
 **Agent 事件转发**：数据通道监听 `agent:stream`、`agent:completed`、`agent:failed`、`agent:tool`、`agent:plan`、`agent:usage`、`agent:status`、`agent:permission-request`。只有 payload 中的 `sessionId` 属于本通道 `agent_run_once` / `agent_load_session` 返回过的会话时，才以 `event{name, payload}` 推给客户端。客户端再以 `bridge:event:{name}` 重新发出。
 
 ## 路径约束（`vault_relative_path`）
+
+现在只有 `workspace.rs` 的 `visible_path`（论文 bundle 等工作区 RPC）在用它，之后再叠加可见路径检查；上面的文件方法和平板方法都改走 `tablet_rpc.rs` 的规则。
 
 - 输入先 trim。以下输入一律拒绝：空串、绝对路径，以及含 `Normal` / `CurDir` 以外组件（`..`、根、盘符前缀）的路径。
 - Vault 根先 `canonicalize`。
@@ -110,8 +142,9 @@ offer 不带 token。`from_pair_url` 会校验以下几项：scheme/host 必须�
 | 命令 | 说明 |
 |---|---|
 | `bridge_start({vaultPath, hostName, relayEndpoint?})` | 启动 Host（会先停掉已有实例）。`relayEndpoint` 为空时用默认值，设置页固定传 `de.rune.ing:2054` |
-| `bridge_stop` / `bridge_status` | 停止 / 读取 `BridgeStatus`（`enabled, online, serverId, relayEndpoint, hostName, vaultPath, activeConnections, pendingPairings, lastError`） |
+| `bridge_stop` / `bridge_status` | 停止 / 读取 `BridgeStatus`（`enabled, online, serverId, relayEndpoint, hostName, vaultPath, activeConnections, connections, pendingPairings, lastError`；`connections` 每项 `{id, path, rttMs}`，Relay 通道默认 `relay`，直连挂上后改为对应 `PathKind`，离线局域网会话 id 为 `offline:<deviceId>`）。Host 启动时绑定一个 Vault；桌面主窗口切换本地 Vault 后，`useBridgeVaultFollow` 用原主机名停止并重启 Host，让手机端跟着换库，已配对设备自动重连 |
 | `bridge_offer` | 返回 `{offer, url}`，Host 未启动时报错 |
+| `system_host_name` | `()` → `string \| null`。设置页电脑名称的默认值：Windows 读 `COMPUTERNAME`，macOS / Linux 读 `HOSTNAME` 再回退 `/etc/hostname`，trim 后为空返回 `null`（`commands.rs`） |
 | `bridge_pair_respond(requestId, allowed)` | 回应待处理配对，返回是否找到该请求 |
 | `bridge_devices` / `bridge_revoke_device(deviceId)` | 读取设备表 / 吊销设备 |
 
@@ -135,8 +168,8 @@ Host 状态不持久化，应用启动时不会自动开启。用户在设置页
 
 ## 已知限制
 
-- `identity.json` / `devices.json` 先用 `fs::write` 写入，再 chmod `0600`（chmod 仅限 Unix 桌面），写入不是原子的。写入中断留下残缺 JSON 后，`load_or_create`（以及设备表读取）会一直失败，直到手动删除该文件。
-- `vault_write_text` 规范化并校验父目录，在该目录内原子替换文件；替换不会跟随末段符号链接。
+- `identity.json` / `devices.json` 经 `write_private_json`（`agentero_core::fs::json_store_with` + `AtomicOpts::OWNER_ONLY`）原子替换，写入中断不会留下残缺 JSON；但 Windows 上不单独收紧权限，文件继承所在目录的 ACL。已存在但内容损坏的文件（例如被手动改坏）仍会让 `load_or_create`（以及设备表读取）失败，直到手动删除该文件。
+- `vault_write_text` 经 `editable_path`（写）校验，父目录必须已存在，路径上任一段为符号链接都拒绝，再在该目录内原子替换文件。
 
 ## 代码
 

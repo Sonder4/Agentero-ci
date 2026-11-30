@@ -24,6 +24,7 @@
 | 用浏览器 Zotero Connector 保存 | [使用 Zotero Connector](zotero.md) |
 | 安装插件、配置权限与扩展阅读操作 | [使用本地插件](plugins.md) |
 | 打开服务器上的研究资料库 | [打开远程 Vault](remote-vault.md) |
+| 用 Google Drive 导入和同步；同步因文件名停止时怎么处理（所有同步后端适用） | [Google Drive](google-drive.md)、[同步因文件名停止](google-drive.md#同步因文件名停止) |
 
 ## 三个概念
 
@@ -54,6 +55,8 @@ Agentero **不**捆绑 Agent，也**不**代管 Agent 的模型 API Key。通过
 - 自动精读（paper-reader）默认关闭，需在设置中开启。
 - 文献引用近邻图已可用（References 下方）；Connected Papers 式多跳布局与广场发现流仍在规划中。
 - **Agent 接入**：支持 Claude ACP、Codex CLI（经 `codex-acp` 适配器）、OpenCode 等 ACP CLI；OpenAI Codex 桌面版、WorkBuddy 等桌面应用暂不直接支持。详见 [接入 Agent](agents.md)。
+- **本地嵌入与论文语义搜索**：目前只在 Windows x64 提供（安装器携带 llama.cpp b11474，可选 Vulkan）；macOS、Linux、Windows ARM64 和移动端继续用外部服务。详见 [论文语义搜索](../frontend/library.md#论文语义搜索)。
+- **平板**：复用桌面工作区，界面按 85% 密度显示（纯图标 95%）；本地 PDF 导入走系统文件选择器，不申请全盘存储权限。详见 [平板尺寸规则](../frontend/tablet-sizing.md) 和 [移动端](../frontend/mobile.md)。
 
 ## 开发者文档
 

@@ -1,7 +1,7 @@
 # 远程写作 RPC（Host 端）
 
 > 状态：已实现，未提交（2026-11-24）。代码在 `src-tauri/src/features/writing/remote.rs`，Bridge 接入见文末「接入点」。
-> 调用方：平板（`tablet/`）和手机，经已配对、已认证的 Bridge 连接调用 `bridge_rpc(method, params_json)`。
+> 调用方：平板和手机（共用 Tauri Android 客户端，见 `docs/frontend/mobile.md`），经已配对、已认证的 Bridge 连接调用 `bridge_rpc(method, params_json)`。
 
 平板打开电脑上的写作项目，编辑源文件，带版本号保存回电脑，请电脑编译，再分块拉回 PDF。电脑端是唯一的数据权威。
 

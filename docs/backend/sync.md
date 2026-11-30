@@ -17,9 +17,9 @@ S3 / WebDAV / Google Drive（以及使用显式凭证的 CLI Agentero Cloud 后�
 | `config.rs` | `SyncBackendConfig`（`backend: s3 \| webdav \| git` 判别字段，旧 `sync.json` 缺省即 S3）与凭据持久化：XDG `agentero/sync.json`（按 Vault 路径分键，0600）；`secretKey` / `webdavPassword` 出站掩码 / 回传掩码保留旧值（同 translate API key 先例）；`conditionalWrites` 持久化连接测试的条件写探测结果；`webdavUrl` 归一化（trim 尾斜杠 + 坚果云根地址展开，见 WebDAV 节）；Git 的 `gitRemote` / `gitBranch`（Git 不存密钥）；`scope` 同步范围（见下；Git 把排除项写进 `.gitignore`）；`remoteIdentity()` 给出远端 store 标识（后端 + 地址/bucket/prefix + 账号名 + Git 分支，不含密钥），供本地状态在换 store 后判失效 |
 | `store.rs` | 后端无关抽象（Strategy）：`RemoteStore` trait 定义后端契约（`ensure_root` / `get` / 条件 `put` / `probe_conditional_writes`，futures 均为 `Send`），`SyncStore` 枚举是唯一的组合点（从配置选择具体客户端并转发）；engine 只依赖 trait，可用内存实现做引擎测试。另含两个客户端共享的 HTTP 工具：`send_with_retries`（幂等操作传输层 3 次重试）、`check` / `etag_of` / `error_chain` |
 | `s3.rs` | 最小 S3 客户端：GET / 条件 PUT（`If-Match` / `If-None-Match`）/ DELETE / ListObjectsV2，reqwest + 手写 SigV4（HMAC-SHA256 自实现，RFC 4231 向量测试）；强制条件写（见下） |
-| `webdav.rs` | 最小 WebDAV 客户端：Basic Auth + GET / 条件 PUT / DELETE / MKCOL / PROPFIND（仅取状态码，无 XML 解析），见下节 |
+| `webdav.rs` | 最小 WebDAV 客户端：Basic Auth + GET / 条件 PUT / DELETE / MKCOL / PROPFIND，见下节；降级模式的发布锁也在这里（见「降级模式与发布锁」） |
 | `snapshot.rs` / `scope.rs` | Vault 扫描、范围统计与附件分类；`size+mtime` 未变时复用 base 哈希；统计和各后端共用分类规则（见「同步范围」） |
-| `local.rs` | `.agentero/vault.json`（Vault UUID）、`.agentero/sync/{base,state}.json`（`state.json` 含 `lastError`，上次失败原因，成功即清除）、`.agentero/sync/pushed.jsonl`（已上传未发布的 blob，见「请求预算」）；watcher 忽略 `.agentero/`，无事件回环 |
+| `local.rs` | `.agentero/vault.json`（Vault UUID）、`.agentero/sync/{base,state}.json`（`state.json` 含 `lastError`，上次失败原因，成功即清除）、`.agentero/sync/pushed.jsonl`（已上传未发布的 blob，见「请求预算」）；`state.json` 的 `SyncMeta.skipped_names` 记上次提示过的跳过列表，只存本地；降级模式的发布锁 id 由本机 Local 目录的 `sync/install.json` 和 Vault id 算出（见「降级模式与发布锁」）；watcher 忽略 `.agentero/`，无事件回环 |
 | `lock.rs` | 跨进程 pass 锁：`.agentero/sync/lock` 上的 advisory 文件锁（flock / LockFileEx），桌面端、CLI 与 cron 在同一 Vault 上串行化；锁随文件句柄释放，进程崩溃不残留 |
 | `engine.rs` / `engine/apply.rs` / `engine/recovery.rs` | 分别做三方合并与发布编排、暂存与校验落盘、发布意图与检查点恢复。远端 CAS 失败不执行本地计划。 |
 | `git.rs` | Git 同步（见「Git 后端」）：系统 `git` 子进程、仓库/分支/origin 校验、`.git/info/exclude`、按 scope 写 `.gitignore` ，仅撤销新增排除项的暂存、commit → fetch → merge → push、原生冲突 abort、差异计数与 catalog 刷新 |
@@ -47,13 +47,57 @@ S3 / WebDAV / Google Drive（以及使用显式凭证的 CLI Agentero Cloud 后�
 
 按请求数计费或限额的后端（坚果云 WebDAV 免费版 600 次/30 分钟、付费版 1500 次/30 分钟，且为**账号级**，与官方客户端共享）下，空转 pass 与失败重试的开销才是主要成本。引擎因此在三处收敛，判据均只比 **hash**（不比 mtime，见下）：
 
-- **已是最新**：若远端标识、HEAD 版本和 manifest 键与上次成功同步一致，本地扫描与基线一致，且范围未改、无需恢复，对象协议只发 1 次 HEAD 指针 GET；云服务注册不计入此数。首次绑定空远端时从本地文件建立清单；已确认的 HEAD 消失则停止，不推断为删除。
+- **已是最新**：若远端标识、HEAD 版本和 manifest 键与上次成功同步一致，本地扫描与基线一致，且范围未改、无需恢复，对象协议只发 1 次 HEAD 指针 GET；云服务注册不计入此数。文件名跳过列表只存在本地 `state.json`，不写远端，不增加请求。首次绑定空远端时从本地文件建立清单；已确认的 HEAD 消失则停止，不推断为删除。
 - **无需发布**：合并结果与完整远端 manifest 的路径和哈希一致时，更新本地 base/state 并沿用远端版本。这样下载时产生的 mtime 差异不会让设备反复推进 HEAD。每次覆盖或删除本地文件之前，会在网络读取之后复核该文件的内容。
 - **断点续传**：`pushed.jsonl` 记录按 store 身份隔离的已上传 hash，避免同一轮或中断重试时重复传输。它不证明 HEAD 已经发布；成功落盘或采纳后清除。
 
 `MemStore`（`engine.rs` 测试内的内存 `RemoteStore`，带请求计数与可注入的 PUT 配额）覆盖这三条：`idle_pass_costs_one_request`、`idle_devices_do_not_ping_pong_head`（含「真实改动仍会发布并被对端拉取」）、`interrupted_upload_resumes_without_resending`；日志本身的追加/去重/换 store 失效在 `local.rs` 测试内。
 
 合并规则：单侧改动直接采纳；双侧同改 `*.md` 保留 mtime 较新者、较旧者存为 `<name> (conflict <短内容哈希>).md`，重名时追加序号，不覆盖已有副本；`*.table.json` 同样保留两份，冲突副本保留完整 `.table.json` 扩展名以便在科研表格编辑器中核对；其余文件（sidecar/marks/二进制）按 mtime LWW；删除 vs 修改保留修改。Git 使用自身合并与冲突流程。
+
+文件名规则（#58）：内容寻址后端（S3 / WebDAV / Google Drive）按下面的规则处理文件名，Git 后端不做这些检查。
+
+- **整份拒绝（所有平台）**：远端数据不可信。manifest 或 WebDAV journal record 里只要有一条路径满足下面任一条件，整份拒绝，报 `sync_remote_unsafe_path`，本次同步不上传、不下载，也不改本地文件：
+  - 某一段去掉结尾的点和空格后为空，或是 `.`、`..`（`...`、`.. ` 在 Windows 上会解析成 `..`）；
+  - 某一段去掉结尾的点和空格后是同步忽略的名字（`.agentero`、`.git`、`node_modules`、`.DS_Store`、`*.tmp`、同步存储目录名），例如 `.git.`、`x.tmp.`；
+  - 含控制字符（包括 NUL）；
+  - 路径以 `/` 开头（包括 `//srv/x`），或含 `\`。
+
+  实现是 `engine.rs` 的 `validate_remote_path` 和 `unsafe_remote_segment`（:1050 附近），manifest 条目和 journal retire 共用；忽略名判断是 `snapshot.rs` 的 `is_ignored_name`，先去掉结尾的点和空格再比较。
+- **只在 Windows 上按条跳过**：以点或空格结尾；`CON`、`PRN`、`AUX`、`NUL`、`COM1`–`COM9`、`LPT1`–`LPT9`（不分大小写，带扩展名也算，如 `nul.md`）；含 `< > : " | ? *`（包括 `C:x`）。这些在任何平台上都是合法的远端条目，只是 Windows 存不下（`storable_on` / `NameRules`；测试用 `NameRules::WINDOWS`，Linux CI 上也会跑这条路径）。
+  - 跳过的条目不下载，也不当成删除。普通同步的 merge、force pull、force push、WebDAV journal 和 mirror 都一样：条目留在 base 和远端，其他设备照常同步。在别的设备上改名后，新名字会作为普通文件同步过来。判断「已是最新」时不比较这些条目（`same_storable_content`），所以 Windows 上不会每轮都全量拉取。
+  - mirror 发布时，把 base 里本机存不下的条目原样带上（`run_mirror` 的 `carried`）。这些条目引用的是上次发布的 blob，所以只在 mirror 的 HEAD 还在时才带。这样 Vault 从 Linux 拷到 Windows 后发布 mirror，不会把这些条目发布成删除。
+
+- **本机新发布的名字必须各平台都能建**：`crates/agentero-core/src/features/sync/engine.rs` 的 `check_publishable`（:1220 附近）逐段检查路径，规则在 `portable_segment`（:1244 附近）。在所有平台上，下面这些都不能新发布：Windows 保留设备名 `CON`、`PRN`、`AUX`、`NUL`、`COM1`–`COM9`、`LPT1`–`LPT9`（不分大小写，带扩展名也算，如 `nul.md`）；以 `.` 或空格结尾的段；含控制字符或 `< > : " | ? * \` 的段。只检查这一轮新发布的条目：远端清单里已有、哈希相同的条目原样保留，所以从别的设备收到这种名字的设备照常同步（测试 `remote_names_pass_and_only_new_unportable_publications_are_refused`、`received_unportable_name_keeps_syncing`）。调用点：普通同步 `run_sync`、本地覆盖远端 `force_push`、镜像发布 `run_mirror`、WebDAV journal 的 `journal::run`（journal 把所有新增都当成新发布检查）。
+- **大小写或 Unicode 形式不同、但本机文件系统当成同一个文件的路径，在下载前拒绝**：`engine/apply.rs` 的 `check_name_collisions`（:153 附近）在 `prepare_local` 开头执行，先于任何下载和本地写入，远端两份都保留。是否折叠由 `local::name_folding` 在同步目录里建一个临时文件实际探测本机文件系统得到：Windows 和默认 macOS 折叠大小写，macOS 还折叠 NFC / NFD；Linux 等区分大小写的文件系统不拒绝，两份照常同步（比较用的键由 `engine.rs` 的 `collision_key` 计算；测试 `case_only_twins_sync_on_a_case_sensitive_vault`、`case_only_twins_are_refused_on_a_case_insensitive_vault`）。普通同步、远端覆盖本地 `force_pull` 和 WebDAV journal 都经过这一步。
+- **用户看到什么、怎么处理**（整份拒绝、新发布被拒、大小写重名）：只要有一个文件不通过，整个 Vault 这次同步就失败，设置页「同步」标题旁的状态点变红，状态文字换成出错（`sync.statusError`），鼠标悬停状态点能看到同一段提示；手动点同步时还会弹出错误提示（`src/components/settings/panes/sync-pane.tsx`：同步状态事件和 `reportSyncError` 都写入 `syncError`，状态点由 `syncStatusDotClass` 决定）。提示按错误码本地化，转换在 `src/lib/sync/sync-errors.ts` 的 `localizeSyncError`。同步命令返回的错误（`ApiError.code`）和后台、定时同步的 `sync:state` 事件（`payload.errorCode`）都走它，不认识的错误码显示 Host 原文。三类文件名错误的错误码、原文开头和提示（`settings.json` 的 `sync.*`）：
+  - `sync_remote_unsafe_path`，原文 `remote has an unsafe file name …`：`remoteUnsafePath`，附原文。
+  - `sync_unportable_name`（`check_publishable`），原文以 `sync path {path} cannot be stored on every device` 开头：`unportableName`，写出文件名，请在本机改名后重新同步。
+  - `sync_name_collision`（`check_name_collisions`），原文以 `sync paths {a} and {b} differ only in letter case` 开头：`nameCollision`，写出两个文件名，请到能同时保存两份的设备上改掉其中一个，再重新同步。
+
+  前端从原文的固定开头取出路径，这几个词由 Rust 测试固定。取不出路径时改用 `unportableNameUnknown` / `nameCollisionUnknown`，提示末尾附原文。镜像行不走这套：`sync:mirror` 事件不带错误码，镜像发布被 `check_publishable` 拒绝时，行内显示的是英文原文（`liveState.error`）；只有持久化状态（`status.lastError`）时显示 `sync.mirrorError`。
+
+  处理办法：名字不可移植时，在本机把那个文件或目录改名；大小写重名时，到能同时保存两份的设备上（如 Linux）改掉其中一个，然后重新同步。远端名字不安全时改名解决不了，见下一条。
+- **远端清单里有不安全的名字时怎么恢复**：远端 manifest 或 journal 里只要有一条不安全的路径（如 `x.tmp.`、`node_modules.`），所有普通同步都停在 `sync_remote_unsafe_path`。每台设备读到的是同一份远端清单，都会停在同一处，所以在任何一台设备上改名都发布不出去。设置页提示（`sync.remoteUnsafePath`）原文：「远端有不安全的文件名，同步已停止。改名解决不了，因为每台设备都会停在这里。请在一台设备上用「本地覆盖远端」重新发布（仅 WebDAV），或把同步改为指向一个空的存储。（{{detail}}）」。恢复办法有两个：
+  - 在一台设备上用「本地覆盖远端」重新发布。覆盖流程只支持 WebDAV（`engine.rs` 的 `ensure_webdav_overwrite`）。force push 读旧远端清单时遇到 `sync_remote_unsafe_path`，退回到空的旧清单继续发布（`load_manifest_for_overwrite`，记一条 warn）。旧清单只用来去重上传、带上本机存不下的条目，所以代价最多是多上传一些文件。测试：`force_push_republishes_over_a_remote_unsafe_name`。
+  - 把同步改为指向一个空的存储。
+  - 「远端覆盖本地」（force pull）会把这些名字装到本地，遇到这个错误仍然拒绝。
+- **Git 后端的已知限制**：上面的新发布检查和大小写重名检查目前只在 engine 后端（S3 / WebDAV / Google Drive）生效。Git 后端里，Windows 存不下的名字在 Windows 上拉取时报一条没有分类的 git 错误（没有错误码，显示原文）；只差大小写的两个路径在大小写不敏感的设备上可能互相覆盖。Git 的这两项检查已排期，补上后更新这一条。
+- **本地扫描**：本地文件只因为去掉结尾的点和空格才变成忽略名（如 `node_modules.`、`x.tmp.`、`.git `）时不同步，并记一条 warn（`snapshot.rs` 的 `ignored_after_trim`）。这类文件以前会同步。
+- **跳过提示**：
+  - 引擎每一轮都返回完整的跳过列表：跳过的远端条目（`SyncOutcome.unstorable`）和本地不同步的条目（`ignored_names`）。另外返回 `skipped_changed`：这两类合在一起，和本地 `state.json` 里的 `SyncMeta.skipped_names` 不同时为 true（`engine.rs` 的 `fill_skipped`）。同步本身**不写** `skipped_names`。
+  - 去重在桌面端「立即同步」做：只有 `skippedChanged` 为 true 时才弹提示，提示之后调用 `sync_acknowledge_skipped`（`src-tauri/src/integration/sync/commands.rs`，引擎是 `engine::acknowledge_skipped`），把这次显示的名字写回 `state.json` 的 `skipped_names`。这个命令要拿 Vault 的同步锁，有同步在跑时报 `sync_busy`，前端忽略这次失败，下次再提示。自动同步和 CLI 都不写回，所以没人看到的后台同步不会吞掉提示。
+  - 列表只存在本地，不写远端。空闲快速路径（「已是最新」那一条）也报告跳过项，包括本地新出现的、名字以点或空格结尾的文件（如刚改名成 `x.tmp.` 的文件，本地扫描不变），这一轮仍然只发 1 个请求（测试 `idle_pass_reports_a_new_trailing_dot_name`）。
+  - 两个方向的覆盖流程（force push / force pull）完成后，每次都完整提示跳过项，不去重，也不写回记录（`report_overwrite_skips`；设置页在覆盖完成后直接调 `notifySkipped`）。
+  - 设置页把两类合成一条警告提示（`sync-pane.tsx` 的 `notifySkipped`，文案 `sync.unstorable` 和 `sync.ignoredNames`）。每类最多列 5 个，其余写「等 N 个」（`sync.moreFiles`）。
+  - CLI 每次都打印全部跳过项，用黄色的 `skipped:` / `not synced:` 标签逐条列出，不去重，退出码仍是成功。这是有意的：CLI 不写回 `skippedNames`，所以每次运行都会列出全部跳过项和未同步项。
+
+升级后老 Vault 的情况：
+
+- **Windows**：`foo.`、`CON.md`、`a ` 这类文件按条跳过，其余照常同步。桌面端「立即同步」对同一份跳过列表只提示一次；CLI 每次都列出。远端有 `...`、`.git.`、`x.tmp.` 这类名字时整份被拒，同步停止，按上面「远端清单里有不安全的名字时怎么恢复」处理。
+- **Linux / macOS**：合法条目照常同步。本地叫 `node_modules.`、`x.tmp.` 的文件以前会同步，现在不同步，桌面端「立即同步」对同一份列表提示一次，请改名。远端已经有这类名字时整份被拒，恢复办法同上。
+
+WebDAV journal 不删除从没发布过的本地文件（#57）：`engine/journal.rs` 的 `plan_install`（:207 附近）安装远端视图时，合并基线只放 journal 记录里**同一路径、同一哈希**被某条记录 add 过的本地文件。journal 从没见过的本地文件（因范围被跳过，或者还没发布）没有基线，远端视图里没有它就当成本地新增保留。只有 journal 记录过、又被所有 add 它的记录 retire 掉的版本，才会在本地删除（测试 `unpublished_local_file_is_not_deleted`、`only_recorded_versions_can_be_deleted`）。
 
 ## 同步范围（Sync Scope）
 
@@ -101,12 +145,27 @@ S3 / WebDAV / Google Drive（以及使用显式凭证的 CLI Agentero Cloud 后�
 
 多设备升级时，先暂停旧客户端的自动同步并备份 Vault，再升级所有写入端。远端格式仍兼容旧版本，但新客户端无法约束旧版本的无条件写入。升级不会找回旧版已传播的删除。
 
-S3 / WebDAV 在绑定时和非空转同步前实测一次性对象：仅创建成功、读出强 ETag、重复创建被拒绝、按当前 ETag 替换成功、按过期 ETag 替换被拒绝。任一条件不成立或探测出错，都不会回退到普通 PUT。`conditionalWrites` 是上次连接测试结果，不是写入授权；既有不兼容端点需迁移至支持条件写的远端。Agentero Cloud 依赖服务端对象 API 的条件写契约，不执行临时对象探测。
+S3 / WebDAV 在绑定时和非空转同步前实测一次性对象：仅创建成功、读出强 ETag、重复创建被拒绝、按当前 ETag 替换成功、按过期 ETag 替换被拒绝。任一条件不成立或探测出错，都不会回退到普通 PUT。唯一的例外是对 WebDAV 显式打开的降级同步，见下节。`conditionalWrites` 是上次连接测试结果，不是写入授权；既有不兼容端点需迁移至支持条件写的远端。Agentero Cloud 依赖服务端对象 API 的条件写契约，不执行临时对象探测。
 
 - **正常落盘**：文件写入临时区并校验声明大小与 SHA-256；应用时重新核对本地文件，再删除已确认的阻挡项、移除空目录、安装新文件。目录含未跟踪文件或符号链接时拒绝替换，不递归清除。多文件应用并非单个文件系统事务。
 - **进程中断**：`.agentero/sync/pending.json` 保存目标 HEAD 和受影响路径的原始条目；明确成功后改名为 `accepted.json`。丢失成功响应时核对远端 HEAD；能确认采纳时，用已发布清单与当前磁盘重建路径基线，重新合并未落盘变更，再写 `base.json` / `state.json`。
 - **不能判定时停止**：未知发布结果且 HEAD 已越过目标版本、同版本换清单、HEAD 倒退或从既有远端消失、检查点损坏，都不会被解释成远端删除。先备份整个 Vault（含 `.agentero/sync/`），核对远端及其他设备后再决定是否解绑重建基线。恢复中不要切换至旧版客户端。不可变对象和 HEAD 的远端格式不变。
 - **Catalog**：落盘或 Git 采纳/合并前写 `catalog.dirty`；重建与清理均成功才移除。失败返回错误并在后续同步重试，SQLite 本身不参与传输。
+### 降级模式与发布锁（WebDAV）
+
+- **适用范围**：WebDAV 服务器不支持条件写（例如 fnOS 内置 WebDAV 忽略条件头）。默认关闭，要在每台设备的设置页单独打开「允许降级同步」（`allowDegradedSync`，存 `sync.json`）。只支持 WebDAV（`engine.rs` 的 `resolve_degraded`）：存储支持条件写时走正常协议；不支持条件写且没打开开关时，照旧停止同步。
+- **发布流程**（`engine.rs` 的 `publish_head_locked`）：拿发布锁 → 重新读 HEAD，和预期版本不同就放弃本轮 → 锁的年龄达到 TTL 的一半也放弃 → 普通 PUT 写 HEAD → 尽力检测有没有并发的发布方。拿不到锁（Busy）时等「300 ms × 次数 + 随机抖动」后重试，有上限。
+- **抢锁**（`webdav.rs` 的 `try_acquire_publish_lock`，Joplin 式软锁，只用 GET、PUT、PROPFIND）：
+  1. 本机这个 id 的锁还活着（同一安装打开了同一 Vault 的另一份拷贝，或本机崩溃留下的锁），判 Busy，不覆盖。
+  2. PUT 自己的锁文件（内容含 id、获取时间、随机 nonce）。
+  3. 列一次 `locks/`，最老的活锁是临时赢家。输了就删掉自己的锁，判 Busy。
+  4. 临时赢家等 max(1.1 秒, PUT 耗时的 2 倍)（`LOCK_CONFIRM_DELAY`）后再列一次，仍然赢才算赢。服务器的 `getlastmodified` 只精确到秒，所以看到别人的活锁和自己的时间相差 1 秒以内算平局：两边都释放，加随机抖动后重试。
+  5. 赢了之后再 GET 自己的锁文件：nonce 是本次写入的才算拿到锁。nonce 是别人的（同 id 的另一方覆盖了文件），判 Busy，不删锁。文件不见或读不出时删掉自己的锁，判 Busy。
+- **年龄和过期**：锁的年龄从 PUT 之前开始算，所以引擎按 TTL 的一半检查时不会高估剩余时间。TTL 是 90 秒（`store.rs` 的 `PUBLISH_LOCK_TTL_SECS`）。
+- **释放**：只有锁文件里还是本次获取的 nonce 时才删。别人的 nonce、文件不见、读不出或读取失败时都不删，等它过期。
+- **锁 id**（`local.rs` 的 `ensure_device_id`，只用于发布锁）：hash(安装级 id, Vault id) 的前 32 位十六进制。安装级 id 存在本机 Local 应用数据目录的 `sync/install.json`（Windows 上是 `%LOCALAPPDATA%\agentero\sync\install.json`，不随漫游配置同步）。首次使用时创建，文件损坏时换一个新 id。所以 Vault 拷到别的机器或别的安装后 id 就不同。旧版存在 Vault 里的 `.agentero/sync/device.json` 会随拷贝一起带走，现在既不读也不写。旧 id 留下的锁不清理，最多 90 秒后过期。
+- **同一安装的多份拷贝**：同一安装打开同一 Vault 的多份拷贝时 id 相同，靠第 1 步（本 id 的活锁还在就判 Busy）和第 5 步的 nonce 校验区分。
+- **mirror**：mirror 没有降级协议。mirror 的 HEAD 没有强 ETag 时直接停止，不上传 blob 和 manifest。
 
 ## 身份与 Catalog 联动
 
@@ -163,7 +222,7 @@ agentero sync now --vault ~/papers --json
 
 远端对象视为不可信输入，引擎在应用前统一校验：
 
-- **manifest 路径净化**（`engine.rs` `validate_manifest`）：relPath 必须非空、非绝对、仅 `/` 分隔、无空段 / `.` / `..`，否则整个 pass 失败——杜绝经 `vault.join` 越界写/删文件。
+- **manifest / journal 路径净化**（`engine.rs` 的 `validate_manifest` / `validate_remote_path`）：路径必须非空，不能以 `/` 开头，不能含 `\`；每一段去掉结尾的点和空格后不能为空，不能是同步忽略的名字，也不能含控制字符。否则整份拒绝（`sync_remote_unsafe_path`，见「文件名规则」）——杜绝经 `vault.join` 越界写/删文件。
 - **hash 校验**：manifest 中 hash 必须是 64 位小写 hex（sha256），防止畸形 key  panic 或索引到 `blobs/` 之外。
 - **解压限流**：blob 解压上限为 manifest 声明 size（sha256 校验兜底），manifest 解压上限 256MiB，防 gzip bomb。
 - **强制 TLS**：`validate()` 要求 S3 endpoint 与 WebDAV URL 均为 https；仅 loopback（`localhost` / `127.0.0.1` / `::1`）放行 http（本地 MinIO 测试场景），避免 SigV4 / Basic 凭据明文传输。Git 的非 loopback `http://` 另有显式开关，默认关闭；自签 HTTPS 只接受用户指定的 CA 文件，不关闭校验。WebDAV 仍不接受明文 http 与自签证书。

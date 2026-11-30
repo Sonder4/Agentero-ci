@@ -1,6 +1,89 @@
 # 开放插件平台：需求与设计
 
-状态：草稿，未实现。已实现的本地插件契约见 [docs/backend/plugins.md](../backend/plugins.md)，本文只写要扩展的部分。
+状态：M1/M2 部分落地；以下设计保留完整目标，当前能力和差异见「实施状态」。已有本地插件契约见 [docs/backend/plugins.md](../backend/plugins.md)。
+
+## 实施状态（2026-11-26）
+
+- 插件能力分派已下沉到 `agentero-core::plugins::broker`，桌面使用环境适配器保留未保存编辑、多窗口和写入守卫；CLI 与 MCP 使用相同 broker，无法验证桌面编辑状态的文件写入和论文移动在 headless 下拒绝。目录约束检查要求每个操作分类、每个 Stable 操作有插件 handler。权限模型为「默认开放 + 核心禁止名单」：稳定性（Internal / Experimental / Stable）只表示契约成熟度，不再决定插件能否调用；除 `PLUGIN_FORBIDDEN_OPERATIONS` 外，每个操作按自身权限类授权，名单与理由见 [plugins.md](../backend/plugins.md#核心禁止名单)。
+- OAuth 账号（issue #52 B 阶段）：manifest 可用 `network.secrets` 声明 `source: oauth` 的凭据（端点、scopes、PKCE、`extraAuthorizeParams`、`identity`、`inject`），字段可省略，旧清单照常安装。broker 提供 `oauth.accounts` / `oauth.setDefault` / `oauth.reportInsufficientScopes` / `oauth.connect` / `oauth.disconnect`，权限类为 `oauth:accounts` 与 `oauth:connect`；`auth.*` 仍在禁止名单里，令牌、刷新令牌和客户端密钥都不经 broker 返回（有单测校验）。宿主按 `inject` 在 `net.fetch` 上附加 Bearer，仅限声明的域名，重定向到其他域名即丢弃。`oauth.connect` 需要交互式浏览器流程，broker 内同步返回 `plugin_operation_unavailable`，授权入口仍在应用界面。
+- v2 支持版本范围、入口和包内相对 ES 模块、一次性执行限额、CLI 声明与逐域名网络授权；v1 继续使用原协议。模块只读取安装时快照，不可越出包或跟随符号链接。注册表可读取 v1/v2；更新代码时目前仍撤销旧授权，并未实现只确认新增权限。
+- 命令行支持安装目录、检查、列出、启用、停用、授权、撤权、卸载、调用、查看桌面执行记录，以及无冲突的顶层命名空间。根帮助和插件子命令由声明动态生成 clap 命令；描述按 `LC_ALL` / `LANG` 选择中文或英文，缺失时回退英文。解析后由同一 `plugin run` 执行路径校验并调用；命令和参数也可从 `describe` 查到。`plugin dev/new/validate` 和安装 `.agplugin` 包仍待实现；日志目前不含插件控制台或 CLI 执行输出。
+- headless 命令经独立 `agent:tools` 和命令自身的 Vault 权限授权后暴露给 MCP，命令面板提供有默认参数的命令；MCP 路由在新连接时生成，执行时再次检查当前 Vault 和权限。撤权、卸载或更新中断正在执行的 worker。命令面板对有必填参数（且无默认值）的命令弹出简单表单收集参数，宿主执行时仍按完整 schema 校验。参数 flag 冲突（重复 flag、占用全局选项、位置参数重复）在 CLI 与桌面安装/更新写入快照前即拒绝，动态加载时的检查只作兜底。
+
+### 差距：内置 CLI / MCP 尚未走统一 handler 分派
+
+插件 broker 的 handler 复用与 CLI、MCP 相同的 core 函数，但内置 `agentero <cmd>` 与 MCP 工具本身仍直接调用 core，没有经过 `broker::dispatch`。原因是这些入口有插件不具备的参数（`vault` 选择其他 Vault、`file_write` 的 base64、`paper_list` 的 `fields`/`full` 投影）和宿主协作（打开 Vault 的实时 wiki 索引、删除后取消后台任务），直接改走 dispatch 会改变现有输出契约。后续做法是给 handler 增加入口级参数后逐个切换。
+
+已有插件 handler、内置入口仍独立实现：`vault.search`、`vault.list`、`paper.list`、`paper.get`、`paper.paths`、`paper.set_read`、`paper.set_meta`、`paper.tag.*`、`paper.notes.get`、`paper.notes.write`、`paper.move`、`file.list`、`file.read`、`file.write`、`layout.list`、`layout.get`、`page.read`、`table.query`、`table.upsert`、`table.update_cells`、`describe`、`feed.list`、`feed.items`、`feed.read`、`feed.remove`、`mark.list`、`mark.get`、`mark.update`、`mark.delete`。
+
+尚无插件 handler（已开放授权，调用返回 `plugin_operation_unavailable`），按阻塞原因分组：
+
+| op | 原因 / 需要的宿主能力 |
+|---|---|
+| `paper.add`、`paper.download`、`paper.parse`、`import.id`、`import.pdf`、`discover.arxiv`、`feed.add`、`feed.refresh`、`translate`、`paper.notes.fetch`、`mark.add` | core 实现是 async 长任务或联网（`mark.add` 要经 PDFium 定位文字）。broker handler 目前是同步函数，需要先定义插件侧的异步调用、进度事件与取消协议。 |
+| `file.move`、`file.delete`、`paper.delete` | 需要宿主 wiki 索引更新、打开中编辑器协调和后台任务取消钩子，要先扩展 `HostEnv`。 |
+| `doctor`、`doctor.wiki` | 修复模式会批量改写 Vault 并依赖打开 Vault 的 wiki 索引，需要与上一组相同的宿主钩子。 |
+| `export.bib` | 契约已定：给插件时只返回 BibTeX 文本（`format`、`content`、`count`），不接受 `output`，也不直接写文件；插件要落盘就把 `content` 交给现有的 `file.write`，经同一写入守卫。core 的 `export_catalog` 要调 Translator，是 async 的，所以 handler 和第一组一起等异步协议。 |
+| `vault.create` | 在 Vault 外创建目录并登记到应用级 Vault 列表，需要宿主确认流程。 |
+| `open`、`paper.open`、`ui.*` | 需要桌面宿主的窗口与 UI 控制通道，headless 下没有实现。 |
+| `ui.pdf-export` | 需要前台 PDF 阅读器持有的已生成重排会话和桌面授权写入通道。 |
+- `agentero.net.fetch` 当前只支持公共地址的 HTTPS GET、文本响应和有限重定向；每次跳转重新检查声明和精确域名授权，限制响应大小，禁用代理和共享 cookie。流式、任意方法和私网/回环属于后续阶段。密钥已实现：manifest 声明 `network.secrets` 后，宿主按声明把凭据作为请求头附加到授权域名，插件拿不到明文，跳转到其他域名时丢弃该头（`crates/agentero-core/src/plugins/net.rs` 的 `Credential`）。插件运行时有进程隔离和限额，不是操作系统安全沙箱。
+- 参考插件与隔离验证脚本位于 `resources/plugins/hf-daily/`；运行及授权示例见 [CLI 文档](../backend/cli.md#插件)。实际在线调用仍依赖本机能够直连 Hugging Face。
+
+### 差距：移动端插件运行时
+
+这一版 Android / iOS（平板）不支持插件，靠条件编译把插件运行时整个排除在移动端构建之外，不开 `bindgen`（见 [4.4 移动端不提供插件](#移动端不提供插件)）。以后单独立项，要解决两件事：
+
+- rquickjs 没有 Android / iOS 的预生成绑定，移动端要开 `bindgen`，构建机需要 LLVM / libclang，交叉编译环境也要配好。
+- `mark.list/get/update/delete` 依赖桌面才编译的 `features::pdf::locate::annotations`，要先让它在移动端可用，或者把标注读写拆成跨平台模块。
+
+加了 `cfg(not(any(target_os = "android", target_os = "ios")))` 的位置（去掉条件编译时逐个恢复）：
+
+| 文件 | 位置 |
+|---|---|
+| `crates/agentero-mcp/Cargo.toml` | `agentero-plugin-host`、`agentero-plugin-service` 放在 target 依赖里 |
+| `crates/agentero-mcp/src/tools.rs` | `ToolRoute` / `ToolCallContext` 和 `rmcp::model::Tool` 的 import；建 router 时调用 `agentero_plugin_service::packages()` 注册插件路由；`add_plugin_routes`；测试 `plugin_tools_require_enabled_vault_and_both_grants` |
+| `crates/agentero-core/src/plugins/broker.rs` | `handler_for` 里 `mark.list \| mark.get`、`mark.update \| mark.delete` 两条分派；`mark_id`、`annotation_of`、`read_mark_file`、`handle_mark_read`、`handle_mark_write` |
+| `src-tauri/Cargo.toml` | 插件 crate 放在 target 依赖里（原有） |
+| `src-tauri/src/integration/mod.rs` | `plugins` 模块及其命令注册（原有） |
+| 前端 `src/lib/plugins/visibility.ts` | `pluginsSurfaceEnabled` 在移动端为 false（原有，非 cfg） |
+
+验证方式：`cargo tree -p agentero --target aarch64-linux-android -e normal,build -i rquickjs-sys` 应当没有输出；`cargo check -p agentero --target aarch64-linux-android --lib` 通过。
+
+### 差距：下载仍受同步调用限制
+
+`net.download` 已落地（方案 2：新增下载 op，宿主流式写 Vault），解决了原来 `net.fetch` 只支持 GET、192 KiB 上限、二进制走 UTF-8 解码必然失败这三个问题。仍然是同步调用，因此：
+
+- **没有进度**：插件无法展示下载百分比，界面只能显示「下载中」。
+- **时限很短**：broker 调用计入 worker 的调用时限，所以 `DOWNLOAD_TIMEOUT` 定为 30 秒，与 `CLI_TIME_LIMIT` 一致（界面命令只有 5 秒的 `TIME_LIMIT`）。大文件在慢网络上会超时，返回 `plugin_download_timeout`（message 说明超过 30 秒、文件过大或网络较慢），临时文件被删除、Vault 里不留半个文件。**Google Drive 插件的 `gdrive download` 同样受这 30 秒限制**，大文件要等异步 handler 协议落地、把下载移出调用时限后才能解决；在那之前，设置页和浏览面板的 Drive 下载继续走核心的 `gdrive_download` 命令，不经插件。
+- **没有取消**：用户取消只能等调用时限到期或调用返回。宿主侧 `tokio::select!` 绑定了插件的取消令牌，撤权、卸载、切 Vault 仍能中断，但插件自己无法主动取消。
+- **上限是静态的**：512 MiB（`MAX_DOWNLOAD_BYTES`）写死，manifest 不能申请更大。
+
+等 [异步 handler 与进度 / 取消协议](#差距异步-handler-与进度--取消协议) 落地后，把 `net.download` 改成 async op，补上进度事件与插件侧取消即可，不需要改写入路径（临时文件 + 原子改名已经就位）。
+
+### 差距：插件无法贡献界面
+
+manifest 的 `contributes.panels` / `plaza` / `status_bar` 目前只被解析，前端没有渲染任何一项。插件能贡献的是：CLI 命令（含 `agent:tools` 暴露给 Agent）、设置项 schema、菜单命令、事件订阅。凡是需要自有界面的功能，界面必须留在核心，插件只能提供数据与动作。
+
+这直接决定了 Google Drive 的迁移形态：账号管理、浏览、搜索、下载的界面留在设置页与浏览面板，`resources/plugins/google-drive` 提供 `gdrive accounts|list|download` 三个命令和对应的 broker op。要做到「入口 ID 和行为不变」，界面不动、行为由插件命令承载。
+
+随包插件的约定（C 阶段）：
+
+- **授权**：manifest 在 `network.secrets` 声明 `key: "drive"`、`source: "oauth"`、PKCE，scope 与核心客户端一致（`openid`、`userinfo.email`、`drive.readonly`、`drive.file`），一次授权同时供设置页与插件使用。manifest 不写 `clientId` / `clientSecret`，宿主使用构建时由 `AGENTERO_GDRIVE_CLIENT_ID` / `_SECRET` 注入的内置客户端；声明了自有 `clientId` 的插件会被拒绝（`plugin_unknown_secret`）。
+- **调用**：`list` 经 `agentero.net.fetch(url, {secret: "drive", account})` 访问 `www.googleapis.com`，`download` 经 `agentero.net.download(url, path, {secret: "drive", account})` 流式写入 Vault。`account` 可选，省略时用默认（第一个）账号；令牌只在宿主进程内解析并注入 `Authorization` 头，插件拿不到。
+- **宿主**：桌面与无界面宿主（CLI / MCP）都支持 `secret` / `account` 和 `oauth.accounts`。无界面宿主没有编辑器协调，`download` 仍以 `plugin_cli_write_requires_editor_guard` 拒绝写入，只在桌面可用。
+- **Agent 暴露**：manifest 申请 `agent:tools`，用户在该 Vault 授予后，三个命令以 `plugin__google-drive__{accounts,list,download}` 出现在 MCP 工具列表。
+- **移动端**：不编译插件宿主，保持现状。
+
+### 差距：异步 handler 与进度 / 取消协议
+
+broker handler 目前是同步函数，所以 async / 联网 / 长任务类 op（上表第一组和 `export.bib`）还没有插件 handler。这一项单独立项，设计要点：
+
+- **调用方式**：插件侧 `agentero.call(op, args)` 一律返回 Promise，同步 op 不变。宿主把 async op 放到 tokio 上执行，worker 通过 `request{id, method, params}` 发起、`response{id, result|error}` 收结果；一个 worker 可以同时有多个未完成调用，用 `id` 区分。长任务只在常驻 worker 里允许，一次性模式只能调同步 op 和短 async op。
+- **进度事件**：宿主发 `notify{method: "progress", params: {id, done, total?, message?}}`，按固定间隔节流，插件侧以 `onProgress` 回调或 async iterator 取。进度只供展示，不保证送达。
+- **取消**：插件发 `notify{method: "cancel", params: {id}}`；撤权、卸载、更新、切换 Vault、worker 退出时宿主主动取消该 worker 的全部调用。取消映射到 core 的取消令牌，已完成的副作用不回滚，返回 `plugin_cancelled`，取消之后到达的结果丢弃。
+- **超时**：每个 op 有宿主默认超时，manifest 可以申请更长，但不超过宿主上限；超时先走取消，再返回 `plugin_timeout`。worker 自身的执行时间限额照常生效，等待 async 结果的时间也计入。
+- **限额**：每个插件的并发 async 调用数、每个 Vault 的长任务排队（和应用自身后台任务共用同一队列，不额外开并发）、进度帧频率、结果大小，都是「宿主默认 + manifest 申请 ≤ 宿主上限」。宿主替 op 联网（如 `paper.download`）按 op 权限授权，不占插件 `agentero.net.fetch` 的域名授权。
 
 ## 1. 背景
 
@@ -10,8 +93,8 @@
 
 | 方面 | 现状 | 代码位置 |
 |---|---|---|
-| 运行时 | QuickJS（`rquickjs`），**每次调用新起一个 worker 进程**，5 秒脚本时限、32 MiB 堆、最多 64 次 broker 调用 | `crates/agentero-plugin-host/src/{runtime,supervisor,protocol}.rs` |
-| 包格式 | 固定 `manifest.json` + 单文件 `main.js`（≤128 KiB），无模块加载、无静态资源 | `manifest.rs` |
+| 运行时 | QuickJS（`rquickjs`），**每次调用新起一个 worker 进程**，5 秒脚本时限（headless CLI 30 秒）、32 MiB 堆、最多 64 次 broker 调用 | `crates/agentero-plugin-host/src/{runtime,supervisor,protocol}.rs` |
+| 包格式 | `manifest.json` + 入口文件（≤128 KiB）；`apiVersion: 2` 可带包内 `.js` / `.mjs` 模块（加载时快照，≤128 个，与入口合计 ≤192 KiB），无静态资源 | `crates/agentero-plugin-host/src/manifest.rs` |
 | 数据接口 | `agentero.call(op, args)`，broker 手写 `match` 分派一个闭集（约 20 个 op），要求 core op 是 `Stable` 且权限匹配 | `src-tauri/src/integration/plugins/broker.rs` |
 | 权限 | 4 个：`vault:read`、`catalog:write`、`vault:notes:write`、`vault:write`；按 Vault 授权 | `manifest::PERMISSIONS`、`agentero_core::ops::OpPermission` |
 | UI | 只有命令面板命令和 3 个菜单槽位（`fileTree.item`、`library.row`、`pdf.selection`）；结果只能是 ≤4096 字节字符串，显示为 Toast | `src/lib/plugins/runtime.ts`、`src/lib/shell/commands/menu-contributions.ts` |
@@ -222,6 +305,28 @@ v1 的 `commands` / `menus` / `events` / `settings` 映射到 `contributes`；v1
 - 常驻模式：每个 (插件, Vault, 窗口或 CLI 进程) 一个 worker；空闲超时回收；取消 / 撤权 / 切库时终止。一次性模式行为不变。
 - 帧大小、调用次数等上限变成「宿主默认 + manifest 申请 ≤ 宿主上限」。
 
+#### 运行时选型：QuickJS（rquickjs）
+
+插件 worker 用 `rquickjs`（QuickJS 的 Rust 绑定），`default-features = false`，只开 `std`、`loader`。不开 `bindgen`：桌面目标（Windows / macOS / Linux 的 x86_64 和 aarch64）都有 rquickjs 预生成的绑定，开 `bindgen` 只会让构建多依赖一个 libclang。
+
+对比过的方案：
+
+| 方案 | 不选的原因 |
+|---|---|
+| V8 / `deno_core` | 预编译 V8 静态库每个目标几十 MB，安装包和编译时间都明显变大；isolate 冷启动和内存都比 QuickJS 重。插件做的是短调用和胶水逻辑，用不上 JIT。 |
+| Node sidecar | 要随包分发或要求用户自己装 Node，各平台签名、公证和路径问题都要单独处理；Node 默认能访问文件系统和网络，要另外加一层沙箱才能把权限收回到 broker。 |
+| WASM（wasmtime / extism） | 隔离性好，但插件作者要把代码编译成 wasm，门槛高于直接写 JS/ESM；wasmtime 本身体积不小，而要在 wasm 里跑 JS 还得再嵌一个 JS 引擎，绕回 QuickJS。 |
+
+QuickJS 体积小（几百 KB）、启动快，能在子进程里设内存和执行时间上限，中断回调可以做取消；所有能力只能经 broker 调用，没有隐式的文件或网络访问。
+
+#### 移动端不提供插件
+
+Android / iOS（平板）不支持插件，插件只在电脑端提供：
+
+- Rust：`agentero-plugin-host`、`agentero-plugin-service` 只出现在 `cfg(not(any(target_os = "android", target_os = "ios")))` 的依赖里（`src-tauri`、`agentero-mcp`），`src-tauri/src/integration/plugins` 也在同一个 cfg 下编译。移动端构建不编译、也不链接 rquickjs，可以用 `cargo tree -p agentero --target aarch64-linux-android -i rquickjs` 确认（应当没有输出）。
+- Tauri 命令：插件命令在移动端不注册。bindings 由桌面构建导出，桌面和移动端用同一份 `bindings.ts`。前端在移动端不会调用这些命令。
+- 前端：`pluginsSurfaceEnabled`（`src/lib/plugins/visibility.ts`）在移动端为 false。设置里的插件面板、命令面板里的插件命令和开发插件加载入口都会隐藏；插件贡献的菜单项只在加载插件时注册，移动端也不加载。
+
 ### 4.5 联网
 
 - 实现在 core（复用 `agentero_core::http`、reqwest）。流程：解析 URL → 校验 scheme → 解析 DNS 后检查目标 IP 类别（公网 / 回环 / 内网）→ 与授权的 `net:*` 匹配 → 发请求 → 每次重定向重新校验。
@@ -273,7 +378,7 @@ export const cli = {
 |---|---|---|
 | DeepSeek 搜索 | `online.rs` | net、secrets、Agent 输入框菜单、结果卡片 |
 | ChatGPT 生图 | `online.rs` | net（含回环 Magpie）、secrets、预览对话框、`file.write` |
-| Google Drive | `google_drive.rs` | net、secrets、OAuth 回调（需新增 `auth.openBrowser` + 回环回调能力）、`paper:import` |
+| Google Drive | `google_drive.rs` | net、secrets、OAuth（宿主浏览器 + 回环回调已实现；插件侧 `oauth.connect` 等异步 handler 协议）、`paper:import` |
 | HF 每日论文、AlphaXiv | 未实现 | net、广场页面、`paper:import` |
 
 迁移本身就是验收：迁完后行为、入口 ID（`agent.composer.add.*`、`settings.plugins.*`）保持不变。
@@ -307,4 +412,8 @@ export const cli = {
 2. 命名空间顶层注册是否默认开启？顶层更顺手，但会和将来的内置子命令抢名字。备选：只允许 `agentero x <namespace> …`。
 3. 常驻 worker 在多窗口打开同一 Vault 时共享一个还是每窗口一个？共享省资源，但要处理窗口级 UI 路由。
 4. 插件之间是否允许互相调用（插件 A 暴露 op 给插件 B）？本期倾向不做，只通过 CLI / MCP 间接调用。
-5. 密钥是否本期就接系统钥匙串（macOS Keychain、Windows Credential Manager）？
+5. ~~密钥是否本期就接系统钥匙串？~~ **已定：接。** OAuth refresh token 自 A 阶段起存系统钥匙串（Windows Credential Manager、macOS Keychain、Linux Secret Service，`keyring` crate），不再与 client secret 一起明文写进账号记录。理由：refresh token 是长期凭据，明文文件一旦随 Vault 或备份外流就等于交出账号；插件永远拿不到 refresh token，宿主只下发短期 access token。实现见 `crates/agentero-core/src/features/oauth.rs` 的 `TokenStore` / `KeychainTokenStore`。普通插件密钥（`agentero.secrets.*`）仍按 R2.5 存 owner-only 文件，后续可复用同一抽象。
+
+**宿主 OAuth 能力（A 阶段已实现，`features::oauth`）**：系统浏览器 + `127.0.0.1` loopback 回调 + PKCE S256 + `state` 校验；同一时间只允许一单授权，新单会取消旧单（取消令牌在任何 `await` 之前同步注册）；`state` 不匹配只给那次请求返回 400，不终止当前授权；监听失败重试 5 次（间隔 200 ms），支持 manifest 指定固定端口与回调路径；`extraAuthorizeParams` 不能覆盖 `response_type` / `client_id` / `redirect_uri` / `state` / `scope` / `code_challenge*`；token 记录 `expiresAt`（提前 60 秒）与 `grantedScope`；刷新区分 `invalid_grant`（标过期、提示重新授权）与临时失败（保留 token 重试）；账号状态 `connected` / `expired` 带原因（`grantRejected` / `clientChanged` / `missingToken`）；`scopeStale` 由声明权限与实际授予权限比对，加上 API 权限不足上报；每个账号的读写与刷新按账号加锁，并发刷新去重。对外（前端与未来的插件接口）只返回元数据 `id` / `label` / `status` / `expiredReason` / `scopeStale` / `nickname`，不含任何 token 字节。
+
+B 阶段 broker op 已按同一组语义落地，命名空间是 `oauth.*`：`oauth.accounts` / `oauth.connect` / `oauth.disconnect` / `oauth.setDefault` / `oauth.reportInsufficientScopes`（`crates/agentero-core/src/plugins/broker.rs` 的 `handler_for`）；`auth.*` 留在核心禁止名单（`ops/mod.rs` 的 `PLUGIN_FORBIDDEN_OPERATIONS`）。`oauth.connect` / `oauth.disconnect` 目前返回 `plugin_operation_unavailable`，见「实施状态」。客户端配置写在 manifest 的 `network.secrets[].oauth` 里。

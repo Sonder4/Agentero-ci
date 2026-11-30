@@ -4,7 +4,23 @@
 
 > **以实现为准**：§2–§6 保留设计阶段的方案记录，部分细节与当前代码不同：身份落盘为 `bridge/identity.json`（含 `agt_` server id）与 `devices.json`，而非 `server-id` / `keypair.json`；Host 与客户端断线后固定 2 秒重连，没有 10 秒应用层 ping 与指数退避；没有 `vault_changed` 广播、「重新生成身份」按钮或 LAN 回退。已实现的协议、RPC 列表与持久化见 [../backend/bridge.md](../backend/bridge.md)。
 > 决策：iOS **不做本地 Vault**，App 是桌面端的纯远程客户端 —— 扫码配对后经 **relay + 端到端加密** 连接电脑上的 Agentero，读写电脑上的库，并驱动电脑上的 BYOA Agent。
-> Android：已初始化 Tauri Android 目标（`src-tauri/gen/android`，包名 `com.poco_ai.agentero`）。定位与 iOS 相同——纯远程客户端，`src/main.tsx` 经 `isMobileApp()`（`src/lib/core/tauri.ts`，iOS/Android UA 检测）加载同一移动壳；liteparse、菜单事件等桌面能力用 `cfg(not(any(target_os = "ios", target_os = "android")))` 一并排除。本地调试：`pnpm tauri android dev` / `pnpm tauri android build --apk`（需 ANDROID_HOME + NDK）。发布：`.github/workflows/release.yml` 的 `android` job（与 `installers`/`cli` 并行，同一 draft release）在 tag 推送时构建签名 APK `Agentero_<版本>_aarch64.apk`；需 `ANDROID_KEYSTORE*` secrets，缺失则跳过该 job 而不阻塞桌面发布。
+> Android：已初始化 Tauri Android 目标（`src-tauri/gen/android`，包名 `com.poco_ai.agentero`）。手机与 iOS 相同，是桌面端的远程客户端；平板额外支持本地 Vault 存储：`src-tauri/src/app/android_storage.rs` 经原生 `gen/android/.../VaultStoragePlugin.kt` 在共享的 `Documents/Agentero` 下分配 Vault 目录、通过 SAF 选择并导入目录树、把应用私有目录复制到共享目录，Rust core 仍按普通路径读写。SAF 导入保留子项名称的前导点，`.agentero`（Catalog 与 Vault 身份）、`.agents`、`.git` 等隐藏目录原样复制，只替换非法字符并拒绝 `.` / `..`（`VaultPaths.entryName`）；新建的顶层 Vault 名才去掉前导点（`vaultName`）。复制到共享目录（`copyToShared`）和删除私有目录（`deletePrivateDir`）只接受带 `.agentero` 标记目录、直接位于应用存储根下的真实目录（`VaultPaths.privateVault`），存储根本身、嵌套路径、`databases` / `shared_prefs` / Bridge 身份目录和符号链接都拒绝；复制跳过符号链接，删除不跟随链接（`deleteTree`）。这一条是 #56 的修复，未提交。命令为 `android_storage_*`，错误以 `{code, message}` 返回，如 `CANCELLED`、`PERMISSION_DENIED`、`PERMISSION_REVOKED`）。`src/main.tsx` 经 `isMobileApp()`（`src/lib/core/tauri.ts`，iOS/Android UA 检测）加载同一移动壳；liteparse、菜单事件等桌面能力用 `cfg(not(any(target_os = "ios", target_os = "android")))` 一并排除。本地调试：`pnpm tauri android dev` / `pnpm tauri android build --apk`（需 ANDROID_HOME + NDK）。本地有 `src-tauri/gen/android/app/keystore.properties` 时，`--debug` 包也用该文件里的 release 证书签名（`build.gradle.kts` 的 `buildTypes.debug` 与 release 共用同一个 `signingConfig` 条件），这样才能 `adb install -r` 覆盖平板上已有的 release 包；没有该文件时仍用默认调试证书。`gen/android` 是 `tauri android init` 生成的目录，重新生成后要检查这条 `signingConfig` 是否还在，缺了就补回。发布：`.github/workflows/release.yml` 的 `android` job（与 `installers`/`cli` 并行，同一 draft release）在 tag 推送时构建签名 APK `Agentero_<版本>_aarch64.apk`；需 `ANDROID_KEYSTORE*` secrets，缺失则跳过该 job 而不阻塞桌面发布。
+
+平板沿用桌面工作区：顶部的图标可直接打开设置；文件树和 PDF 支持滑动滚动，静止长按分别打开菜单或选择文字。文件树菜单不显示 Android 无法使用的文件管理器和终端入口。连接电脑的 Vault 时，还会隐藏当前客户端未接通的文件夹新建、剪切粘贴、移动、重命名、清空回收站及部分论文库批量操作；普通文件新建和删除仍可用。广场内嵌页面使用 Android WebView 可识别的代理地址。Android WebView 的自定义协议拿不到请求正文（[Wry #1448](https://github.com/tauri-apps/wry/issues/1448)），ModelScope 代理页面把同源 `/api/` 写请求的正文（上限 64 KiB）放进 `x-agentero-body` 请求头，Host 只接受来自本代理页面的该请求头。列表加载失败时，用页面工具栏的按钮在系统浏览器打开。
+
+平板界面沿用桌面样式，但按 85% 密度显示（`--tablet-ui-scale`），纯图标按钮及其图标用 95%（`--tablet-icon-scale`）：外观设置 100% 时 1rem 为 13.6 dp，纯图标按钮视觉宽约 34.2 dp，触控区仍按 44 / 48 dp 计算，不随密度缩小。字号、控件、栏高和左侧栏宽度的完整规则见 [tablet-sizing.md](tablet-sizing.md)。
+
+移动端侧栏和「设置 → 移动端访问」在连上电脑后显示连接路径标签（`src/components/mobile/connection-path-label.tsx`）：直连 / 中继、传输类型（IPv6、局域网 IPv4、公网 IPv4、iroh relay、WSS relay）和往返延迟，如「直连 · 局域网 IPv4 · 12 ms」。直连为绿点，中继为琥珀点。配对后自动尝试直连，连不上才走中继。
+
+版面解析（插图、表格、文字）在平板本机运行：模型约 130 MB，首次使用时下载，经 `http://agentero-model.localhost` 提供给 WebView。本地 Vault 上导入论文会自动排队解析，打开已有论文不会自动解析，点图表面板的解析按钮手动运行；电脑端 Vault 只有链路断开时才要求连接电脑，强制重新解析按钮在这类 Vault 上不显示（桥接不转发该任务）。PDF 正文解析仍只在电脑上进行。
+
+设置里没有 Agent 分类，arXiv Daily 和 Agent 输入框不显示打开 Agent 设置的入口。
+
+全文翻译和重排也在平板本机运行：`translate_text` 由平板 Host 用平板自己的 `settings.json` 发出，所以平板设置里有「翻译」分类（默认服务、目标语言、检测连接、导入后自动翻译、缓存开关），默认服务列表不含 Agent。本地 Vault 不连电脑即可在阅读器里切到译文视图，得到保留图表和公式的重排译文，再从下载菜单导出。导出用系统「新建文档」对话框（SAF），写入用户选定的 `content://` 文档。字体首次从 ModelScope 下载，缓存在应用缓存的 `pdf-fonts` 下；缓存写不进去时仍用已校验的字体继续。翻译服务连不上时，提示里写明原因（超时、域名解析、TLS、连接被拒等），并给出打开翻译设置的按钮；换服务后重新点译文即可重试，不会自动改用另一家服务。重启后恢复上次的译文或对照视图只显示已缓存的译文，不会重新发送论文；要继续翻译缺的部分，点「部分译文」提示里的补全或重新点「译文」。点停止会取消这篇论文所有排队和运行中的全文翻译任务，停止后才返回的译文不再写入；0.16.9 验收观察到停止后仍有新任务入队的反例，见下面的验证边界。电脑端 Vault 的翻译、译文写回与导出没有单独验证，不要当作已支持。
+
+导入本地 PDF：魔术棒的文件选择在 Android 上返回系统选择器的 `content://` 文档，Host 先把每个文档暂存到应用缓存再入库（`src-tauri/src/features/paper/import/commands/android_pdf.rs`）：同一文档按 URI 去重，切换到别的 Vault 或取消任务时中止传输并清理暂存目录，成功后走与桌面相同的本地 PDF 入库和元数据识别，全程不申请全盘存储权限。平板还可以从配对电脑已连接的 Google Drive 导入 PDF（`src/components/sidebar/tablet-drive-import.tsx`），账号和授权都在电脑端。
+
+验证边界（2026-11-30）：平板正式包 0.16.9（`com.poco_ai.agentero`）上，合成的 2 页 PDF 完成导入、翻译（21/21 段写入）和中文重排，公式与图表正常显示，并截到对照视图；译文与双语两种 PDF 经 SAF 导出后回读校验通过。停止翻译后仍观察到新的任务入队：日志先出现翻译的 `result=requested`，之后才出现 `restore=partial`，原因待查（`tmp/acceptance/local-embedding/` 的 `l-log-stop.txt`），不能写成「停止后保持零请求」。0.16.6 的隔离 QA 包（`com.poco_ai.agentero.translationqa`）因为系统文件选择器过滤 PDF，端到端用例未执行。平板 85% / 95% 密度目前只有浏览器夹具和单元测试，没有真机验收记录；发布前需在平板上复核字号、按钮和触控区。
 
 ---
 
@@ -306,7 +322,7 @@ iPad 后续可回到双栏（Library + 阅读/Agent 分屏）。
 
 ### 7.6 前端组件结构
 
-移动壳位于 `src/components/mobile/`，入口 `mobile-app.tsx` 是薄容器：持有 tab 路由、配对门禁与壳布局，业务逻辑全部下沉到 hooks 与页面组件。
+移动壳位于 `src/components/mobile/`，入口 `mobile-app.tsx` 是薄容器：持有 tab 路由、配对门禁与壳布局，业务逻辑全部下沉到 hooks 与页面组件。Android 短边小于 600 CSS px 时启动移动壳。首屏先显示配对或论文库，选区弹层独立加载。
 
 | 模块 | 职责 |
 |---|---|
@@ -456,3 +472,7 @@ TestFlight 的签名、构建号和上传流程见
 - 调研来源：paseo `@getpaseo/{cli,server,relay}` 发行产物（§2 有函数/文件级证据）
 - [../backend/remote.md](../backend/remote.md) · [../backend/agent.md](../backend/agent.md) · [../backend/catalog.md](../backend/catalog.md)
 - [release.md](../test/release.md)（iPadOS/iOS 上架清单）
+
+平板普通 PDF 阅读模式下，左上角的大纲、参考文献、图表工具条保持可见，不依赖鼠标悬停；点击图标打开或关闭对应面板。沉浸阅读仍隐藏工具条与面板。脚本入口为 `pdf.panels.outline.toggle`、`pdf.panels.references.toggle`、`pdf.panels.figures.toggle`，`aria-expanded` 反映开关状态。
+
+PDF 左侧的大纲、参考文献和图表面板共用顶部留白，平板按触控工具条高度留位。图表操作和书签保存状态在工具条下方，窄阅读栏内面板宽度随阅读区收窄。桌面工具条隐藏时，可以通过命令面板或 `agentero ui command` 使用与按钮同名的 `pdf.panels.outline.toggle`、`pdf.panels.references.toggle` 和 `pdf.panels.figures.toggle`。手写可用时同样提供 `pdf.ink.eraser.toggle` 命令。
