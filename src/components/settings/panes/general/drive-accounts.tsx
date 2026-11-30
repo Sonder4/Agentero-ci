@@ -92,6 +92,6 @@ export function DriveAccountSelect({
 
 function accountLabel(account: DriveAccount) {
 	return account.nickname
-		? `${account.nickname} (${account.email})`
-		: account.email;
+		? `${account.nickname} (${account.label})`
+		: account.label;
 }

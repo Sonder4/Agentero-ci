@@ -164,7 +164,7 @@ export function GoogleDriveSettingsBlock({
 						label={t("googleDrive.nickname")}
 						htmlFor="google-drive-nickname"
 						description={
-							selected.needsReconnect
+							selected.status === "expired"
 								? t("googleDrive.needsReconnect")
 								: undefined
 						}
@@ -229,7 +229,7 @@ export function GoogleDriveSettingsBlock({
 							}
 						/>
 					</SettingsRow>
-					{!selected.needsReconnect ? (
+					{selected.status !== "expired" ? (
 						<GoogleDriveBrowser
 							key={JSON.stringify([selected.id, vaultPath])}
 							accountId={selected.id}

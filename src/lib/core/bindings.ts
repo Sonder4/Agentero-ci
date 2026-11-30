@@ -679,15 +679,29 @@ export const commands = {
 	/**  The caller previews and confirms its draft before invoking this write. */
 	githubCreateIssue: (owner: string, repo: string, title: string, body: string, labels: string[]) => __TAURI_INVOKE<ApiResult<ForgeIssue>>("github_create_issue", { owner, repo, title, body, labels }),
 	gdriveAccounts: () => typedError<DriveAccount[], string>(__TAURI_INVOKE("gdrive_accounts")),
-	gdriveConnect: (clientId: string, clientSecret: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_connect", { clientId, clientSecret })),
+	/**
+	 *  True when this build ships a Google OAuth client, so the pane can offer a
+	 *  one-click connect instead of the credentials form.
+	 */
+	gdriveHasBuiltinClient: () => typedError<boolean, string>(__TAURI_INVOKE("gdrive_has_builtin_client")),
+	/**  Record that an API call was refused for insufficient permission. */
+	gdriveReportInsufficientScopes: (accountId: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_report_insufficient_scopes", { accountId })),
+	/**
+	 *  Browser sign-in. Omit both credentials to use the built-in client.
+	 * 
+	 *  Only one authorization runs at a time: starting this again cancels the
+	 *  previous attempt (its listener closes and its wait returns `oauth_cancelled`)
+	 *  before a new loopback listener is bound.
+	 */
+	gdriveConnect: (clientId: string | null, clientSecret: string | null) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_connect", { clientId, clientSecret })),
 	gdriveRename: (accountId: string, nickname: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_rename", { accountId, nickname })),
 	gdriveSetMobileAccess: (accountId: string, enabled: boolean) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_set_mobile_access", { accountId, enabled })),
 	gdriveDisconnect: (accountId: string) => typedError<null, string>(__TAURI_INVOKE("gdrive_disconnect", { accountId })),
-	gdriveList: (accountId: string, folderId: string | null, search: string | null, pageToken: string | null, scope:
+	gdriveList: (accountId: string, folderId: string | null, search: string | null, pageToken: string | null, scope: 
 /**  The account's own My Drive, from its root folder. */
-"myDrive" |
+"myDrive" | 
 /**  Files and folders other people shared with the account. */
-"sharedWithMe" |
+"sharedWithMe" | 
 /**  The shared drives the account belongs to, listed as folders. */
 "sharedDrives" | null) => typedError<DrivePage, string>(__TAURI_INVOKE("gdrive_list", { accountId, folderId, search, pageToken, scope })),
 	gdriveImport: (vaultPath: string, accountId: string, fileId: string) => typedError<string, string>(__TAURI_INVOKE("gdrive_import", { vaultPath, accountId, fileId })),
@@ -3404,13 +3418,48 @@ export type DoctorVaultState = {
 	ignoredAliasPaths?: string[],
 };
 
+/**
+ *  Account metadata. Never carries token bytes, client ids or secrets — this is
+ *  what the settings pane and (in phase B) plugins see.
+ */
 export type DriveAccount = {
 	id: string,
-	email: string,
+	/**  Display label (the Google account email). */
+	label: string,
+	/**  `connected` or `expired`. */
+	status: string,
+	/**  Set when `status` is `expired`. */
+	expiredReason?: DriveExpiredReason | null,
 	nickname: string,
-	needsReconnect: boolean,
+	/**
+	 *  The stored grant does not cover the scopes this build declares, or an API
+	 *  call reported insufficient permission. A hint, not a block.
+	 */
+	scopeStale?: boolean,
 	mobileAccess?: boolean,
 };
+
+/**  Why an account stopped working. `None` while connected. */
+export type DriveExpiredReason = 
+/**
+ *  The provider rejected the grant (`invalid_grant`): revoked, expired, or
+ *  the account password changed.
+ */
+"grantRejected" | 
+/**
+ *  The account was connected with a different OAuth client than the one in
+ *  use now (e.g. own client → built-in). Its refresh token cannot be used.
+ */
+"clientChanged" | 
+/**  No refresh token is stored for this account. */
+"missingToken" | 
+/**
+ *  The provider refused the OAuth client itself (`invalid_client` /
+ *  `unauthorized_client`), e.g. a misconfigured or disabled built-in
+ *  client. Runtime only: never written to disk, because a fixed client or
+ *  build recovers the account without a reconnect.
+ */
+"clientRejected";
 
 export type DriveFile = {
 	id: string,
@@ -3427,11 +3476,11 @@ export type DrivePage = {
  *  Where the browser starts while no folder is open. Folders and searches
  *  reach every drive the account can see, whichever entry they started from.
  */
-export type DriveScope =
+export type DriveScope = 
 /**  The account's own My Drive, from its root folder. */
-"myDrive" |
+"myDrive" | 
 /**  Files and folders other people shared with the account. */
-"sharedWithMe" |
+"sharedWithMe" | 
 /**  The shared drives the account belongs to, listed as folders. */
 "sharedDrives";
 
