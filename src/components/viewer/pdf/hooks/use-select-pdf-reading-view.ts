@@ -42,7 +42,7 @@ export function useSelectPdfReadingView({
 }: ReadingViewOptions) {
 	const { t } = useTranslation("viewer");
 	return useCallback(
-		(next: PdfViewMode) => {
+		(next: PdfViewMode, source: "view-switch" | "shortcut" = "view-switch") => {
 			if (disabled) return;
 			if (next === "dual") {
 				if (!onOpenTranslationTab) return;
@@ -58,7 +58,7 @@ export function useSelectPdfReadingView({
 					writePdfViewMode(paperKey, "original");
 					onOpenTranslationTab(baseDocId, paperAbsPath, paperTitle ?? null);
 				}
-				ensureLayoutTranslate({ completePending: true });
+				ensureLayoutTranslate({ completePending: true, source });
 				return;
 			}
 			if (next === "original") {
@@ -80,7 +80,7 @@ export function useSelectPdfReadingView({
 			setSingleViewMode("translated");
 			writePdfViewMode(paperKey, "translated");
 			showLayoutTranslate();
-			ensureLayoutTranslate({ completePending: true });
+			ensureLayoutTranslate({ completePending: true, source });
 		},
 		[
 			disabled,

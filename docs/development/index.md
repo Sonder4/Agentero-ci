@@ -23,6 +23,7 @@
 | [agent-image-search-plugins.md](agent-image-search-plugins.md) | ChatGPT 生图与 DeepSeek 搜索插件。手动操作已接入，保留 Agent MCP 与参考图编辑设计。**部分实现** |
 | [plugin-platform.md](plugin-platform.md) | 开放插件平台：能力全覆盖、联网、声明式与 iframe UI、CLI 指令注册、GUI / CLI / MCP 共用 core broker。**需求与设计稿，待评审** |
 | [code-review-2026-11.md](code-review-2026-11.md) | 2026-11 全量只读代码审查记录：按批次汇总问题、处理状态与对应 issue。**进行中** |
+| [local-embedding-design.md](local-embedding-design.md) | Windows 本地嵌入集成：运行时与模型来源、Host 生命周期、缓存身份与验收契约。**已落地**，保留为设计记录 |
 | [change-record-2026-11-30.md](change-record-2026-11-30.md) | 0.16.10 工作区改动与验收记录：平板密度、SAF 导入/导出、翻译取消、Google Drive 状态、同步、本地嵌入与语义索引的文档落点与验收边界 |
 
 macOS 签名与公证（已实现流程说明）在 [`../test/macos-signing.md`](../test/macos-signing.md)。

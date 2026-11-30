@@ -1,14 +1,31 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { commands } from "@/lib/core/bindings";
 import { errorCode, errorText } from "@/lib/core/error";
 import { callApi } from "@/lib/core/ipc";
+import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
 import { openVaultRel } from "@/lib/workspace/actions";
 
 type Hit = { path: string; line: number; ordinal: number; score: number };
+
+function isHit(value: unknown): value is Hit {
+	return (
+		value !== null &&
+		typeof value === "object" &&
+		"path" in value &&
+		typeof value.path === "string" &&
+		"line" in value &&
+		Number.isInteger(value.line) &&
+		"ordinal" in value &&
+		Number.isInteger(value.ordinal) &&
+		"score" in value &&
+		Number.isFinite(value.score)
+	);
+}
+
 type Status = { documents: number; fragments: number };
 type Rebuild = {
 	indexed: number;
@@ -36,6 +53,13 @@ export function LibrarySemanticSearch({
 	const [status, setStatus] = useState<Status | null>(null);
 	const [busy, setBusy] = useState<"query" | "rebuild" | null>(null);
 	const [stopping, setStopping] = useState(false);
+	useEffect(() => {
+		if (hits)
+			logger.info("library.semantic.query", {
+				stage: "committed",
+				hits: hits.length,
+			});
+	}, [hits]);
 	const refreshStatus = async () => {
 		try {
 			const value = await callApi(() =>
@@ -49,6 +73,8 @@ export function LibrarySemanticSearch({
 	const run = async (action: "query" | "rebuild" | "cancel") => {
 		if (action === "cancel") setStopping(true);
 		else setBusy(action);
+		if (action === "query")
+			logger.info("library.semantic.query", { stage: "submitted" });
 		try {
 			const result = await callApi(() =>
 				commands.paperSemantic(
@@ -59,13 +85,26 @@ export function LibrarySemanticSearch({
 					10,
 				),
 			);
-			if (action === "query") setHits(result as Hit[]);
+			if (action === "query") {
+				if (!Array.isArray(result) || !result.every(isHit)) {
+					logger.warn("library.semantic.query", { stage: "invalid-response" });
+					notifyError(t("paperSemantic.error"));
+					return;
+				}
+				logger.info("library.semantic.query", {
+					stage: "received",
+					hits: result.length,
+				});
+				setHits(result);
+			}
 			if (action === "rebuild") {
 				setReport(result as Rebuild);
 				setHits(null);
 				void refreshStatus();
 			}
 		} catch (error) {
+			if (action === "query")
+				logger.warn("library.semantic.query", { stage: "failed" });
 			if (
 				action === "rebuild" &&
 				errorCode(error) === "paper_semantic_cancelled"

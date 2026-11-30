@@ -19,6 +19,7 @@ Agentero 是一个基于 Tauri 2 + React 19 的本地优先科研工作台。
 - [后端文档](backend/index.md)：Host、Vault、Catalog、使用记录、导入与 API 契约。
 - [测试与发布](test/index.md)：验证策略和发布前检查。
 - [开发草稿](development/index.md)：尚未实现的设计稿，以及仍要对照实现的设计记录。
+- [产品与需求](product/index.md)：应用定义、功能需求及状态、整理需求用到的会话记录索引。
 
 ## 推荐入口
 

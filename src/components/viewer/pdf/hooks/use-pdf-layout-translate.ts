@@ -165,6 +165,7 @@ export type PdfLayoutTranslate = {
 	 */
 	ensureLayoutTranslate: (options?: {
 		completePending?: boolean;
+		source?: "view-switch" | "shortcut" | "page-tag";
 		/** Reopen without a gesture: cache and live jobs only, no new request. */
 		restore?: boolean;
 	}) => void;
@@ -517,7 +518,6 @@ export function usePdfLayoutTranslate({
 	const layoutTranslateWaitTargetRef = useRef<LayoutTranslateWaitTarget | null>(
 		null,
 	);
-	const waitingAutoStartedRef = useRef(false);
 	const layoutTranslateWaitToastIdRef = useRef(
 		`layout-translate-wait:${docId}`,
 	);
@@ -604,7 +604,6 @@ export function usePdfLayoutTranslate({
 	const cancelWaitingLayout = useCallback(() => {
 		layoutTranslateWaitTargetRef.current = null;
 		completePendingAfterLayoutRef.current = false;
-		waitingAutoStartedRef.current = false;
 		toast.dismiss(layoutTranslateWaitToastIdRef.current);
 		setLayoutTranslateJob((prev) => {
 			if (prev.status !== "waitingLayout") return prev;
@@ -662,7 +661,6 @@ export function usePdfLayoutTranslate({
 				notifyError(t("pdf.layoutTranslate.needLayout"));
 				return;
 			}
-			waitingAutoStartedRef.current = false;
 			setLayoutTranslateJob((prev) => {
 				const next = { ...prev, status: "waitingLayout" as const };
 				layoutTranslateJobRef.current = next;
@@ -1657,7 +1655,7 @@ export function usePdfLayoutTranslate({
 	 * missing blocks are queued without a second click. Restore omits it.
 	 */
 	const ensureLayoutTranslate = useCallback(
-		(options?: { completePending?: boolean; restore?: boolean }) => {
+		(options?: Parameters<PdfLayoutTranslate["ensureLayoutTranslate"]>[0]) => {
 			const job = layoutTranslateJobRef.current;
 			if (
 				job.status === "running" ||
@@ -1665,12 +1663,16 @@ export function usePdfLayoutTranslate({
 				layoutTranslateQueuedRef.current
 			) {
 				if (!options?.restore)
-					logger.info("pdf.translate.start", { result: "already-active" });
+					logger.info("pdf.translate.start", {
+						result: "already-active",
+						source: options?.source,
+					});
 				return;
 			}
 			if (!options?.restore)
 				logger.info("pdf.translate.start", {
 					result: "requested",
+					source: options?.source,
 					regionsReady: Boolean(layoutRawRegions?.length),
 				});
 			startLayoutTranslate(options);
@@ -1883,7 +1885,6 @@ export function usePdfLayoutTranslate({
 		setHiddenPageIndexes(new Set());
 		layoutTranslateWaitTargetRef.current = null;
 		completePendingAfterLayoutRef.current = false;
-		waitingAutoStartedRef.current = false;
 		progressFloorRef.current = 0;
 		setPartialDialogOpen(false);
 		layoutTranslateJobRef.current = EMPTY_LAYOUT_TRANSLATE_JOB;
@@ -1974,13 +1975,13 @@ export function usePdfLayoutTranslate({
 	useEffect(() => {
 		if (layoutTranslateJob.status !== "waitingLayout") return;
 		if (!layoutRawRegions?.length) return;
-		if (waitingAutoStartedRef.current) return;
-		waitingAutoStartedRef.current = true;
+		// Stop can clear the request before this render's effect runs.
 		const target = layoutTranslateWaitTargetRef.current;
+		if (!target) return;
 		layoutTranslateWaitTargetRef.current = null;
 		const completePending = completePendingAfterLayoutRef.current;
 		completePendingAfterLayoutRef.current = false;
-		if (target?.mode === "page") startPageLayoutTranslate(target.pageIndex);
+		if (target.mode === "page") startPageLayoutTranslate(target.pageIndex);
 		else startLayoutTranslate({ completePending });
 	}, [
 		layoutTranslateJob.status,
