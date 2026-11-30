@@ -12,36 +12,154 @@
 //! dirs crate (Windows: `config` → `%APPDATA%`, `cache` → `%LOCALAPPDATA%`;
 //! iOS: `Library/Application Support` / `Library/Caches` — the container root
 //! itself is not writable, so `~/.config` would fail with EPERM).
+//!
+//! Android never reads XDG env vars or the `dirs` crate: `dirs` returns `None`
+//! there, and the old `"."` fallback resolved against the read-only process
+//! cwd (`./agentero/wiki: Read-only file system`). The Host initializes the
+//! Tauri app-private roots at startup; until then (or if that fails) paths
+//! resolve under `/data/user/0/<package>`, never relative to the cwd.
 
 use std::path::{Path, PathBuf};
 
+#[cfg(target_os = "android")]
+static ANDROID_PATHS: std::sync::OnceLock<AndroidPaths> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+struct AndroidPaths {
+    config: PathBuf,
+    data: PathBuf,
+    cache: PathBuf,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Clone, Copy)]
+enum AndroidDir {
+    Config,
+    Data,
+    Cache,
+}
+
+/// Set the app-private roots before Android loads settings or opens a Vault.
+#[cfg(target_os = "android")]
+pub fn init_android_paths(config: PathBuf, data: PathBuf, cache: PathBuf) -> std::io::Result<()> {
+    let temp = cache.join("agentero").join("tmp");
+    std::fs::create_dir_all(&temp)?;
+    // The OS fallback is normally /data/local/tmp, which app UIDs cannot write.
+    let _ = tempfile::env::override_temp_dir(&temp);
+    // std::env::temp_dir() and SQLite's unix VFS (spill files for sorts,
+    // temp tables, VACUUM) read TMPDIR. Without it SQLite falls back to the
+    // read-only process cwd. Set once during setup, before stores open.
+    std::env::set_var("TMPDIR", &temp);
+    if ANDROID_PATHS
+        .set(AndroidPaths {
+            config,
+            data,
+            cache,
+        })
+        .is_err()
+    {
+        log::warn!(target: "agentero::paths", "Android paths were already initialized");
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+fn android_dir(kind: AndroidDir) -> PathBuf {
+    if let Some(paths) = ANDROID_PATHS.get() {
+        return match kind {
+            AndroidDir::Config => paths.config.clone(),
+            AndroidDir::Data => paths.data.clone(),
+            AndroidDir::Cache => paths.cache.clone(),
+        };
+    }
+    static WARNED: std::sync::Once = std::sync::Once::new();
+    WARNED.call_once(|| {
+        log::warn!(
+            target: "agentero::paths",
+            "Android paths requested before init; using the package directory"
+        );
+    });
+    let package = std::fs::read("/proc/self/cmdline")
+        .ok()
+        .and_then(|bytes| package_from_cmdline(&bytes));
+    android_fallback_dir(
+        package.as_deref(),
+        kind_name(kind),
+        &tempfile::env::temp_dir(),
+    )
+}
+
+#[cfg(target_os = "android")]
+fn kind_name(kind: AndroidDir) -> &'static str {
+    match kind {
+        AndroidDir::Config | AndroidDir::Data => "files",
+        AndroidDir::Cache => "cache",
+    }
+}
+
+/// Process name from `/proc/self/cmdline`, without a `:service` suffix.
+#[cfg(any(test, target_os = "android"))]
+fn package_from_cmdline(bytes: &[u8]) -> Option<String> {
+    let first = bytes.split(|b| *b == 0).next()?;
+    let name = std::str::from_utf8(first).ok()?.split(':').next()?.trim();
+    let valid = !name.is_empty()
+        && !name.contains('/')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
+    valid.then(|| name.to_string())
+}
+
+/// Absolute app-private directory used before the Host initializes the roots.
+#[cfg(any(test, target_os = "android"))]
+fn android_fallback_dir(package: Option<&str>, kind: &str, temp_dir: &Path) -> PathBuf {
+    match package {
+        Some(package) => PathBuf::from("/data/user/0").join(package).join(kind),
+        None => temp_dir.join("agentero-fallback").join(kind),
+    }
+}
+
 /// Resolve XDG config home (`$XDG_CONFIG_HOME` or platform default).
 pub fn xdg_config_home() -> PathBuf {
-    if let Some(p) = env_dir("XDG_CONFIG_HOME") {
-        return p;
-    }
-    #[cfg(any(windows, target_os = "ios", target_os = "android"))]
+    #[cfg(target_os = "android")]
     {
-        dirs::config_dir().unwrap_or_else(|| PathBuf::from("."))
+        android_dir(AndroidDir::Config)
     }
-    #[cfg(not(any(windows, target_os = "ios", target_os = "android")))]
+    #[cfg(not(target_os = "android"))]
     {
-        home_dir().join(".config")
+        if let Some(p) = env_dir("XDG_CONFIG_HOME") {
+            return p;
+        }
+        #[cfg(any(windows, target_os = "ios"))]
+        {
+            dirs::config_dir().unwrap_or_else(|| PathBuf::from("."))
+        }
+        #[cfg(not(any(windows, target_os = "ios")))]
+        {
+            home_dir().join(".config")
+        }
     }
 }
 
 /// Resolve XDG cache home (`$XDG_CACHE_HOME` or platform default).
 pub fn xdg_cache_home() -> PathBuf {
-    if let Some(p) = env_dir("XDG_CACHE_HOME") {
-        return p;
-    }
-    #[cfg(any(windows, target_os = "ios", target_os = "android"))]
+    #[cfg(target_os = "android")]
     {
-        dirs::cache_dir().unwrap_or_else(|| PathBuf::from("."))
+        android_dir(AndroidDir::Cache)
     }
-    #[cfg(not(any(windows, target_os = "ios", target_os = "android")))]
+    #[cfg(not(target_os = "android"))]
     {
-        home_dir().join(".cache")
+        if let Some(p) = env_dir("XDG_CACHE_HOME") {
+            return p;
+        }
+        #[cfg(any(windows, target_os = "ios"))]
+        {
+            dirs::cache_dir().unwrap_or_else(|| PathBuf::from("."))
+        }
+        #[cfg(not(any(windows, target_os = "ios")))]
+        {
+            home_dir().join(".cache")
+        }
     }
 }
 
@@ -52,16 +170,23 @@ pub fn agentero_config_dir() -> PathBuf {
 
 /// Resolve XDG data home (`$XDG_DATA_HOME` or platform default).
 pub fn xdg_data_home() -> PathBuf {
-    if let Some(p) = env_dir("XDG_DATA_HOME") {
-        return p;
-    }
-    #[cfg(any(windows, target_os = "ios", target_os = "android"))]
+    #[cfg(target_os = "android")]
     {
-        dirs::data_dir().unwrap_or_else(|| PathBuf::from("."))
+        android_dir(AndroidDir::Data)
     }
-    #[cfg(not(any(windows, target_os = "ios", target_os = "android")))]
+    #[cfg(not(target_os = "android"))]
     {
-        home_dir().join(".local").join("share")
+        if let Some(p) = env_dir("XDG_DATA_HOME") {
+            return p;
+        }
+        #[cfg(any(windows, target_os = "ios"))]
+        {
+            dirs::data_dir().unwrap_or_else(|| PathBuf::from("."))
+        }
+        #[cfg(not(any(windows, target_os = "ios")))]
+        {
+            home_dir().join(".local").join("share")
+        }
     }
 }
 
@@ -131,7 +256,7 @@ pub fn bridge_config_dir() -> PathBuf {
 /// subdirectory of the OS temp dir. If both locations fail, return an error
 /// rather than use the process cwd or the whole temp directory.
 pub fn agent_scratch_dir() -> std::io::Result<PathBuf> {
-    agent_scratch_dir_in(&agentero_data_dir(), &std::env::temp_dir())
+    agent_scratch_dir_in(&agentero_data_dir(), &tempfile::env::temp_dir())
 }
 
 fn agent_scratch_dir_in(data_dir: &Path, temp_dir: &Path) -> std::io::Result<PathBuf> {
@@ -200,6 +325,7 @@ pub fn migrate_legacy_file(file_name: &str, target: &std::path::Path) {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn env_dir(key: &str) -> Option<PathBuf> {
     std::env::var_os(key)
         .filter(|v| !v.is_empty())
@@ -261,6 +387,34 @@ mod tests {
     fn data_dir_ends_with_agentero() {
         let p = agentero_data_dir();
         assert_eq!(p.file_name().and_then(|s| s.to_str()), Some("agentero"));
+    }
+
+    #[test]
+    fn android_package_parses_process_name() {
+        assert_eq!(
+            package_from_cmdline(b"com.poco_ai.agentero\0").as_deref(),
+            Some("com.poco_ai.agentero")
+        );
+        assert_eq!(
+            package_from_cmdline(b"com.poco_ai.agentero:worker\0").as_deref(),
+            Some("com.poco_ai.agentero")
+        );
+        assert_eq!(package_from_cmdline(b"/system/bin/app_process\0"), None);
+        assert_eq!(package_from_cmdline(b"\0"), None);
+    }
+
+    #[test]
+    fn android_fallback_is_always_absolute() {
+        let temp = std::env::temp_dir();
+        let with_package = android_fallback_dir(Some("com.poco_ai.agentero"), "cache", &temp);
+        assert_eq!(
+            with_package,
+            PathBuf::from("/data/user/0/com.poco_ai.agentero/cache")
+        );
+        assert!(with_package.has_root());
+        let without = android_fallback_dir(None, "files", &temp);
+        assert!(without.starts_with(&temp));
+        assert_ne!(without, PathBuf::from("./files"));
     }
 
     #[test]
