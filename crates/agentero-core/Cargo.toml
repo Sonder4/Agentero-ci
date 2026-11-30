@@ -60,6 +60,8 @@ futures-util = "0.3.33"
 # Cross-process sync-pass lock in `features::sync::lock` (desktop Host + CLI
 # on the same vault). flock / LockFileEx; no stale-lock recovery needed.
 fs2 = "0.4"
+# OAuth refresh-token storage.
+keyring = { version = "4.2", default-features = false, features = ["v1"] }
 
 [dev-dependencies]
 # `test-util` drives the paused clock in the MinerU shared-extract flight test
