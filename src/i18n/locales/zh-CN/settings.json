@@ -728,6 +728,21 @@
 		"errors": {
 			"noBuiltinKey": "当前构建未启用内置翻译。",
 			"unreachable": "无法连接翻译服务，请检查网络，或在翻译设置中更换服务。",
+			"unreachableReason": "无法连接翻译服务（{{reason}}）。请检查网络，或在翻译设置中更换服务后重试。",
+			"transport": {
+				"connect_timeout": "未能及时建立连接（DNS、TCP 或 TLS 阶段）",
+				"timeout": "已连接，但服务未及时响应",
+				"certificate": "服务证书无效或已过期",
+				"refused": "连接被拒绝",
+				"reset": "连接被重置",
+				"unreachable": "网络不可达",
+				"eof": "连接被关闭",
+				"dns": "域名解析失败",
+				"tls": "TLS 握手失败",
+				"proxy": "代理连接失败",
+				"connect": "连接失败",
+				"request": "请求失败"
+			},
 			"terminology": "当前服务未能保留专业术语，请切换翻译服务后重试。"
 		},
 		"targetLang": {
