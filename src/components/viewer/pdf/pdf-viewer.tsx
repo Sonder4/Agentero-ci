@@ -1796,7 +1796,10 @@ function PdfViewerInner({
 	// ⌥A toggles the reading view: 原文 ↔ 译文 (leaving 对照 closes its pane).
 	// Stopping a run stays on the meter.
 	const handleToggleTranslationView = useCallback(() => {
-		handleSelectViewMode(viewMode === "original" ? "translated" : "original");
+		handleSelectViewMode(
+			viewMode === "original" ? "translated" : "original",
+			"shortcut",
+		);
 	}, [handleSelectViewMode, viewMode]);
 
 	// A paper reopened in 译文 has no in-memory translation blocks yet: attach to
@@ -2691,7 +2694,7 @@ function PdfViewerInner({
 				// the view and fills the other missing blocks; an untranslated
 				// page still starts that page only.
 				if (pageHasTranslation) {
-					ensureLayoutTranslate({ completePending: true });
+					ensureLayoutTranslate({ completePending: true, source: "page-tag" });
 					return;
 				}
 			}
