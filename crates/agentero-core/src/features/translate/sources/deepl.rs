@@ -22,7 +22,7 @@ pub async fn translate_deepl(
 ) -> Result<String, AppError> {
     let key = super::required_api_key("DeepL", api_key)?;
     let url = super::optional_endpoint(base_url, "https://api-free.deepl.com", "/v2/translate");
-    let client = http::client(timeout)?;
+    let client = super::mt_client(timeout, http::USER_AGENT)?;
     let target_lang = deepl_target(target);
     let source_lang = if source == "auto" {
         None
@@ -40,7 +40,7 @@ pub async fn translate_deepl(
         })
         .send()
         .await
-        .map_err(|e| AppError::message(format!("DeepL request failed: {e}")))?;
+        .map_err(|e| super::send_error("DeepL", e))?;
     let (status, body) = super::read_body(resp).await?;
     if !status.is_success() {
         return Err(super::http_err(status, &body, "DeepL"));

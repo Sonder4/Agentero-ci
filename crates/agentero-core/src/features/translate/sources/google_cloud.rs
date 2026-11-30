@@ -27,7 +27,7 @@ pub async fn translate_google_cloud(
         "https://translation.googleapis.com",
         "/language/translate/v2",
     );
-    let client = http::client(timeout)?;
+    let client = super::mt_client(timeout, http::USER_AGENT)?;
     let resp = client
         .post(&url)
         .query(&[("key", key)])
@@ -44,7 +44,7 @@ pub async fn translate_google_cloud(
         })
         .send()
         .await
-        .map_err(|e| AppError::message(format!("Google Cloud Translate request failed: {e}")))?;
+        .map_err(|e| super::send_error("Google Cloud Translate", e))?;
     let (status, body) = super::read_body(resp).await?;
     if !status.is_success() {
         return Err(super::http_err(status, &body, "Google Cloud Translate"));
