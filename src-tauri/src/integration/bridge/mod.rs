@@ -4,6 +4,7 @@
 //! Host identity, pairing registry, and QR offer wire format; transport and RPC
 //! execution are layered on top in sibling modules.
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
 mod client;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub mod client_commands;
@@ -16,6 +17,7 @@ mod messages;
 mod protocol;
 mod relay;
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
 pub use client::{BridgeClientController, BridgeClientStatus};
 pub use crypto::SessionCipher;
 pub use host::{BridgeController, BridgeStatus, PairingRequest};

@@ -341,13 +341,16 @@ pub fn run() {
     }
 
     builder = builder.setup(move |app| {
-        #[cfg(target_os = "android")]
-        let bridge_client_dir = app.path().app_config_dir()?.join("bridge");
-        #[cfg(not(target_os = "android"))]
-        let bridge_client_dir = crate::core::paths::bridge_config_dir();
-        app.manage(crate::integration::bridge::BridgeClientController::new(
-            bridge_client_dir,
-        ));
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        {
+            #[cfg(target_os = "android")]
+            let bridge_client_dir = app.path().app_config_dir()?.join("bridge");
+            #[cfg(not(target_os = "android"))]
+            let bridge_client_dir = crate::core::paths::bridge_config_dir();
+            app.manage(crate::integration::bridge::BridgeClientController::new(
+                bridge_client_dir,
+            ));
+        }
         logging::init_error_timeline(app.handle());
         let setup = crate::core::log_util::OpTimer::start_with(
             "app_setup",
