@@ -187,6 +187,24 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
     #[cfg(not(target_os = "ios"))]
     {
         builder.invoke_handler(common_commands![
+            #[cfg(target_os = "android")]
+            crate::app::android_storage::android_storage_info,
+            #[cfg(target_os = "android")]
+            crate::app::android_storage::android_storage_request_permission,
+            #[cfg(target_os = "android")]
+            crate::app::android_storage::android_storage_open_settings,
+            #[cfg(target_os = "android")]
+            crate::app::android_storage::android_storage_ensure_shared_dir,
+            #[cfg(target_os = "android")]
+            crate::app::android_storage::android_storage_pick_tree,
+            #[cfg(target_os = "android")]
+            crate::app::android_storage::android_storage_import_tree,
+            #[cfg(target_os = "android")]
+            crate::app::android_storage::android_storage_copy_to_shared,
+            #[cfg(target_os = "android")]
+            crate::app::android_storage::android_storage_delete_private,
+            #[cfg(target_os = "android")]
+            crate::app::android_storage::android_storage_probe,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::integration::plugins::plugin_editor_state,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
