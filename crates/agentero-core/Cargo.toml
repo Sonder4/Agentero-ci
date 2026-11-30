@@ -63,6 +63,10 @@ fs2 = "0.4"
 # OAuth refresh-token storage.
 keyring = { version = "4.2", default-features = false, features = ["v1"] }
 
+[features]
+# Allow plain HTTP on loopback for OAuth integration tests.
+test-loopback-oauth = []
+
 [dev-dependencies]
 # `test-util` drives the paused clock in the MinerU shared-extract flight test
 # (moved here with the hosted layout engine).
