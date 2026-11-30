@@ -1,5 +1,8 @@
 //! Application assembly: plugins, managed state, setup, and event wiring.
 
+#[cfg(target_os = "android")]
+mod android_storage;
+
 #[cfg(any(test, feature = "bindings-export"))]
 pub(crate) mod bindings_test;
 // `pub(crate)`: the mirror-shape anti-drift tests live in the owning modules
@@ -232,6 +235,11 @@ pub fn run() {
                     .with_filter(|label| label == "main")
                     .build(),
             );
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        builder = builder.plugin(android_storage::init());
     }
 
     #[cfg(not(target_os = "android"))]
