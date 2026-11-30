@@ -100,6 +100,8 @@ fn parse_response(
         });
     }
 
+    ranks.sort_unstable_by(|left, right| left.system.cmp(&right.system));
+
     Ok(VenueMetrics {
         venue_name: venue.to_string(),
         identifiers: VenueIdentifiers::default(),
