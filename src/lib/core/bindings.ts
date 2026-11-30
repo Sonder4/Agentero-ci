@@ -703,7 +703,7 @@ export const commands = {
 	gdriveReportInsufficientScopes: (accountId: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_report_insufficient_scopes", { accountId })),
 	/**
 	 *  Browser sign-in. Omit both credentials to use the built-in client.
-	 * 
+	 *
 	 *  Only one authorization runs at a time: starting this again cancels the
 	 *  previous attempt (its listener closes and its wait returns `oauth_cancelled`)
 	 *  before a new loopback listener is bound.
@@ -718,11 +718,11 @@ export const commands = {
 	 *  the Vault-holding surfaces, same as [`local_vault`] does before it
 	 *  additionally checks Vault ownership for import/download.
 	 */
-	gdriveList: (accountId: string, folderId: string | null, search: string | null, pageToken: string | null, scope: 
+	gdriveList: (accountId: string, folderId: string | null, search: string | null, pageToken: string | null, scope:
 /**  The account's own My Drive, from its root folder. */
-"myDrive" | 
+"myDrive" |
 /**  Files and folders other people shared with the account. */
-"sharedWithMe" | 
+"sharedWithMe" |
 /**  The shared drives the account belongs to, listed as folders. */
 "sharedDrives" | null) => typedError<DrivePage, string>(__TAURI_INVOKE("gdrive_list", { accountId, folderId, search, pageToken, scope })),
 	gdriveImport: (vaultPath: string, accountId: string, fileId: string) => typedError<string, string>(__TAURI_INVOKE("gdrive_import", { vaultPath, accountId, fileId })),
@@ -3563,19 +3563,19 @@ export type DriveAccount = {
 };
 
 /**  Why an account stopped working. `None` while connected. */
-export type DriveExpiredReason = 
+export type DriveExpiredReason =
 /**
  *  The provider rejected the grant (`invalid_grant`): revoked, expired, or
  *  the account password changed.
  */
-"grantRejected" | 
+"grantRejected" |
 /**
  *  The account was connected with a different OAuth client than the one in
  *  use now (e.g. own client → built-in). Its refresh token cannot be used.
  */
-"clientChanged" | 
+"clientChanged" |
 /**  No refresh token is stored for this account. */
-"missingToken" | 
+"missingToken" |
 /**
  *  The provider refused the OAuth client itself (`invalid_client` /
  *  `unauthorized_client`), e.g. a misconfigured or disabled built-in
@@ -3599,11 +3599,11 @@ export type DrivePage = {
  *  Where the browser starts while no folder is open. Folders and searches
  *  reach every drive the account can see, whichever entry they started from.
  */
-export type DriveScope = 
+export type DriveScope =
 /**  The account's own My Drive, from its root folder. */
-"myDrive" | 
+"myDrive" |
 /**  Files and folders other people shared with the account. */
-"sharedWithMe" | 
+"sharedWithMe" |
 /**  The shared drives the account belongs to, listed as folders. */
 "sharedDrives";
 
