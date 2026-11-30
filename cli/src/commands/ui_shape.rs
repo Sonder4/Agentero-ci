@@ -197,8 +197,8 @@ fn text<'a>(item: &'a Value, key: &str) -> &'a str {
     item.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-/// Same line format as the desktop's `ui actions` text output; state keys
-/// follow the parsed JSON order (sorted), not the desktop insertion order.
+/// Same line format as the desktop's `ui actions` text output, with state
+/// keys sorted independently of the JSON map's insertion order.
 fn action_lines(object: &Map<String, Value>) -> Vec<Value> {
     let mut lines = Vec::new();
     for shortcut in items(object, "shortcuts") {
@@ -244,8 +244,10 @@ fn describe_state(state: Option<&Value>) -> String {
     let Some(state) = state.and_then(Value::as_object).filter(|s| !s.is_empty()) else {
         return String::new();
     };
-    let parts: Vec<String> = state
-        .iter()
+    let mut entries: Vec<_> = state.iter().collect();
+    entries.sort_unstable_by_key(|(key, _)| *key);
+    let parts: Vec<String> = entries
+        .into_iter()
         .map(|(key, value)| match value {
             Value::Bool(true) => key.clone(),
             Value::Bool(false) => format!("not {key}"),
