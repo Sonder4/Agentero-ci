@@ -117,6 +117,30 @@ CLI 压缩包内部包含名为 `agentero`（Windows 为 `agentero.exe`）的可
 - 用户侧最低：Ubuntu **22.04+**（webkit2gtk 4.1）。20.04 不支持。
 - 用户文档：[`../usage/getting-started.md`](../usage/getting-started.md)（[#253](https://github.com/poco-ai/Agentero/issues/253)）。
 
+#### 在原生 Linux 本地打包和安装
+
+把项目克隆到 Linux 本地文件系统（例如 `~/src/Agentero`）。双系统可以从 Windows 的分区读取 Git bundle，再克隆到 Linux 分区，避免复用 Windows 的 `node_modules` 和 Cargo 产物。使用 Node.js 22、`package.json` 指定的 pnpm 版本和 Rust stable。Ubuntu 可以用以下命令安装构建依赖，并在项目根目录执行打包：
+
+```bash
+sudo apt update
+sudo apt install build-essential cmake curl file git pkg-config libssl-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
+corepack enable
+pnpm --version
+rustc --version
+node scripts/build-all.mjs --platforms linux --dry-run
+node scripts/build-all.mjs --platforms linux
+```
+
+首次打包需要联网下载依赖。脚本在当前 Linux 上调用 Tauri，使用独立的 `target/build-all-linux/`，并把 `.deb`、`.AppImage` 和包含 SHA-256 的 `manifest.json` 放入 `artifacts/latest/`。包的架构和系统库基线取决于打包环境。在较新的发行版上生成的安装包应优先在同一发行版或兼容环境使用。
+
+在同一架构的 Ubuntu 或 Debian 上安装 `.deb`：
+
+```bash
+sudo apt install ./artifacts/latest/Agentero_*_linux-*.deb
+```
+
+使用 AppImage 时，给文件添加执行权限后直接运行。需要在无 FUSE 的环境运行时，可以设置 `APPIMAGE_EXTRACT_AND_RUN=1`。
+
 ### 应用内更新签名
 
 Tauri Updater 的签名密钥与 Apple Developer ID 签名、公证凭据无关。应用内置的公钥位于 `src-tauri/tauri.conf.json`，私钥绝不能提交或写入本机项目配置。

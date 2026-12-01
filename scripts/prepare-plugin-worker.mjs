@@ -78,10 +78,11 @@ try {
 	process.exit(error.status || 1);
 }
 
+const targetDir = path.resolve(root, process.env.CARGO_TARGET_DIR || "target");
 const src =
 	triple === host
-		? path.join(root, "target", profile, binName)
-		: path.join(root, "target", triple, profile, binName);
+		? path.join(targetDir, profile, binName)
+		: path.join(targetDir, triple, profile, binName);
 if (!fs.existsSync(src)) {
 	console.error(`[prepare-plugin-worker] missing ${src}`);
 	process.exit(1);

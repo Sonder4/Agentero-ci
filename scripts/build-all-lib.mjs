@@ -942,6 +942,9 @@ async function buildWindows(ctx) {
 }
 
 async function buildLinux(ctx) {
+	if (process.platform === "linux") return buildLinuxNative(ctx);
+	if (process.platform !== "win32")
+		throw new Error("linux: build on Linux or on Windows with WSL");
 	const tools = runWsl(
 		"for t in cargo pnpm node tar; do command -v $t >/dev/null || echo missing:$t; done",
 		{ quiet: true },
@@ -1013,6 +1016,55 @@ ls "$B/out"`;
 	}
 	if (!staged.length) throw new Error("linux: no bundles produced");
 	return staged;
+}
+
+async function buildLinuxNative(ctx) {
+	const arch = { x64: ["amd64", "x86_64"], arm64: ["arm64", "aarch64"] }[
+		process.arch
+	];
+	if (!arch)
+		throw new Error(`linux: unsupported host architecture ${process.arch}`);
+	assertLocalPath(LINUX_TARGET);
+	const { env: signingEnv, updater } = updaterEnv();
+	const options = {
+		env: { ...signingEnv, CARGO_TARGET_DIR: LINUX_TARGET },
+		logFile: ctx.log("linux"),
+	};
+	const install = await run("pnpm", ["install", "--frozen-lockfile"], options);
+	if (!install.ok) throw buildError("linux dependencies", install);
+	const result = await run(
+		"pnpm",
+		[
+			"tauri",
+			"build",
+			"--bundles",
+			"deb,appimage",
+			...(updater ? [] : NO_UPDATER),
+		],
+		options,
+	);
+	if (!result.ok) throw buildError("linux", result);
+	return [
+		["deb", ".deb", arch[0]],
+		["appimage", ".AppImage", arch[1]],
+	].map(([bundle, extension, targetArch]) => {
+		const dir = path.join(LINUX_TARGET, "release", "bundle", bundle);
+		const files = fs
+			.readdirSync(dir)
+			.filter(
+				(name) => name.includes(`_${ctx.version}_`) && name.endsWith(extension),
+			);
+		if (files.length !== 1)
+			throw new Error(
+				`linux: expected one ${extension} for version ${ctx.version}`,
+			);
+		return stage(
+			ctx,
+			path.join(dir, files[0]),
+			`Agentero_${ctx.tag}_linux-${targetArch}${extension}`,
+			"linux",
+		);
+	});
 }
 
 async function buildAndroid(ctx) {
