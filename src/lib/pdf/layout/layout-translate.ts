@@ -1369,8 +1369,7 @@ async function runLayoutRegionTranslatePass(options: LayoutRegionRunOptions) {
 				pageOf(batch[0] as SentenceUnit),
 			);
 		} catch (error) {
-			if (!batch.some((unit) => canRecoverProtectedResponse(unit, error)))
-				throw error;
+			if (signal?.aborted || !isMissingTranslationResponse(error)) throw error;
 			await translateIndividually(batch);
 			return;
 		}

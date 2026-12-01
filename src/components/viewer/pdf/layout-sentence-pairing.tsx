@@ -22,7 +22,6 @@ import {
 	suppressLayoutSentenceHover,
 	syncLayoutSentencePointer,
 } from "@/components/viewer/pdf/layout-sentence-hover";
-import { MOTION_MS, prefersReducedMotion } from "@/lib/core/motion";
 import {
 	LAYOUT_REGION_CLICK_MOVE_TOLERANCE_PX,
 	layoutSentenceScope,
@@ -37,9 +36,6 @@ import {
 } from "@/lib/pdf/layout/visible-selection-rects";
 import { linkPreviewDragActive } from "@/lib/pdf/link-preview-drag";
 import { synctexHoverSupersedes } from "@/lib/tex/synctex-boxes";
-
-/** Kept in sync with `--motion-duration-micro` in index.css. */
-const SENTENCE_BAND_FADE_MS = MOTION_MS.micro;
 
 function spanFromTarget(
 	event: PointerEvent,
@@ -237,45 +233,6 @@ export function PdfSentenceHighlight({
 		const layer = ref.current;
 		const shell = layer?.parentElement;
 		if (!layer || !shell) return;
-		let paintedKey: string | null = null;
-		let hideTimer = 0;
-		const fadeTimers = new Set<number>();
-
-		/** Bands of the current sentence; `is-leaving` ones are already fading. */
-		const liveBands = () =>
-			Array.from(layer.children).filter(
-				(node): node is HTMLElement =>
-					node instanceof HTMLElement && !node.classList.contains("is-leaving"),
-			);
-
-		/** Fade the previous sentence out under the new one, never delaying it. */
-		const retireBands = (nodes: readonly HTMLElement[]) => {
-			if (nodes.length > 0) {
-				if (prefersReducedMotion()) {
-					for (const node of nodes) node.remove();
-				} else {
-					for (const node of nodes) node.classList.add("is-leaving");
-					const timer = window.setTimeout(() => {
-						fadeTimers.delete(timer);
-						for (const node of nodes) node.remove();
-					}, SENTENCE_BAND_FADE_MS);
-					fadeTimers.add(timer);
-				}
-			}
-			window.clearTimeout(hideTimer);
-			hideTimer = window.setTimeout(() => {
-				hideTimer = 0;
-				if (liveBands().length > 0) return;
-				layer.classList.remove("is-on");
-			}, SENTENCE_BAND_FADE_MS);
-		};
-
-		const clear = () => {
-			if (paintedKey === null && !layer.classList.contains("is-on")) return;
-			paintedKey = null;
-			layer.classList.remove("is-held");
-			retireBands(liveBands());
-		};
 		const paint = () => {
 			const action = layoutElementActionStore.getState().action;
 			const current = action ? action.sentence : layoutSentenceHover();
@@ -289,11 +246,11 @@ export function PdfSentenceHighlight({
 			// The translated side keeps its native DOM selection tint; the source
 			// PDF has no DOM text, so this layer owns its held sentence band.
 			if (!mine || (!action && !source && selectedDocument === docId)) {
-				clear();
+				if (layer.firstChild) layer.replaceChildren();
 				return;
 			}
 			if (!mine.members.some((member) => member.pageIndex === pageIndex)) {
-				clear();
+				if (layer.firstChild) layer.replaceChildren();
 				return;
 			}
 			const box = shell.getBoundingClientRect();
@@ -307,7 +264,6 @@ export function PdfSentenceHighlight({
 				sourceGeometry = false,
 			) => {
 				const band = document.createElement("span");
-				band.className = "pdf-sentence-band";
 				if (sourceGeometry) band.dataset.sourceGeometry = "";
 				Object.assign(band.style, {
 					left: `${x * 100}%`,
@@ -367,30 +323,9 @@ export function PdfSentenceHighlight({
 					}
 				}
 			}
-			if (!content.childElementCount) {
-				clear();
-				return;
-			}
-			// Crossfade: the new sentence paints on the same frame under the
-			// pointer, while the previous one fades out beneath it. Fading the old
-			// one out *before* showing the next dropped every block the pointer
-			// crossed during that fade.
-			const sameSentence = paintedKey === mine.key;
-			const previous = liveBands();
-			if (sameSentence) {
-				// Zoom / resize on the same sentence: replace without a fade.
-				for (const node of previous) node.remove();
-			} else {
-				retireBands(previous);
-			}
-			window.clearTimeout(hideTimer);
-			hideTimer = 0;
-			paintedKey = mine.key;
-			// A hovered sentence is a light wash, a pinned one a denser wash; the
-			// weights live in index.css so no caller sets an opacity (see there).
-			layer.classList.toggle("is-held", Boolean(selectedDocument));
-			layer.append(content);
-			layer.classList.add("is-on");
+			// Paint only the current target. Retiring bands can overlap it as the
+			// pointer moves across lines, and page-sized opacity forces recompositing.
+			layer.replaceChildren(content);
 		};
 		const unsubscribe = subscribeLayoutSentenceHover(paint);
 		const unsubscribeAction = layoutElementActionStore.subscribe(paint);
@@ -402,10 +337,7 @@ export function PdfSentenceHighlight({
 			unsubscribe();
 			unsubscribeAction();
 			observer?.disconnect();
-			window.clearTimeout(hideTimer);
-			for (const timer of fadeTimers) window.clearTimeout(timer);
 			layer.replaceChildren();
-			layer.classList.remove("is-on", "is-held");
 		};
 	}, [docId, pageIndex, source]);
 	return (

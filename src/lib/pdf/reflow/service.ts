@@ -134,7 +134,9 @@ export async function prepareReflowItems(
 	// so the figure-text setting is applied in one place.
 	return excludeFigureText(
 		prepared.filter(
-			(item) => !isInsidePreservedRegion(item, regions, preserved),
+			(item) =>
+				item.source.trim() &&
+				!isInsidePreservedRegion(item, regions, preserved),
 		),
 		regions,
 		loadSettings().translate.translateFigureText,

@@ -214,7 +214,7 @@ export const LayoutElementSelectionLayer = memo(
 
 			const syncHot = () => {
 				const next = pinnedId() ?? hoveredId;
-				if (next === paintedId) return;
+				if (next === paintedId) return false;
 				if (paintedId) {
 					const previous = elementOf(paintedId);
 					previous?.classList.remove("is-hot");
@@ -222,10 +222,10 @@ export const LayoutElementSelectionLayer = memo(
 				}
 				if (next) elementOf(next)?.classList.add("is-hot");
 				paintedId = next;
+				return true;
 			};
 
 			let marked: HTMLElement[] = [];
-			let fadeTimer = 0;
 			const washOf = () => washRef.current;
 
 			const paintSentence = () => {
@@ -263,13 +263,8 @@ export const LayoutElementSelectionLayer = memo(
 								height,
 							);
 					if (rects.length === 0) {
-						wash.classList.remove("is-on");
-						window.clearTimeout(fadeTimer);
-						fadeTimer = window.setTimeout(() => {
-							if (!wash.classList.contains("is-on")) wash.replaceChildren();
-						}, 80);
+						if (wash.firstChild) wash.replaceChildren();
 					} else {
-						window.clearTimeout(fadeTimer);
 						wash.replaceChildren(
 							...rects.map((rect) => {
 								const node = document.createElement("span");
@@ -280,7 +275,6 @@ export const LayoutElementSelectionLayer = memo(
 								return node;
 							}),
 						);
-						wash.classList.add("is-on");
 					}
 				}
 				const host = paintedId ? elementOf(paintedId) : null;
@@ -371,29 +365,34 @@ export const LayoutElementSelectionLayer = memo(
 					lastClient = null;
 					hoveredId = null;
 					syncHot();
-					clearLayoutSentenceHover();
+					if (!sentencePairing) clearLayoutSentenceHover();
 					return;
 				}
 				if (textDragOwns(shell, event, origin)) {
 					lastClient = null;
 					hoveredId = null;
 					syncHot();
-					suppressLayoutSentenceHover();
+					if (!sentencePairing) suppressLayoutSentenceHover();
 					return;
 				}
-				releaseLayoutSentenceHover();
+				if (!sentencePairing) releaseLayoutSentenceHover();
 				const located = regionAlongMove(event.clientX, event.clientY, target);
 				lastClient = { x: event.clientX, y: event.clientY };
 				if (!located) {
 					hoveredId = null;
 					syncHot();
-					clearLayoutSentenceHover();
+					if (!sentencePairing) clearLayoutSentenceHover();
 					return;
 				}
 				const { region: hit, point } = located;
 				hoveredId = hit.id;
-				syncHot();
-				if (sentencePairing) return;
+				const frameChanged = syncHot();
+				// The viewer-wide listener owns the paired hover. This layer only
+				// updates the element frame so its hit testing cannot clear the pair.
+				if (sentencePairing) {
+					if (frameChanged) paintSentence();
+					return;
+				}
 				if (!isLayoutElementTextKind(hit.kind)) {
 					clearLayoutSentenceHover();
 					return;
@@ -483,7 +482,7 @@ export const LayoutElementSelectionLayer = memo(
 				lastClient = null;
 				hoveredId = null;
 				syncHot();
-				clearLayoutSentenceHover();
+				if (!sentencePairing) clearLayoutSentenceHover();
 			};
 
 			shell.addEventListener("pointermove", onMove);
@@ -506,7 +505,6 @@ export const LayoutElementSelectionLayer = memo(
 				unsubscribeAction();
 				unsubscribeSentence();
 				paintSentenceRef.current = () => undefined;
-				window.clearTimeout(fadeTimer);
 				for (const node of marked) node.removeAttribute("data-sentence-hot");
 				washOf()?.replaceChildren();
 				if (raf) cancelAnimationFrame(raf);
@@ -515,7 +513,11 @@ export const LayoutElementSelectionLayer = memo(
 					previous?.classList.remove("is-hot", "has-sentence");
 				}
 				const current = layoutSentenceHover();
-				if (current?.docId === docId && current.pageIndex === pageIndex) {
+				if (
+					!sentencePairing &&
+					current?.docId === docId &&
+					current.pageIndex === pageIndex
+				) {
 					clearLayoutSentenceHover();
 				}
 			};
