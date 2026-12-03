@@ -24,6 +24,71 @@ fn terminal_exit(mut args: impl Iterator<Item = OsString>) -> Option<ExitCode> {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn raise_webkit_file_limit() -> std::io::Result<()> {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let soft_limit = limit.rlim_max.min(8192);
+    if soft_limit > limit.rlim_cur {
+        limit.rlim_cur = soft_limit;
+        if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn configure_webkit_buffer_transport() {
+    if !std::path::Path::new("/sys/module/nvidia").is_dir()
+        || !std::fs::read_to_string("/etc/os-release").is_ok_and(|release| {
+            release
+                .lines()
+                .filter_map(|line| line.strip_prefix("ID="))
+                .any(|id| id.trim_matches('"') == "ubuntu")
+        })
+    {
+        return;
+    }
+
+    const TRANSPORT_OVERRIDES: [&str; 3] = [
+        "WEBKIT_FORCE_DMABUF_RENDERER",
+        "WEBKIT_DMABUF_RENDERER_FORCE_SHM",
+        "WEBKIT_DISABLE_DMABUF_RENDERER",
+    ];
+    if TRANSPORT_OVERRIDES
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+    {
+        return;
+    }
+
+    let version = unsafe {
+        (
+            webkit2gtk::ffi::webkit_get_major_version(),
+            webkit2gtk::ffi::webkit_get_minor_version(),
+        )
+    };
+    if version == (2, 50) {
+        std::env::set_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
+        std::env::set_var("WEBKIT_FORCE_DMABUF_RENDERER", "1");
+        const MESA_EGL_VENDOR: &str = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
+        if std::env::var_os("WAYLAND_DISPLAY").is_some()
+            && std::env::var_os("__EGL_VENDOR_LIBRARY_FILENAMES").is_none()
+            && std::env::var_os("LIBGL_ALWAYS_SOFTWARE").is_none()
+            && std::path::Path::new(MESA_EGL_VENDOR).is_file()
+        {
+            std::env::set_var("__EGL_VENDOR_LIBRARY_FILENAMES", MESA_EGL_VENDOR);
+            std::env::set_var("LIBGL_ALWAYS_SOFTWARE", "1");
+        }
+    }
+}
+
 fn main() -> ExitCode {
     if let Some(status) = terminal_exit(std::env::args_os().skip(1)) {
         return status;
@@ -49,6 +114,13 @@ fn main() -> ExitCode {
     }
     if let Some(status) = agentero_lib::try_run_diagnostics_query() {
         std::process::exit(status);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Err(error) = raise_webkit_file_limit() {
+            eprintln!("Could not raise WebKit file descriptor limit: {error}");
+        }
+        configure_webkit_buffer_transport();
     }
     agentero_lib::run();
     ExitCode::SUCCESS

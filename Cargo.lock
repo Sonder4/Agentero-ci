@@ -124,7 +124,7 @@ dependencies = [
 
 [[package]]
 name = "agentero"
-version = "0.16.14"
+version = "0.16.15"
 dependencies = [
  "agent-client-protocol",
  "agentero-bridge",
@@ -148,6 +148,7 @@ dependencies = [
  "hayagriva",
  "hex",
  "htmd",
+ "libc",
  "log",
  "notify-debouncer-full",
  "objc2-app-kit",
@@ -206,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-bridge"
-version = "0.16.14"
+version = "0.16.15"
 dependencies = [
  "agentero-core",
  "base64 0.22.1",
@@ -231,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-cli"
-version = "0.16.14"
+version = "0.16.15"
 dependencies = [
  "agentero-core",
  "agentero-mcp",
@@ -259,7 +260,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-core"
-version = "0.16.14"
+version = "0.16.15"
 dependencies = [
  "aes 0.8.4",
  "agentero-core",
@@ -309,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-mcp"
-version = "0.16.14"
+version = "0.16.15"
 dependencies = [
  "agentero-core",
  "agentero-plugin-host",
@@ -343,7 +344,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-plugin-service"
-version = "0.16.14"
+version = "0.16.15"
 dependencies = [
  "agentero-core",
  "agentero-plugin-host",

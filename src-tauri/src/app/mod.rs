@@ -396,6 +396,10 @@ pub fn run() {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         crate::integration::bridge::install_client(app)?;
         logging::init_error_timeline(app.handle());
+        #[cfg(target_os = "linux")]
+        if let Some(main) = app.get_webview("main") {
+            window::webkit_recovery::install(&main)?;
+        }
         let setup = crate::core::log_util::OpTimer::start_with(
             "app_setup",
             format!("since_run_ms={}", run_start.elapsed().as_millis()),
