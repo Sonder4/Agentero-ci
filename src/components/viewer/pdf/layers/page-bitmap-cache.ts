@@ -94,3 +94,4 @@ export function createPageBitmapCache(
 }
 
 export const pageBitmapCache = createPageBitmapCache();
+export const pagePreviewCache = createPageBitmapCache(96, 48 * 1024 * 1024);

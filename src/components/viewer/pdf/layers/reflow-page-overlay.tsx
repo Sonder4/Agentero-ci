@@ -199,15 +199,29 @@ export function ReflowPageOverlay({
 				) : null}
 				{renderDocumentId ? (
 					<div ref={renderRef} className="absolute inset-0">
+						{preview ? null : (
+							<AgenteroRenderLayer
+								pageRef={renderRef}
+								documentId={renderDocumentId}
+								pageIndex={pageIndex}
+								preview
+								className={cn(
+									"absolute inset-0",
+									tone === "dark" && PDF_PAGE_RASTER_DARK_CLASS,
+								)}
+							/>
+						)}
 						<AgenteroRenderLayer
 							key={renderDocumentId}
 							pageRef={renderRef}
 							documentId={renderDocumentId}
 							pageIndex={pageIndex}
 							scale={zoom}
-							className={
-								tone === "dark" ? PDF_PAGE_RASTER_DARK_CLASS : undefined
-							}
+							settleMs={100}
+							className={cn(
+								"absolute inset-0",
+								tone === "dark" && PDF_PAGE_RASTER_DARK_CLASS,
+							)}
 						/>
 					</div>
 				) : null}

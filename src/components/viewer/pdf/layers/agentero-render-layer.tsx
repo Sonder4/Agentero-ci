@@ -11,11 +11,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { PDF_WORKER_SETTLE_MS } from "@/components/viewer/pdf/constants";
 import {
 	createPageBitmap,
 	type PageBitmap,
 	pageBitmapCache,
+	pagePreviewCache,
 } from "@/components/viewer/pdf/layers/page-bitmap-cache";
 
 type AgenteroRenderLayerProps = {
@@ -24,7 +24,8 @@ type AgenteroRenderLayerProps = {
 	pageIndex: number;
 	scale?: number;
 	dpr?: number;
-	deferUntilSettled?: boolean;
+	preview?: boolean;
+	settleMs?: number;
 	className?: string;
 	style?: CSSProperties;
 };
@@ -33,12 +34,14 @@ export function PdfPageBitmapCacheLifecycle() {
 	const { provides: documents } = useDocumentManagerCapability();
 	useEffect(() => {
 		if (!documents) return;
-		const unsubscribe = documents.onDocumentClosed((id) =>
-			pageBitmapCache.clear(documents, id),
-		);
+		const unsubscribe = documents.onDocumentClosed((id) => {
+			pageBitmapCache.clear(documents, id);
+			pagePreviewCache.clear(documents, id);
+		});
 		return () => {
 			unsubscribe();
 			pageBitmapCache.clear(documents);
+			pagePreviewCache.clear(documents);
 		};
 	}, [documents]);
 	return null;
@@ -62,12 +65,14 @@ export function AgenteroRenderLayer({
 	pageIndex,
 	scale: scaleOverride,
 	dpr: dprOverride,
-	deferUntilSettled = false,
+	preview = false,
+	settleMs = 0,
 	className,
 	style,
 }: AgenteroRenderLayerProps) {
 	const { provides: renderProvides } = useRenderCapability();
 	const { provides: documents } = useDocumentManagerCapability();
+	const bitmapCache = preview ? pagePreviewCache : pageBitmapCache;
 	const documentState = useDocumentState(documentId);
 	const [image, setImage] = useState<{
 		scope: object;
@@ -82,13 +87,15 @@ export function AgenteroRenderLayer({
 		return documentState.pageRefreshVersions[pageIndex] || 0;
 	}, [documentState, pageIndex]);
 	const actualScale = useMemo(() => {
+		if (preview) return 0.5;
 		if (scaleOverride !== undefined) return scaleOverride;
 		return documentState?.scale ?? 1;
-	}, [scaleOverride, documentState?.scale]);
+	}, [preview, scaleOverride, documentState?.scale]);
 	const actualDpr = useMemo(() => {
+		if (preview) return 1;
 		if (dprOverride !== undefined) return dprOverride;
 		return window.devicePixelRatio;
-	}, [dprOverride]);
+	}, [preview, dprOverride]);
 	const rotation = useMemo(
 		() => pdfPageRenderRotation(documentState, pageIndex),
 		[documentState, pageIndex],
@@ -98,18 +105,21 @@ export function AgenteroRenderLayer({
 	// state; the static per-page preview stays visible until then.
 	const loadedDocument =
 		documentState?.status === "loaded" ? documentState.document : null;
+	const pageRevision = `|${rotation}|${refreshVersion}`;
+	const renderKey = `${actualScale}|${actualDpr}${pageRevision}`;
 
 	useLayoutEffect(() => {
 		const cached =
-			documents && pageBitmapCache.get(documents, documentId, pageIndex);
+			documents && bitmapCache.get(documents, documentId, pageIndex);
 		setImage(cached ? { ...cached, pageIndex } : null);
-	}, [documents, documentId, pageIndex]);
+	}, [bitmapCache, documents, documentId, pageIndex]);
 
 	const displayedBitmap =
 		loadedDocument &&
 		image?.scope === documents &&
 		image?.documentId === documentId &&
-		image.pageIndex === pageIndex
+		image.pageIndex === pageIndex &&
+		image.key.endsWith(pageRevision)
 			? image.bitmap
 			: null;
 	useLayoutEffect(() => {
@@ -120,60 +130,66 @@ export function AgenteroRenderLayer({
 		return release;
 	}, [displayedBitmap]);
 
-	// Scroller mounts buffer pages too. Their CRITICAL full-page renders would
-	// queue ahead of visible HIGH-priority tiles and user-requested crops.
-	const [visible, setVisible] = useState(false);
+	const [shouldRender, setShouldRender] = useState(false);
 	useEffect(() => {
 		const page = pageRef.current;
 		if (!page) return;
 		if (typeof IntersectionObserver === "undefined") {
-			setVisible(true);
+			setShouldRender(true);
 			return;
 		}
+		const viewport = page.closest("[data-pdf-viewport]");
+		const rootMargin = preview && viewport ? "175%" : "0px";
 		let timer: number | undefined;
-		const observer = new IntersectionObserver((entries) => {
+		let intersects = false;
+		const update = () => {
 			window.clearTimeout(timer);
-			const intersects = entries.some((entry) => entry.isIntersecting);
-			if (intersects && deferUntilSettled) {
-				timer = window.setTimeout(() => setVisible(true), PDF_WORKER_SETTLE_MS);
+			if (intersects && settleMs) {
+				setShouldRender(false);
+				timer = window.setTimeout(() => setShouldRender(true), settleMs);
 			} else {
-				setVisible(intersects);
+				setShouldRender(intersects);
 			}
-		});
+		};
+		const observer = new IntersectionObserver(
+			(entries) => {
+				intersects = entries.at(-1)?.isIntersecting ?? false;
+				update();
+			},
+			{ root: viewport, rootMargin },
+		);
 		observer.observe(page);
+		if (settleMs)
+			viewport?.addEventListener("scroll", update, { passive: true });
 		return () => {
+			if (settleMs) viewport?.removeEventListener("scroll", update);
 			window.clearTimeout(timer);
 			observer.disconnect();
 		};
-	}, [pageRef, deferUntilSettled]);
+	}, [pageRef, preview, settleMs]);
 
-	const renderKey = `${actualScale}|${actualDpr}|${rotation}|${refreshVersion}`;
 	const displayedKey = displayedBitmap ? image?.key : undefined;
 
 	useEffect(() => {
 		if (
 			!renderProvides ||
 			!documents ||
-			!visible ||
+			!shouldRender ||
 			!loadedDocument ||
 			displayedKey === renderKey
 		)
 			return;
-		const cached = pageBitmapCache.get(documents, documentId, pageIndex);
+		const cached = bitmapCache.get(documents, documentId, pageIndex);
 		if (cached?.key === renderKey) {
 			setImage({ ...cached, pageIndex });
 			return;
 		}
-		let settled = false;
-		let cancelled = false;
 		const task = renderProvides.forDocument(documentId).renderPage({
 			pageIndex,
-			options: {
-				scaleFactor: actualScale,
-				dpr: actualDpr,
-				rotation,
-			},
+			options: { scaleFactor: actualScale, dpr: actualDpr, rotation },
 		});
+		let settled = false;
+		let cancelled = false;
 		task.wait((blob) => {
 			settled = true;
 			if (cancelled || documents.getDocument(documentId) !== loadedDocument)
@@ -184,7 +200,7 @@ export function AgenteroRenderLayer({
 				key: renderKey,
 				bitmap: createPageBitmap(blob),
 			};
-			pageBitmapCache.store(next, pageIndex);
+			bitmapCache.store(next, pageIndex);
 			setImage({ ...next, pageIndex });
 		}, ignore);
 		return () => {
@@ -205,8 +221,9 @@ export function AgenteroRenderLayer({
 		documents,
 		renderKey,
 		displayedKey,
-		visible,
+		shouldRender,
 		loadedDocument,
+		bitmapCache,
 	]);
 
 	if (!displayedBitmap) return null;

@@ -1089,19 +1089,12 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 
 	const paperRaster = (
 		<div className="absolute inset-0 isolate">
-			{/*
-			 * Dual-pane translation already paints tiles, and the whole-page base
-			 * coat is a second PDFium job on the shared worker. The page shell
-			 * covers the gap until those tiles arrive.
-			 */}
 			{mode.translationOnly ? null : (
 				<AgenteroRenderLayer
 					pageRef={pageShellRef}
 					documentId={docId}
 					pageIndex={pageIndex}
-					scale={1}
-					dpr={1}
-					deferUntilSettled
+					preview
 					className={pdfDark ? PDF_PAGE_RASTER_DARK_CLASS : undefined}
 					style={PAGE_LAYER_STYLE}
 				/>
