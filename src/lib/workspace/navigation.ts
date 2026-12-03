@@ -1037,19 +1037,7 @@ export function hydratePlaceholderTabs(tabIds: readonly string[]): void {
 							: res.error,
 					);
 				}
-				const patch = patchFromTabResources(res, current);
-				updateTab(id, patch);
-				// A restored paper body hydrates after its NOTES panel was
-				// pruned from the layout — open the companion now, otherwise
-				// the first click shows the PDF without notes beside it.
-				if (
-					res.kind === "paper" &&
-					(patch.mode === "pdf" || patch.mode === "html") &&
-					res.notesPath &&
-					loadSettings().autoOpenPaperNotes
-				) {
-					openNotesForPaper(id, patch, tab.path);
-				}
+				updateTab(id, patchFromTabResources(res, current));
 			} finally {
 				placeholderLoads.delete(id);
 			}

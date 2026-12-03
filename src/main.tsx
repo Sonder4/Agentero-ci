@@ -62,13 +62,11 @@ const isSettingsWindow = windowKind === "settings";
 const isFeatureWindow = windowKind === "feature";
 const isDocWindow = windowKind === "doc";
 
-const loadSelectionChatPopover = () =>
-	import("@/components/selection/selection-chat-popover");
-const PhoneSelectionChatPopover = lazy<() => React.ReactNode>(() =>
-	loadSelectionChatPopover()
+const SelectionChatPopover = lazy<() => React.ReactNode>(() =>
+	import("@/components/selection/selection-chat-popover")
 		.then(({ SelectionChatPopover }) => ({ default: SelectionChatPopover }))
 		.catch((error) => {
-			logger.warn("phone selection popover failed to load", {
+			logger.warn("selection popover failed to load", {
 				error: errorText(error),
 			});
 			return { default: () => null };
@@ -183,11 +181,6 @@ async function boot() {
 
 	const usePhoneLayout =
 		!isFeatureWindow && !isDocWindow && isMobileApp() && !isTabletWorkspace();
-	// The phone shell can show pairing or the library while its selection UI loads.
-	const SelectionChatPopover = usePhoneLayout
-		? PhoneSelectionChatPopover
-		: (await loadSelectionChatPopover()).SelectionChatPopover;
-	if (!usePhoneLayout) bootStage("selection-popover-module");
 
 	if (isFeatureWindow) {
 		const { FeatureWindowRoot } = await import(
@@ -205,7 +198,9 @@ async function boot() {
 								<FeatureWindowRoot />
 								<DesktopUiActionListener />
 							</HintModeProvider>
-							<SelectionChatPopover />
+							<Suspense fallback={null}>
+								<SelectionChatPopover />
+							</Suspense>
 							<Toaster />
 						</TooltipProvider>
 					</AppThemeProvider>
@@ -242,7 +237,9 @@ async function boot() {
 										<DocWindowRoot />
 										<DesktopUiActionListener />
 									</HintModeProvider>
-									<SelectionChatPopover />
+									<Suspense fallback={null}>
+										<SelectionChatPopover />
+									</Suspense>
 									<Toaster />
 								</TooltipProvider>
 							</AppThemeProvider>
