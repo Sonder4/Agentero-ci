@@ -11,6 +11,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { PDF_WORKER_SETTLE_MS } from "@/components/viewer/pdf/constants";
 import {
 	createPageBitmap,
 	type PageBitmap,
@@ -23,6 +24,7 @@ type AgenteroRenderLayerProps = {
 	pageIndex: number;
 	scale?: number;
 	dpr?: number;
+	deferUntilSettled?: boolean;
 	className?: string;
 	style?: CSSProperties;
 };
@@ -60,6 +62,7 @@ export function AgenteroRenderLayer({
 	pageIndex,
 	scale: scaleOverride,
 	dpr: dprOverride,
+	deferUntilSettled = false,
 	className,
 	style,
 }: AgenteroRenderLayerProps) {
@@ -127,12 +130,22 @@ export function AgenteroRenderLayer({
 			setVisible(true);
 			return;
 		}
+		let timer: number | undefined;
 		const observer = new IntersectionObserver((entries) => {
-			setVisible(entries.some((entry) => entry.isIntersecting));
+			window.clearTimeout(timer);
+			const intersects = entries.some((entry) => entry.isIntersecting);
+			if (intersects && deferUntilSettled) {
+				timer = window.setTimeout(() => setVisible(true), PDF_WORKER_SETTLE_MS);
+			} else {
+				setVisible(intersects);
+			}
 		});
 		observer.observe(page);
-		return () => observer.disconnect();
-	}, [pageRef]);
+		return () => {
+			window.clearTimeout(timer);
+			observer.disconnect();
+		};
+	}, [pageRef, deferUntilSettled]);
 
 	const renderKey = `${actualScale}|${actualDpr}|${rotation}|${refreshVersion}`;
 	const displayedKey = displayedBitmap ? image?.key : undefined;

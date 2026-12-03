@@ -1711,6 +1711,18 @@ export function usePdfLayoutTranslate({
 					});
 				return;
 			}
+			if (
+				job.status === "done" &&
+				job.scope === "document" &&
+				!job.reflowPageOnly &&
+				!reflowFinalFailed &&
+				sameLayoutTranslateCacheIdentity(
+					job.cacheKey,
+					currentLayoutTranslateCacheKey(),
+				)
+			) {
+				return;
+			}
 			if (!options?.restore)
 				logger.info("pdf.translate.start", {
 					result: "requested",
@@ -1719,7 +1731,7 @@ export function usePdfLayoutTranslate({
 				});
 			startLayoutTranslate(options);
 		},
-		[layoutRawRegions, startLayoutTranslate],
+		[layoutRawRegions, reflowFinalFailed, startLayoutTranslate],
 	);
 
 	/**

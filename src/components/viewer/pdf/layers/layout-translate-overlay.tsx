@@ -1042,7 +1042,7 @@ export const LayoutTranslateOverlay = memo(function LayoutTranslateOverlay({
 	);
 	const preview = items.find((item) => item.reflowPreview)?.reflowPreview;
 	const previewSources = items.find(
-		(item) => item.reflowPreview,
+		(item) => item.reflowPreviewSources,
 	)?.reflowPreviewSources;
 	const displayMatchesPreview =
 		!previewSources ||
@@ -1085,7 +1085,7 @@ export const LayoutTranslateOverlay = memo(function LayoutTranslateOverlay({
 				/>
 			))
 		: [];
-	if (preview || reflowDocumentId)
+	if (preview || (reflowDocumentId && displayMatchesPreview))
 		return (
 			<>
 				<ReflowPageOverlay

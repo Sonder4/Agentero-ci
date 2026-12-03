@@ -137,7 +137,7 @@ const NO_PAGES: ReadonlySet<number> = new Set();
  * preview) has not been painted yet.
  *
  * `items` must be the session-decorated items: `ReflowPreviewSession.decorate`
- * attaches `reflowPreview` to every block on a page once that page's preview is
+ * attaches page preview metadata after a raster or finished PDF is
  * published. `previewExpected` is the caller's gate — a cancelled run or a
  * failed final build must retract the loading state instead of leaving it up
  * forever.
@@ -161,7 +161,7 @@ export function layoutTranslatePagesAwaitingPreview(
 			page.translated = true;
 			if (item.reflow) page.reflow = true;
 		}
-		if (item.reflowPreview) page.preview = true;
+		if (item.reflowPreview || item.reflowPreviewSources) page.preview = true;
 		pages.set(item.pageIndex, page);
 	}
 	const awaiting = new Set<number>();

@@ -1101,6 +1101,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 					pageIndex={pageIndex}
 					scale={1}
 					dpr={1}
+					deferUntilSettled
 					className={pdfDark ? PDF_PAGE_RASTER_DARK_CLASS : undefined}
 					style={PAGE_LAYER_STYLE}
 				/>

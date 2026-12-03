@@ -33,8 +33,8 @@ type PageInput = {
 type Preview = {
 	key: string;
 	sourceKey: string;
-	url: string;
-	blob: Blob;
+	url: string | null;
+	blob: Blob | null;
 	layout: PageLayout;
 	items: LayoutTranslateItem[];
 	/** Output byte versions whose page contains this exact preview. */
@@ -258,7 +258,7 @@ export class ReflowPreviewSession {
 					sentences: displayed.sentences,
 					reflow: displayed.reflow,
 				}),
-				reflowPreview: preview?.url,
+				reflowPreview: preview?.url ?? undefined,
 				reflowLayout: preview?.layout.paragraphs.find((p) => p.id === item.id),
 				reflowPreviewSources: preview?.outputSources,
 			};
@@ -375,7 +375,7 @@ export class ReflowPreviewSession {
 		}
 		for (const [index, preview] of this.previews) {
 			if (this.inputs.get(index)?.sourceKey !== preview.sourceKey) {
-				URL.revokeObjectURL(preview.url);
+				if (preview.url) URL.revokeObjectURL(preview.url);
 				this.previews.delete(index);
 				this.dirty = true;
 			}
@@ -495,36 +495,18 @@ export class ReflowPreviewSession {
 						? null
 						: await this.cachedFinal(ir, translations, fonts, signal));
 				if (cached) {
-					if (warm) {
-						for (const page of cached.pages) {
-							const blob = warm.rasters.get(page.index);
-							if (blob) this.setPreview(page, blob, cached.bytes);
+					for (const page of cached.pages) {
+						if (page.paragraphs.length) {
+							this.setPreview(
+								page,
+								warm?.rasters.get(page.index) ?? null,
+								cached.bytes,
+							);
 						}
 					}
-					const target = await this.obtainBuild(signal);
-					let opened = false;
-					try {
-						await this.publish(
-							target.engine,
-							cached,
-							signal,
-							false,
-							undefined,
-							() => {
-								finish(cached.bytes, cached.pages);
-								opened = true;
-							},
-						);
-						if (cacheKey) this.rememberFinal(cacheKey, cached);
-						return;
-					} catch (error) {
-						signal.throwIfAborted();
-						logger.warn("pdf.reflow.buildCache preview failed", {
-							error: errorText(error),
-						});
-						// The display document can still render when only a fallback image failed.
-						if (opened) return;
-					}
+					finish(cached.bytes, cached.pages);
+					if (cacheKey) this.rememberFinal(cacheKey, cached);
+					return;
 				}
 				const target = await this.obtainBuild(signal);
 				const built = await logOp("pdf.reflow.final", undefined, () =>
@@ -567,12 +549,13 @@ export class ReflowPreviewSession {
 					);
 					finish(bytes, layouts);
 				} else {
+					const saved = this.saveFinal(ir, translations, fonts, built.bytes);
 					await this.publish(target.engine, built, signal, false, (ratio) =>
 						report(0.8 + ratio * 0.19),
 					);
 					finish(built.bytes, built.pages);
 					if (cacheKey) this.rememberFinal(cacheKey, built);
-					await this.saveFinal(ir, translations, fonts, built.bytes);
+					await saved;
 				}
 			});
 		}
@@ -587,7 +570,7 @@ export class ReflowPreviewSession {
 		for (const page of output.pages) {
 			if (!page.paragraphs.length) continue;
 			const preview = this.previews.get(page.index);
-			if (!preview?.outputSources.has(version)) continue;
+			if (!preview?.blob || !preview.outputSources.has(version)) continue;
 			if (size + preview.blob.size > RECENT_FINAL_MAX_BYTES) continue;
 			size += preview.blob.size;
 			rasters.set(page.index, preview.blob);
@@ -826,16 +809,12 @@ export class ReflowPreviewSession {
 		signal: AbortSignal,
 		single: boolean,
 		onProgress?: (ratio: number) => void,
-		onOpened?: () => void,
 	): Promise<void> {
 		signal.throwIfAborted();
 		const changed = built.pages.filter(
 			(page) => page.paragraphs.length && !this.previewMatches(page),
 		);
-		if (!changed.length) {
-			onOpened?.();
-			return;
-		}
+		if (!changed.length) return;
 		const preview = await engine
 			.openDocumentBuffer({
 				id: `reflow-preview-${crypto.randomUUID()}`,
@@ -844,7 +823,6 @@ export class ReflowPreviewSession {
 			.toPromise();
 		try {
 			signal.throwIfAborted();
-			onOpened?.();
 			for (const [pageIndex, page] of changed.entries()) {
 				signal.throwIfAborted();
 				const blob = await logOp(
@@ -859,7 +837,7 @@ export class ReflowPreviewSession {
 						),
 				);
 				signal.throwIfAborted();
-				this.setPreview(page, blob, onOpened ? built.bytes : undefined);
+				this.setPreview(page, blob);
 				this.notify();
 				onProgress?.((pageIndex + 1) / changed.length);
 			}
@@ -878,7 +856,11 @@ export class ReflowPreviewSession {
 		);
 	}
 
-	private setPreview(page: PageLayout, blob: Blob, output?: Uint8Array): void {
+	private setPreview(
+		page: PageLayout,
+		blob: Blob | null,
+		output?: Uint8Array,
+	): void {
 		const input = this.inputs.get(page.index);
 		if (!input) return;
 		const previous = this.previews.get(page.index);
@@ -888,12 +870,12 @@ export class ReflowPreviewSession {
 			key: input.key,
 			sourceKey: input.sourceKey,
 			outputSources,
-			url: URL.createObjectURL(blob),
+			url: blob ? URL.createObjectURL(blob) : null,
 			blob,
 			layout: page,
 			items: input.items,
 		});
-		if (previous) URL.revokeObjectURL(previous.url);
+		if (previous?.url) URL.revokeObjectURL(previous.url);
 		this.dirty = true;
 	}
 
@@ -939,7 +921,7 @@ export class ReflowPreviewSession {
 		for (const job of this.jobs.values()) job.abort.abort();
 		this.jobs.clear();
 		for (const preview of this.previews.values())
-			URL.revokeObjectURL(preview.url);
+			if (preview.url) URL.revokeObjectURL(preview.url);
 		this.previews.clear();
 		this.inputs.clear();
 		this.outputInputs.clear();

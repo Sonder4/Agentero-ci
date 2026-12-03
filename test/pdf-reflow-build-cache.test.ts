@@ -50,6 +50,14 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
 		disk.files.delete(path);
 		disk.mtimes.delete(path);
 	},
+	rename: async (from: string, to: string) => {
+		const bytes = disk.files.get(from);
+		if (!bytes) throw new Error(`missing ${from}`);
+		disk.files.set(to, bytes);
+		disk.mtimes.set(to, disk.mtimes.get(from) ?? 0);
+		disk.files.delete(from);
+		disk.mtimes.delete(from);
+	},
 	readDir: async (dir: string) =>
 		[...disk.files.keys()]
 			.filter((path) => path.startsWith(`${dir}/`))
@@ -76,6 +84,7 @@ const fontBytes = {
 	cjk: new Uint8Array([5]),
 	cjkBold: new Uint8Array([6]),
 };
+const cachedPdfBytes = new TextEncoder().encode("%PDF-1.7\n%%EOF\n");
 
 vi.mock("@/lib/pdf/reflow/fonts", () => ({
 	loadReflowFonts: vi.fn(async () => fontBytes),
@@ -202,17 +211,12 @@ describe("reflow build cache", () => {
 			],
 		};
 		const translations = new Map([["p0", "译文"]]);
-		await cache.writeFinal(
-			ir,
-			translations,
-			fontBytes,
-			new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e]),
-		);
+		await cache.writeFinal(ir, translations, fontBytes, cachedPdfBytes);
 		// The stored file is a plain PDF (openable), not a gzip container.
 		const stored = [...disk.files.values()][0];
 		expect(new TextDecoder().decode(stored?.slice(0, 5))).toBe("%PDF-");
 		expect(await cache.readFinal(ir, translations, fontBytes)).toEqual(
-			new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e]),
+			cachedPdfBytes,
 		);
 		expect(
 			await cache.readFinal(ir, new Map([["p0", "别的译文"]]), fontBytes),
@@ -268,7 +272,7 @@ describe("reflow build cache", () => {
 			documentWithOrder(["a", "b"]),
 			translations,
 			fontBytes,
-			new Uint8Array([1]),
+			cachedPdfBytes,
 		);
 		expect(
 			await cache.readFinal(
@@ -295,7 +299,7 @@ describe("reflow build cache", () => {
 			],
 		};
 		const translations = new Map([["p0", "译文"]]);
-		const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]);
+		const bytes = cachedPdfBytes;
 		await cache.writeFinal(ir, translations, fontBytes, bytes);
 		expect(disk.files.size).toBe(1);
 
@@ -322,12 +326,7 @@ describe("reflow build cache", () => {
 			],
 		};
 		const write = (t: string) =>
-			cache.writeFinal(
-				ir,
-				new Map([["p0", t]]),
-				fontBytes,
-				new Uint8Array([1]),
-			);
+			cache.writeFinal(ir, new Map([["p0", t]]), fontBytes, cachedPdfBytes);
 		await write("one");
 		await write("two");
 		const prefix = [...disk.files.keys()][0]?.match(
@@ -375,12 +374,11 @@ describe("reflow build cache", () => {
 		await vi.waitFor(() => expect(session.busy).toBe(false));
 		expect(buildPdf.fn).not.toHaveBeenCalled();
 		expect(cache.writeFinal).not.toHaveBeenCalled();
-		// Every page is repainted from the cached bytes, then the export
-		// output is published.
-		expect(render).toHaveBeenCalledTimes(2);
+		expect(render).not.toHaveBeenCalled();
 		expect(session.output).toEqual(new Uint8Array([9, 9]));
 		const decorated = session.decorate(items);
-		expect(decorated[0]?.reflowPreview).toBeTruthy();
+		expect(decorated[0]?.reflowPreview).toBeUndefined();
+		expect(decorated[0]?.reflowPreviewSources).toBeDefined();
 		expect(decorated[0]?.reflowLayout?.id).toBe("p0");
 		expect(decorated[1]?.reflowLayout?.id).toBe("p1");
 	});

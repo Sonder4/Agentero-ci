@@ -15,7 +15,7 @@ export const TRANSLATION_SPINNER_SIZE = 12;
 /** Paragraph fragments that are all translated and still wait for the page raster. */
 function awaitingPagePreview(group: readonly LayoutTranslateItem[]): boolean {
 	return (
-		group.every((item) => !item.reflowPreview) &&
+		group.every((item) => !item.reflowPreview && !item.reflowPreviewSources) &&
 		group.some(
 			(item) =>
 				item.status === "done" &&

@@ -10,9 +10,8 @@
  * cached: each embeds the full CJK font pair, so caching them would cost
  * ~20 MB per page for a marginal win over the single final entry.
  *
- * The file is named by a SHA-256 content key and re-read through
- * `pdf-lib.load`, which validates PDF structure. A truncated or corrupt file
- * simply fails the load and the caller rebuilds.
+ * A SHA-256 content key identifies each file. Publish completed writes by
+ * renaming a sibling temporary file so readers never see an in-progress PDF.
  */
 
 import { appCacheDir, join } from "@tauri-apps/api/path";
@@ -21,6 +20,7 @@ import {
 	readDir,
 	readFile,
 	remove,
+	rename,
 	stat,
 	writeFile,
 } from "@tauri-apps/plugin-fs";
@@ -180,7 +180,15 @@ async function resolveBase(
  */
 async function readCacheEntry(path: string): Promise<Uint8Array | null> {
 	try {
-		return gunzipBytes(await readFile(path));
+		const bytes = await gunzipBytes(await readFile(path));
+		const decoder = new TextDecoder();
+		if (
+			decoder.decode(bytes.subarray(0, 5)) !== "%PDF-" ||
+			!decoder.decode(bytes.subarray(-1024)).trimEnd().endsWith("%%EOF")
+		) {
+			return null;
+		}
+		return bytes;
 	} catch {
 		// Missing cache is a normal miss.
 		return null;
@@ -193,10 +201,14 @@ async function readCacheEntry(path: string): Promise<Uint8Array | null> {
  * open outside the app. Best-effort: failures never break a translation.
  */
 async function writeCacheEntry(path: string, bytes: Uint8Array): Promise<void> {
+	const directory = path.replace(/[/\\][^/\\]+$/, "");
+	const temporary = await join(directory, `.${crypto.randomUUID()}.tmp`);
 	try {
-		await mkdir(path.replace(/[/\\][^/\\]+$/, ""), { recursive: true });
-		await writeFile(path, bytes);
+		await mkdir(directory, { recursive: true });
+		await writeFile(temporary, bytes);
+		await rename(temporary, path);
 	} catch (error) {
+		await remove(temporary).catch(() => {});
 		logger.warn("pdf.reflow.buildCache write failed", {
 			error: errorText(error),
 		});
@@ -255,6 +267,33 @@ export function createReflowBuildCache(
 	const canWrite = options?.writesEnabled ?? (() => true);
 	let base: Promise<BuildBase | null> | undefined;
 	const baseIdentity = () => (base ??= resolveBase(source).catch(() => null));
+	let lastFingerprint:
+		| {
+				document: ReflowDocument;
+				translations: ReadonlyMap<string, string>;
+				fonts: ReflowFontBytes;
+				value: Promise<string>;
+		  }
+		| undefined;
+	const fingerprintFor = (
+		document: ReflowDocument,
+		translations: ReadonlyMap<string, string>,
+		fonts: ReflowFontBytes,
+	) => {
+		if (
+			lastFingerprint?.document !== document ||
+			lastFingerprint.translations !== translations ||
+			lastFingerprint.fonts !== fonts
+		) {
+			lastFingerprint = {
+				document,
+				translations,
+				fonts,
+				value: documentFingerprint(document, translations, fonts),
+			};
+		}
+		return lastFingerprint.value;
+	};
 
 	const entryPath = async (fingerprint: string): Promise<string | null> => {
 		const cacheBase = await baseIdentity();
@@ -271,27 +310,19 @@ export function createReflowBuildCache(
 			if (!source.pdfBytes) return null;
 			const [pdf, build] = await Promise.all([
 				pdfSha256(source.pdfBytes),
-				documentFingerprint(document, translations, fonts),
+				fingerprintFor(document, translations, fonts),
 			]);
 			return `${pdf}-${build}`;
 		},
 		async readFinal(document, translations, fonts) {
-			const fingerprint = await documentFingerprint(
-				document,
-				translations,
-				fonts,
-			);
+			const fingerprint = await fingerprintFor(document, translations, fonts);
 			const path = await entryPath(`final-${fingerprint}`);
 			if (!path) return null;
 			return readCacheEntry(path);
 		},
 		async writeFinal(document, translations, fonts, bytes) {
 			if (!canWrite()) return;
-			const fingerprint = await documentFingerprint(
-				document,
-				translations,
-				fonts,
-			);
+			const fingerprint = await fingerprintFor(document, translations, fonts);
 			const path = await entryPath(`final-${fingerprint}`);
 			if (!path) return;
 			await writeCacheEntry(path, bytes);
