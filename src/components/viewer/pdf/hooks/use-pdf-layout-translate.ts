@@ -1716,6 +1716,7 @@ export function usePdfLayoutTranslate({
 				job.scope === "document" &&
 				!job.reflowPageOnly &&
 				!reflowFinalFailed &&
+				!hasLiveLayoutTranslateJob(paperRelPath) &&
 				sameLayoutTranslateCacheIdentity(
 					job.cacheKey,
 					currentLayoutTranslateCacheKey(),
@@ -1731,7 +1732,7 @@ export function usePdfLayoutTranslate({
 				});
 			startLayoutTranslate(options);
 		},
-		[layoutRawRegions, reflowFinalFailed, startLayoutTranslate],
+		[layoutRawRegions, paperRelPath, reflowFinalFailed, startLayoutTranslate],
 	);
 
 	/**
