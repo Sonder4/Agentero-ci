@@ -21,7 +21,8 @@ import type { SelectionPin } from "@/lib/pdf/selection";
 const PDF_TILE_DPR_CAP = 2;
 
 export function pdfTileDpr(): number {
-	const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+	if (typeof window === "undefined") return 1;
+	const dpr = Math.max(window.devicePixelRatio || 1, 1.5);
 	return Math.min(dpr, PDF_TILE_DPR_CAP);
 }
 

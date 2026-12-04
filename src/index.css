@@ -784,12 +784,14 @@
 	inset: 0;
 	z-index: 2;
 	pointer-events: none;
+	isolation: isolate;
+	opacity: 0.12;
 }
 .pdf-layout-sentence-wash > span {
 	position: absolute;
 	transform: translateY(-12%);
 	border-radius: 2px;
-	background: color-mix(in oklch, var(--pdf-paper-ink) 12%, transparent);
+	background: var(--pdf-paper-ink);
 }
 .pdf-layout-sentence-wash[data-source-sentence] > span,
 .pdf-layout-sentence-wash > span[data-source-geometry],
