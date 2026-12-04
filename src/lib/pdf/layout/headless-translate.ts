@@ -44,9 +44,9 @@ import {
 	listTranslatableLayoutRegions,
 	persistLayoutTranslateSidecarBestEffort,
 	readLayoutTranslateSidecar,
-	runLayoutRegionTranslate,
 	toLayoutTranslateItems,
 } from "@/lib/pdf/layout/layout-translate";
+import { runLayoutRegionTranslate } from "@/lib/pdf/layout/layout-translate-reliable";
 import { createTranslationPublisher } from "@/lib/pdf/layout/translation-job";
 import type {
 	LayoutTranslateItem,
