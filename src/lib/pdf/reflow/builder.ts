@@ -10,6 +10,7 @@ export type ReflowBuildTarget = {
 
 export interface ReflowBuildProvider {
 	get(signal?: AbortSignal): Promise<ReflowBuildTarget>;
+	discard?(engine: PdfEngine): void;
 	idle(): void;
 	dispose(): void;
 }
@@ -40,6 +41,7 @@ export class ReflowBuildEngine implements ReflowBuildProvider {
 	 */
 	async get(signal?: AbortSignal): Promise<ReflowBuildTarget> {
 		signal?.throwIfAborted();
+		if (this.lease?.isCurrent() === false) this.idle();
 		if (this.target) return this.target;
 		if (this.fallback || this.disposed) return this.shared;
 		if (!this.spawning)
@@ -63,6 +65,12 @@ export class ReflowBuildEngine implements ReflowBuildProvider {
 			);
 			return this.shared;
 		}
+	}
+
+	discard(engine: PdfEngine): void {
+		if (this.target?.engine !== engine) return;
+		this.lease?.discard();
+		this.idle();
 	}
 
 	private async spawn(): Promise<ReflowBuildTarget> {
@@ -105,6 +113,10 @@ export class ReflowBuildEngine implements ReflowBuildProvider {
 		this.target = null;
 		this.lease = null;
 		this.spawning = null;
+		if (!lease.isCurrent()) {
+			lease.release();
+			return;
+		}
 		target.engine
 			.closeDocument(target.document)
 			.wait(lease.release, lease.release);

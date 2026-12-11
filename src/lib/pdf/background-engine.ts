@@ -1,6 +1,6 @@
 import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
 import { logger } from "@/lib/core/logger";
-import { createPdfEngine, disposePdfEngine } from "./engine";
+import { createPdfEngine, destroyPdfEngine, disposePdfEngine } from "./engine";
 
 /**
  * One shared PDF engine for work that is not a viewer: library cover
@@ -12,38 +12,52 @@ import { createPdfEngine, disposePdfEngine } from "./engine";
  * a short idle gap, so browsing a library does not leave a worker running.
  */
 const IDLE_MS = 15_000;
-let instance: Promise<PdfEngine> | undefined;
-let holders = 0;
-let idle: ReturnType<typeof setTimeout> | undefined;
+let instance:
+	| {
+			pending: Promise<PdfEngine>;
+			holders: number;
+			idle?: ReturnType<typeof setTimeout>;
+	  }
+	| undefined;
 
 export async function acquireBackgroundPdfEngine(signal?: AbortSignal) {
 	signal?.throwIfAborted();
-	clearTimeout(idle);
-	holders += 1;
-	instance ??= createPdfEngine().catch((error: unknown) => {
-		instance = undefined;
-		throw error;
-	});
-	const pending = instance;
+	instance ??= { pending: createPdfEngine(), holders: 0 };
+	const current = instance;
+	clearTimeout(current.idle);
+	current.holders += 1;
 	let released = false;
 	const release = () => {
 		if (released) return;
 		released = true;
-		holders -= 1;
-		if (holders || instance !== pending) return;
-		idle = setTimeout(() => {
-			if (holders || instance !== pending) return;
+		current.holders -= 1;
+		if (current.holders || instance !== current) return;
+		current.idle = setTimeout(() => {
+			if (current.holders || instance !== current) return;
 			instance = undefined;
-			void pending.then((engine) => {
+			void current.pending.then((engine) => {
 				disposePdfEngine(engine);
 				logger.debug("pdf.background.engine released");
 			});
 		}, IDLE_MS);
 	};
 	try {
-		const engine = await pending;
+		const engine = await current.pending.catch((error: unknown) => {
+			if (instance === current) instance = undefined;
+			throw error;
+		});
 		signal?.throwIfAborted();
-		return { engine, release };
+		return {
+			engine,
+			release,
+			isCurrent: () => instance === current,
+			discard: () => {
+				if (instance !== current) return;
+				clearTimeout(current.idle);
+				instance = undefined;
+				destroyPdfEngine(engine);
+			},
+		};
 	} catch (error) {
 		release();
 		throw error;

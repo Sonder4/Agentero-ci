@@ -56,6 +56,21 @@ fn configure_webkit_buffer_transport() {
         return;
     }
 
+    let version = unsafe {
+        (
+            webkit2gtk::ffi::webkit_get_major_version(),
+            webkit2gtk::ffi::webkit_get_minor_version(),
+        )
+    };
+    if version != (2, 50) {
+        return;
+    }
+    if std::env::var_os("WAYLAND_DISPLAY").is_some()
+        && std::env::var_os("WEBKIT_SKIA_ENABLE_CPU_RENDERING").is_none()
+    {
+        std::env::set_var("WEBKIT_SKIA_ENABLE_CPU_RENDERING", "1");
+    }
+
     const TRANSPORT_OVERRIDES: [&str; 3] = [
         "WEBKIT_FORCE_DMABUF_RENDERER",
         "WEBKIT_DMABUF_RENDERER_FORCE_SHM",
@@ -68,24 +83,16 @@ fn configure_webkit_buffer_transport() {
         return;
     }
 
-    let version = unsafe {
-        (
-            webkit2gtk::ffi::webkit_get_major_version(),
-            webkit2gtk::ffi::webkit_get_minor_version(),
-        )
-    };
-    if version == (2, 50) {
-        std::env::set_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
-        std::env::set_var("WEBKIT_FORCE_DMABUF_RENDERER", "1");
-        const MESA_EGL_VENDOR: &str = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
-        if std::env::var_os("WAYLAND_DISPLAY").is_some()
-            && std::env::var_os("__EGL_VENDOR_LIBRARY_FILENAMES").is_none()
-            && std::env::var_os("LIBGL_ALWAYS_SOFTWARE").is_none()
-            && std::path::Path::new(MESA_EGL_VENDOR).is_file()
-        {
-            std::env::set_var("__EGL_VENDOR_LIBRARY_FILENAMES", MESA_EGL_VENDOR);
-            std::env::set_var("LIBGL_ALWAYS_SOFTWARE", "1");
-        }
+    std::env::set_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
+    std::env::set_var("WEBKIT_FORCE_DMABUF_RENDERER", "1");
+    const MESA_EGL_VENDOR: &str = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
+    if std::env::var_os("WAYLAND_DISPLAY").is_some()
+        && std::env::var_os("__EGL_VENDOR_LIBRARY_FILENAMES").is_none()
+        && std::env::var_os("LIBGL_ALWAYS_SOFTWARE").is_none()
+        && std::path::Path::new(MESA_EGL_VENDOR).is_file()
+    {
+        std::env::set_var("__EGL_VENDOR_LIBRARY_FILENAMES", MESA_EGL_VENDOR);
+        std::env::set_var("LIBGL_ALWAYS_SOFTWARE", "1");
     }
 }
 

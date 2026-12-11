@@ -8,6 +8,8 @@ vi.mock("@/lib/pdf/background-engine", () => ({
 	acquireBackgroundPdfEngine: async () => ({
 		engine: await createEngine(),
 		release: releaseEngine,
+		isCurrent: () => true,
+		discard: vi.fn(),
 	}),
 }));
 

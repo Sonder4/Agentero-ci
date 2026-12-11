@@ -34,7 +34,6 @@ type Preview = {
 	key: string;
 	sourceKey: string;
 	url: string | null;
-	blob: Blob | null;
 	layout: PageLayout;
 	items: LayoutTranslateItem[];
 	/** Output byte versions whose page contains this exact preview. */
@@ -43,13 +42,56 @@ type Preview = {
 type Job = { key: string; abort: AbortController };
 const BUILD_DOCUMENT_IDLE_MS = 5_000;
 
-// Hold at most one warm result per reader window, including its fallback images.
 const RECENT_FINAL_MAX_BYTES = 64 * 1024 * 1024;
 let recentFinal: {
 	key: string;
 	output: ReflowOutput;
-	rasters: ReadonlyMap<number, Blob>;
 } | null = null;
+const pendingFinals = new Map<
+	string,
+	{ signal: AbortSignal; output: Promise<ReflowOutput> }
+>();
+
+async function sharedFinal(
+	key: string | null | undefined,
+	signal: AbortSignal,
+	build: () => Promise<ReflowOutput>,
+): Promise<ReflowOutput> {
+	if (!key) return build();
+	for (;;) {
+		signal.throwIfAborted();
+		if (recentFinal?.key === key) return recentFinal.output;
+		const pending = pendingFinals.get(key);
+		if (!pending) {
+			const output = build()
+				.then((result) => {
+					signal.throwIfAborted();
+					if (result.bytes.byteLength <= RECENT_FINAL_MAX_BYTES) {
+						recentFinal = { key, output: result };
+					}
+					return result;
+				})
+				.finally(() => pendingFinals.delete(key));
+			pendingFinals.set(key, { signal, output });
+			return output;
+		}
+		let onAbort: (() => void) | undefined;
+		try {
+			return await Promise.race([
+				pending.output,
+				new Promise<never>((_, reject) => {
+					onAbort = () => reject(signal.reason);
+					signal.addEventListener("abort", onAbort, { once: true });
+				}),
+			]);
+		} catch (error) {
+			signal.throwIfAborted();
+			if (!pending.signal.aborted) throw error;
+		} finally {
+			if (onAbort) signal.removeEventListener("abort", onAbort);
+		}
+	}
+}
 
 /** Cap the preview raster DPR: 2x is enough for Retina at normal zoom. */
 function previewDpr(): number {
@@ -93,6 +135,10 @@ export function isRasterAllocationError(error: unknown): boolean {
 		text.includes("out of memory") ||
 		text.includes("total memory usage would exceed")
 	);
+}
+
+function isPdfiumAbort(error: unknown): boolean {
+	return errorText(error).includes("Aborted(native code called abort())");
 }
 
 const identities = new WeakMap<object, number>();
@@ -411,8 +457,12 @@ export class ReflowPreviewSession {
 							fonts,
 							signal,
 						),
+					).catch((error: unknown) =>
+						this.handleBuildError(target.engine, error),
 					);
-					await this.publish(target.engine, built, signal, true);
+					await this.publish(target.engine, built, signal).catch(
+						(error: unknown) => this.handleBuildError(target.engine, error),
+					);
 				});
 			}
 			if (!this.jobs.size) this.scheduleBuildIdle();
@@ -465,12 +515,16 @@ export class ReflowPreviewSession {
 					this.outputInputs = new Map(this.inputs);
 					this.outputLayouts = layouts;
 					this.finalBuildFailed = false;
-					// Unchanged previews also belong to the retained display. A changed
-					// preview belongs only to outputs assembled after it was published.
 					const version = reflowOutputVersion(bytes);
 					for (const page of layouts) {
-						if (this.previewMatches(page))
+						if (this.previewMatches(page)) {
 							this.previews.get(page.index)?.outputSources.add(version);
+						} else if (
+							page.paragraphs.length ||
+							this.previews.has(page.index)
+						) {
+							this.setPreview(page, null, bytes);
+						}
 					}
 					report(1);
 				};
@@ -484,43 +538,36 @@ export class ReflowPreviewSession {
 							?.keyForFinal?.(ir, translations, fonts)
 							.catch(() => null);
 				signal.throwIfAborted();
-				const warm =
-					cacheKey && recentFinal?.key === cacheKey ? recentFinal : null;
-				// Incremental pages retain the previous document's other layouts.
-				// The disk cache describes a full common-scale build, so only full
-				// builds read/write it; partial results stay in this live session.
-				const cached =
-					warm?.output ??
-					(incremental
-						? null
-						: await this.cachedFinal(ir, translations, fonts, signal));
-				if (cached) {
-					for (const page of cached.pages) {
-						if (page.paragraphs.length) {
-							this.setPreview(
-								page,
-								warm?.rasters.get(page.index) ?? null,
-								cached.bytes,
-							);
-						}
+				const built = await sharedFinal(cacheKey, signal, async () => {
+					if (!incremental) {
+						const cached = await this.cachedFinal(
+							ir,
+							translations,
+							fonts,
+							signal,
+						);
+						if (cached) return cached;
 					}
-					finish(cached.bytes, cached.pages);
-					if (cacheKey) this.rememberFinal(cacheKey, cached);
-					return;
-				}
-				const target = await this.obtainBuild(signal);
-				const built = await logOp("pdf.reflow.final", undefined, () =>
-					buildReflowPdf(
-						target.engine,
-						target.document,
-						{ ...ir, pages: changedPages },
-						translations,
-						fonts,
-						signal,
-						!incremental,
-						(ratio, pages) => report(ratio * 0.8, pages),
-					),
-				);
+					const target = await this.obtainBuild(signal);
+					const result = await logOp("pdf.reflow.final", undefined, () =>
+						buildReflowPdf(
+							target.engine,
+							target.document,
+							{ ...ir, pages: changedPages },
+							translations,
+							fonts,
+							signal,
+							!incremental,
+							(ratio, pages) => report(ratio * 0.95, pages),
+						),
+					).catch((error: unknown) =>
+						this.handleBuildError(target.engine, error),
+					);
+					signal.throwIfAborted();
+					if (!incremental)
+						void this.saveFinal(ir, translations, fonts, result.bytes);
+					return result;
+				});
 				if (incremental && previousOutput) {
 					const bytes = await replaceReflowPages(
 						previousOutput,
@@ -544,38 +591,13 @@ export class ReflowPreviewSession {
 								paragraphs: [],
 							},
 					);
-					await this.publish(target.engine, built, signal, false, (ratio) =>
-						report(0.8 + ratio * 0.19),
-					);
 					finish(bytes, layouts);
 				} else {
-					const saved = this.saveFinal(ir, translations, fonts, built.bytes);
-					await this.publish(target.engine, built, signal, false, (ratio) =>
-						report(0.8 + ratio * 0.19),
-					);
 					finish(built.bytes, built.pages);
-					if (cacheKey) this.rememberFinal(cacheKey, built);
-					await saved;
 				}
 			});
 		}
 		this.notify();
-	}
-
-	private rememberFinal(key: string, output: ReflowOutput): void {
-		let size = output.bytes.byteLength;
-		if (size > RECENT_FINAL_MAX_BYTES) return;
-		const version = reflowOutputVersion(output.bytes);
-		const rasters = new Map<number, Blob>();
-		for (const page of output.pages) {
-			if (!page.paragraphs.length) continue;
-			const preview = this.previews.get(page.index);
-			if (!preview?.blob || !preview.outputSources.has(version)) continue;
-			if (size + preview.blob.size > RECENT_FINAL_MAX_BYTES) continue;
-			size += preview.blob.size;
-			rasters.set(page.index, preview.blob);
-		}
-		recentFinal = { key, output, rasters };
 	}
 
 	private async exportBytes(
@@ -611,7 +633,7 @@ export class ReflowPreviewSession {
 						signal,
 						false,
 					),
-			);
+			).catch((error: unknown) => this.handleBuildError(target.engine, error));
 			return this.pageOnly && this.matchesInputs(snapshot) ? built.bytes : null;
 		} finally {
 			this.preparing -= 1;
@@ -713,6 +735,11 @@ export class ReflowPreviewSession {
 		return this.build.get(signal);
 	}
 
+	private handleBuildError(engine: PdfEngine, error: unknown): never {
+		if (isPdfiumAbort(error)) this.build?.discard?.(engine);
+		throw error;
+	}
+
 	/** Start extraction on the dedicated engine so prepare stays off the viewer queue too. */
 	async prepare(
 		seed: LayoutTranslateItem[],
@@ -725,6 +752,7 @@ export class ReflowPreviewSession {
 			: this.lifetime.signal;
 		this.preparing += 1;
 		this.cancelBuildIdle();
+		let target: ReflowBuildTarget | undefined;
 		try {
 			activeSignal.throwIfAborted();
 			return await logOp("pdf.reflow.prepare", { items: seed.length }, () =>
@@ -735,9 +763,15 @@ export class ReflowPreviewSession {
 					regions,
 					activeSignal,
 					cache,
-					() => this.obtainBuild(activeSignal),
+					async () => {
+						target = await this.obtainBuild(activeSignal);
+						return target;
+					},
 				),
 			);
+		} catch (error) {
+			if (target) this.handleBuildError(target.engine, error);
+			throw error;
 		} finally {
 			this.preparing -= 1;
 			this.scheduleBuildIdle();
@@ -807,42 +841,39 @@ export class ReflowPreviewSession {
 		engine: PdfEngine,
 		built: ReflowOutput,
 		signal: AbortSignal,
-		single: boolean,
-		onProgress?: (ratio: number) => void,
 	): Promise<void> {
 		signal.throwIfAborted();
-		const changed = built.pages.filter(
-			(page) => page.paragraphs.length && !this.previewMatches(page),
-		);
-		if (!changed.length) return;
+		const page = built.pages[0];
+		if (!page?.paragraphs.length || this.previewMatches(page)) return;
 		const preview = await engine
 			.openDocumentBuffer({
 				id: `reflow-preview-${crypto.randomUUID()}`,
 				content: built.bytes.slice().buffer,
 			})
 			.toPromise();
+		let aborted = false;
 		try {
 			signal.throwIfAborted();
-			for (const [pageIndex, page] of changed.entries()) {
-				signal.throwIfAborted();
-				const blob = await logOp(
-					"pdf.reflow.render",
-					{ page: page.index },
-					() =>
-						this.renderPreview(
-							engine,
-							preview,
-							preview.pages[single ? 0 : page.index],
-							signal,
-						),
-				);
-				signal.throwIfAborted();
-				this.setPreview(page, blob);
-				this.notify();
-				onProgress?.((pageIndex + 1) / changed.length);
-			}
+			const blob = await logOp("pdf.reflow.render", { page: page.index }, () =>
+				this.renderPreview(engine, preview, preview.pages[0], signal),
+			);
+			signal.throwIfAborted();
+			this.setPreview(page, blob);
+			this.notify();
+		} catch (error) {
+			aborted = isPdfiumAbort(error);
+			throw error;
 		} finally {
-			await engine.closeDocument(preview).toPromise();
+			if (!aborted || engine === this.engine) {
+				await engine
+					.closeDocument(preview)
+					.toPromise()
+					.catch((error: unknown) => {
+						logger.warn("pdf.reflow.preview close failed", {
+							error: errorText(error),
+						});
+					});
+			}
 		}
 	}
 
@@ -871,7 +902,6 @@ export class ReflowPreviewSession {
 			sourceKey: input.sourceKey,
 			outputSources,
 			url: blob ? URL.createObjectURL(blob) : null,
-			blob,
 			layout: page,
 			items: input.items,
 		});

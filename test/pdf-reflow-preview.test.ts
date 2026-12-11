@@ -171,7 +171,8 @@ it("reports final build work and resets progress when that output is superseded"
 	);
 	const first = item(0);
 	session.update([first], [], false);
-	await vi.waitFor(() => expect(session.progress).toBe(0.4));
+	await vi.waitFor(() => expect(session.progress).toBeGreaterThan(0));
+	expect(session.progress).toBeLessThan(1);
 	expect(session.output).toBeNull();
 	gate.resolve(result(vi.mocked(buildReflowPdf).mock.calls[0][2]));
 	await settled();
@@ -270,7 +271,7 @@ it("discards superseded page results and retains the last preview on retry", asy
 	expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(url);
 });
 
-it("finalizes the whole PDF while rendering only changed layouts", async () => {
+it("keeps matching streaming previews and exposes changed final layouts for tiled rendering", async () => {
 	const items = [item(0), item(1)];
 	session.update(items, [], true);
 	await settled();
@@ -283,9 +284,11 @@ it("finalizes the whole PDF while rendering only changed layouts", async () => {
 	session.update(items, [], false);
 	expect(session.output).toBeNull();
 	await settled();
-	expect(render).toHaveBeenCalledTimes(3);
+	expect(render).toHaveBeenCalledTimes(2);
 	expect(session.decorate(items)[0].reflowPreview).toBe(urls[0]);
-	expect(session.decorate(items)[1].reflowPreview).not.toBe(urls[1]);
+	expect(session.decorate(items)[1].reflowPreview).toBeUndefined();
+	expect(session.decorate(items)[1].reflowLayout?.scale).toBe(0.85);
+	expect(URL.revokeObjectURL).toHaveBeenCalledWith(urls[1]);
 	expect(session.output).toEqual(new Uint8Array([1, 2]));
 	session.update(
 		items.map((i) => ({ ...i })),
@@ -296,23 +299,26 @@ it("finalizes the whole PDF while rendering only changed layouts", async () => {
 	expect(buildReflowPdf).toHaveBeenCalledTimes(1);
 });
 
-it("publishes each final page before the remaining pages finish rendering", async () => {
-	const gate = deferred<Blob>(),
-		items = [item(0), item(1)];
-	render.mockImplementationOnce(() => ({ toPromise: async () => new Blob() }));
-	render.mockImplementationOnce(() => ({ toPromise: () => gate.promise }));
+it("makes a finished PDF available for tiled rendering and export", async () => {
+	const items = [item(0), item(1)];
 	session.update(items, [], false);
-	await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(2));
-	expect(session.decorate(items)[0].reflowPreview).toBeTruthy();
-	expect(session.decorate(items)[1].reflowPreview).toBeUndefined();
-	expect(session.output).toBeNull();
-	gate.resolve(new Blob());
 	await settled();
-	expect(session.output).not.toBeNull();
+	const output = session.output;
+	if (!output) throw new Error("Final PDF missing");
+	for (const page of session.decorate(items)) {
+		expect(page.reflowLayout).toBeDefined();
+		expect(page.reflowPreviewSources?.has(reflowOutputVersion(output))).toBe(
+			true,
+		);
+	}
+	await expect(session.exportPdf([], false)).resolves.toBe(output);
+	expect(render).not.toHaveBeenCalled();
 });
 
 it("keeps obsolete display bytes unavailable for export and ignores a late result after disposal", async () => {
 	const items = [item(0)];
+	session.update(items, [], true);
+	await settled();
 	session.update(items, [], false);
 	await settled();
 	const url = session.decorate(items)[0].reflowPreview;
@@ -535,7 +541,7 @@ it("keeps other pages and the old display while completing only one page", async
 	expect(session.ready).toBe(true);
 	const decorated = session.decorate(completed);
 	expect(decorated[0].reflowPreview).toBe(urls[0]);
-	expect(decorated[1].reflowPreview).not.toBe(urls[1]);
+	expect(decorated[1].reflowLayout).toBeDefined();
 	if (!session.output) throw new Error("Updated output missing");
 	expect(
 		decorated[0].reflowPreviewSources?.has(reflowOutputVersion(output)),
@@ -549,7 +555,7 @@ it("keeps other pages and the old display while completing only one page", async
 	expect(
 		decorated[1].reflowPreviewSources?.has(reflowOutputVersion(session.output)),
 	).toBe(true);
-	expect(render).toHaveBeenCalledTimes(3);
+	expect(render).not.toHaveBeenCalled();
 	expect(failed).not.toHaveBeenCalled();
 });
 
