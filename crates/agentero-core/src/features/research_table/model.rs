@@ -29,7 +29,19 @@ const TABLE_KEYS: &[&str] = &[
     "appliedKeys",
     "fields",
     "rows",
+    "charts",
 ];
+const CHART_KEYS: &[&str] = &[
+    "id",
+    "title",
+    "kind",
+    "x",
+    "y",
+    "series",
+    "aggregate",
+    "error",
+];
+const MAX_CHARTS: usize = 20;
 const FIELD_KEYS: &[&str] = &["id", "name", "type", "unit", "options", "target", "width"];
 const ROW_KEYS: &[&str] = &[
     "id",
@@ -53,7 +65,7 @@ pub(super) enum FieldType {
 }
 
 impl FieldType {
-    fn parse(raw: &str) -> Result<Self, TableError> {
+    pub(super) fn parse(raw: &str) -> Result<Self, TableError> {
         Ok(match raw {
             "text" => Self::Text,
             "number" => Self::Number,
@@ -65,7 +77,7 @@ impl FieldType {
         })
     }
 
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Text => "text",
             Self::Number => "number",
@@ -91,6 +103,7 @@ pub(super) struct Field {
 #[derive(Clone, Debug)]
 pub(super) struct Row {
     pub id: String,
+    pub public_id: String,
     pub values: Map<String, Value>,
     pub registry_id: Option<String>,
     pub created_at: Option<String>,
@@ -111,6 +124,8 @@ pub(super) struct Table {
     pub applied_keys: Vec<String>,
     pub fields: Vec<Field>,
     pub rows: Vec<Row>,
+    /// Validated chart specs, preserved verbatim through row mutations.
+    pub charts: Option<Value>,
 }
 
 pub(super) struct CellEdit {
@@ -163,6 +178,7 @@ pub(super) fn parse_table(source: &str) -> Result<Table, TableError> {
     let applied_keys = optional_keys(obj)?;
     let fields = parse_fields(require(obj, "fields")?)?;
     let rows = parse_rows(require(obj, "rows")?, &fields)?;
+    let charts = parse_charts(obj.get("charts"))?;
     Ok(Table {
         id: id.to_string(),
         name: name.to_string(),
@@ -174,7 +190,69 @@ pub(super) fn parse_table(source: &str) -> Result<Table, TableError> {
         applied_keys,
         fields,
         rows,
+        charts,
     })
+}
+
+/// Structural validation only: field references may dangle after a field is
+/// deleted, and the viewer renders that state instead of rejecting the file.
+fn parse_charts(value: Option<&Value>) -> Result<Option<Value>, TableError> {
+    let Some(value) = value else { return Ok(None) };
+    let list = value
+        .as_array()
+        .ok_or_else(|| TableError::new("invalid_table"))?;
+    if list.len() > MAX_CHARTS {
+        return Err(TableError::new("invalid_table"));
+    }
+    let mut ids = std::collections::HashSet::new();
+    for chart in list {
+        let obj = chart
+            .as_object()
+            .ok_or_else(|| TableError::new("invalid_table"))?;
+        reject_unknown(obj, CHART_KEYS)?;
+        let id = required_str(obj, "id")?;
+        if id.is_empty() || FORBIDDEN_IDS.contains(&id) || !ids.insert(id.to_string()) {
+            return Err(TableError::new("invalid_table"));
+        }
+        let title = required_str(obj, "title")?.trim();
+        if title.is_empty() || title.chars().count() > MAX_NAME_CHARS {
+            return Err(TableError::new("invalid_table"));
+        }
+        let kind = required_str(obj, "kind")?;
+        if !matches!(kind, "bar" | "scatter" | "line" | "box") {
+            return Err(TableError::new("invalid_table"));
+        }
+        for key in ["x", "y"] {
+            if required_str(obj, key)?.is_empty() {
+                return Err(TableError::new("invalid_table"));
+            }
+        }
+        if let Some(series) = obj.get("series") {
+            if series.as_str().is_none_or(str::is_empty) {
+                return Err(TableError::new("invalid_table"));
+            }
+        }
+        let aggregate = match obj.get("aggregate") {
+            None => "mean",
+            Some(Value::String(agg)) => agg.as_str(),
+            Some(_) => return Err(TableError::new("invalid_table")),
+        };
+        if !matches!(
+            aggregate,
+            "mean" | "sum" | "count" | "min" | "max" | "median"
+        ) {
+            return Err(TableError::new("invalid_table"));
+        }
+        let error = match obj.get("error") {
+            None => "sd",
+            Some(Value::String(err)) => err.as_str(),
+            Some(_) => return Err(TableError::new("invalid_table")),
+        };
+        if !matches!(error, "none" | "sd" | "se") {
+            return Err(TableError::new("invalid_table"));
+        }
+    }
+    Ok(Some(value.clone()))
 }
 
 pub(super) fn encode_table(table: &Table) -> Result<Vec<u8>, TableError> {
@@ -215,6 +293,9 @@ pub(super) fn encode_table(table: &Table) -> Result<Vec<u8>, TableError> {
         "rows".into(),
         Value::Array(table.rows.iter().map(row_value).collect()),
     );
+    if let Some(charts) = &table.charts {
+        root.insert("charts".into(), charts.clone());
+    }
     let mut bytes = serde_json::to_vec_pretty(&Value::Object(root))
         .map_err(|_| TableError::new("invalid_table"))?;
     if !bytes.ends_with(b"\n") {
@@ -294,12 +375,16 @@ pub(super) fn update_cells(
     now: &str,
 ) -> Result<Vec<Affected>, TableError> {
     let mut planned = Vec::with_capacity(cells.len());
+    let mut coordinates = std::collections::HashSet::new();
     for cell in cells {
         let index = row_index(table, &cell.registry_id)?;
         if table.rows[index].archived_at.is_some() && !include_archived {
             return Err(TableError::new("archived"));
         }
         let field = find_field(table, &cell.field)?;
+        if !coordinates.insert((index, field.id.as_str())) {
+            return Err(TableError::new("duplicate_cell"));
+        }
         let value = normalize_input(field, &cell.value)?;
         planned.push((index, field.id.clone(), value));
     }
@@ -327,6 +412,7 @@ pub(super) fn upsert_rows(
         }
     }
     let mut creating = Vec::new();
+    let mut existing_rows = std::collections::HashSet::new();
     for (index, row) in rows.iter().enumerate() {
         for (name, value) in &row.values {
             let field = find_field(table, name)?;
@@ -335,6 +421,9 @@ pub(super) fn upsert_rows(
         match row.registry_id.as_deref() {
             Some(id) => match row_index(table, id) {
                 Ok(existing) => {
+                    if !existing_rows.insert(existing) {
+                        return Err(TableError::new("invalid_table"));
+                    }
                     if table.rows[existing].archived_at.is_some() && !include_archived {
                         return Err(TableError::new("archived"));
                     }
@@ -413,7 +502,7 @@ fn next_free(
         let taken = table
             .rows
             .iter()
-            .any(|row| row.registry_id.as_deref() == Some(candidate.as_str()))
+            .any(|row| row.id == candidate || row.public_id == candidate)
             || reserved.contains(candidate.as_str());
         if !taken {
             return Ok(candidate);
@@ -461,6 +550,7 @@ fn new_row(
         id = uuid::Uuid::new_v4().to_string();
     }
     Ok(Row {
+        public_id: registry_id.to_string(),
         id,
         values: stored,
         registry_id: Some(registry_id.to_string()),
@@ -501,7 +591,7 @@ fn snapshot(table: &Table, registry_id: &str) -> Affected {
     match table
         .rows
         .iter()
-        .find(|row| row.registry_id.as_deref() == Some(registry_id))
+        .find(|row| row.public_id == registry_id || row.id == registry_id)
     {
         Some(row) => Affected {
             id: row.id.clone(),
@@ -551,7 +641,7 @@ fn row_index(table: &Table, registry_id: &str) -> Result<usize, TableError> {
     table
         .rows
         .iter()
-        .position(|row| row.registry_id.as_deref() == Some(registry_id))
+        .position(|row| row.public_id == registry_id || row.id == registry_id)
         .ok_or_else(|| TableError::new("unknown_row"))
 }
 
@@ -961,6 +1051,21 @@ fn parse_rows(value: &Value, fields: &[Field]) -> Result<Vec<Row>, TableError> {
     {
         return Err(TableError::new("invalid_table"));
     }
+    // Row IDs are unique, but a registry ID may also be another row's raw ID.
+    // Reserve each raw ID for its owner so every published ID can be used again.
+    let raw_ids = rows
+        .iter()
+        .map(|r| r.id.clone())
+        .collect::<std::collections::HashSet<_>>();
+    for row in &mut rows {
+        if let Some(id) = row
+            .registry_id
+            .as_deref()
+            .filter(|id| !raw_ids.contains(*id))
+        {
+            row.public_id = id.to_owned();
+        }
+    }
     Ok(rows)
 }
 
@@ -984,6 +1089,7 @@ fn parse_row(value: &Value, fields: &[Field]) -> Result<Row, TableError> {
         Some(_) => return Err(TableError::new("invalid_table")),
     };
     Ok(Row {
+        public_id: id.to_string(),
         id: id.to_string(),
         values,
         registry_id,

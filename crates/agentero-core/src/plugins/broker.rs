@@ -142,6 +142,133 @@ fn authorize(grants: &[String], op: &str) -> Result<&'static crate::ops::OpSpec,
 }
 
 /// Resolve a capability to its implementation when building the operation catalog.
+
+fn lab_vault_root(ctx: &Context<'_>) -> std::path::PathBuf {
+    ctx.vault.to_path_buf()
+}
+
+/// Research Lab registry / campaign reads exposed to plugins.
+fn app_str(error: crate::error::AppError) -> String {
+    format!("{}: {error}", error.code())
+}
+
+fn handle_lab(ctx: &Context<'_>, args: &Value, op: &str) -> Reply {
+    use crate::features::lab::machines::load_machines;
+    use crate::features::lab::store::LabStore;
+    let store = LabStore::new(lab_vault_root(ctx));
+    match op {
+        "lab.machines.list" => {
+            fields(args, &["vault"])?;
+            let items = load_machines(Some(ctx.vault)).map_err(app_str)?;
+            Ok(serde_json::json!({ "items": items }))
+        }
+        "lab.campaigns.list" => {
+            fields(args, &["vault"])?;
+            let items = store.list_campaigns().map_err(app_str)?;
+            Ok(serde_json::json!({ "items": items }))
+        }
+        "lab.campaigns.get" => {
+            fields(args, &["vault", "campaign"])?;
+            let campaign_id = text(args, "campaign")?;
+            let campaign = store.load_campaign(campaign_id).map_err(app_str)?;
+            let runs = store.list_runs(campaign_id).map_err(app_str)?;
+            Ok(serde_json::json!({
+                "campaign": campaign,
+                "runs": runs,
+                "resultsTable": LabStore::results_table_rel(campaign_id),
+            }))
+        }
+        "lab.campaigns.create" => {
+            fields(
+                args,
+                &[
+                    "vault",
+                    "title",
+                    "goal",
+                    "kind",
+                    "autonomy",
+                    "metric",
+                    "direction",
+                    "defaultMachine",
+                    "maxRuns",
+                ],
+            )?;
+            let title = text(args, "title")?;
+            let kind = match args.get("kind").and_then(Value::as_str) {
+                Some("eln") => crate::features::lab::model::CampaignKind::Eln,
+                _ => crate::features::lab::model::CampaignKind::Ml,
+            };
+            let autonomy = match args.get("autonomy").and_then(Value::as_str) {
+                Some("eln") => crate::features::lab::model::AutonomyMode::Eln,
+                Some("autoresearch") | Some("autoResearch") => {
+                    crate::features::lab::model::AutonomyMode::AutoResearch
+                }
+                _ => crate::features::lab::model::AutonomyMode::Copilot,
+            };
+            let primary_metric = args
+                .get("metric")
+                .and_then(Value::as_str)
+                .map(|name| crate::features::lab::model::PrimaryMetric {
+                    name: name.to_string(),
+                    direction: match args.get("direction").and_then(Value::as_str) {
+                        Some("lower") => crate::features::lab::model::MetricDirection::Lower,
+                        _ => crate::features::lab::model::MetricDirection::Higher,
+                    },
+                    baseline: None,
+                    target: None,
+                });
+            let default_machine = args
+                .get("defaultMachine")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let mut allowed = Vec::new();
+            if let Some(machine) = default_machine.clone() {
+                allowed.push(machine);
+            }
+            let record = store.create_campaign(crate::features::lab::store::CreateCampaignInput {
+                id: None,
+                title: title.to_string(),
+                goal: args.get("goal").and_then(Value::as_str).map(str::to_string),
+                kind,
+                autonomy,
+                primary_metric,
+                default_machine,
+                allowed_machines: allowed,
+                repo_path: None,
+                base_branch: None,
+                env_cmd: None,
+                linked_papers: Vec::new(),
+                linked_notes: Vec::new(),
+                budget: crate::features::lab::model::CampaignBudget {
+                    max_runs: args
+                        .get("maxRuns")
+                        .and_then(Value::as_u64)
+                        .map(|value| value as u32),
+                    max_duration_mins: None,
+                },
+                locale: None,
+            })
+            .map_err(app_str)?;
+            Ok(serde_json::json!({
+                "campaign": record,
+                "resultsTable": LabStore::results_table_rel(&record.id),
+            }))
+        }
+        "lab.runs.list" => {
+            fields(args, &["vault", "campaign", "status"])?;
+            let mut runs = match args.get("campaign").and_then(Value::as_str) {
+                Some(campaign) => store.list_runs(campaign).map_err(app_str)?,
+                None => store.list_all_runs().map_err(app_str)?,
+            };
+            if let Some(wanted) = args.get("status").and_then(Value::as_str) {
+                runs.retain(|run| run.status.as_str() == wanted);
+            }
+            Ok(serde_json::json!({ "items": runs }))
+        }
+        _ => Err(format!("plugin_operation_unavailable: {op}")),
+    }
+}
+
 pub(crate) fn handler_for(op: &str) -> Option<Handler> {
     match op {
         "vault.list" => Some(handle_vault_list),
@@ -170,6 +297,8 @@ pub(crate) fn handler_for(op: &str) -> Option<Handler> {
         "table.query" => Some(handle_table_query),
         "table.upsert" | "table.update_cells" => Some(handle_table_write),
         "describe" => Some(handle_describe),
+        "lab.machines.list" | "lab.campaigns.list" | "lab.campaigns.get"
+        | "lab.campaigns.create" | "lab.runs.list" => Some(handle_lab),
         "feed.list" | "feed.items" | "feed.read" | "feed.remove" => Some(handle_feed),
         "oauth.accounts" => Some(handle_oauth_accounts),
         "oauth.connect" => Some(handle_oauth_connect),

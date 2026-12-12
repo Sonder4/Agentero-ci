@@ -787,6 +787,37 @@ agentero ui chatgpt archive-chat --target "$moved_chat"
 - **打开方式（open-with）**：`path_open_with_apps` 列出路径栏「打开方式」菜单的行：系统文件管理器、本机已安装的编辑器（Cursor / VS Code / Zed / Sublime Text）、终端；`path_open_with` 按行 id 打开（目录本身，文件取父目录）。检测只用已知位置：macOS 查 `/Applications` 与 `~/Applications` 的 `.app`；Windows 查 `%LOCALAPPDATA%\Programs`、`%ProgramFiles%`、`%ProgramFiles(x86)%` 的固定安装目录，再退回 `PATH`；Linux 只用 `PATH`。探测不到的编辑器不显示。图标是真实应用图标（PNG data URL）：macOS 用 `plutil` + `sips` 从 `.icns` 转 128px PNG，Windows 用 `SHGetFileInfoW` + `GetDIBits` 读系统图标后合成到白底；取不到时返回 `None`，界面画通用字形。实现：`src-tauri/src/app/open_with/`。
 - **macOS 访达**：Finder 对目录没有「打开方式」，改用 Quick Action。桌面 App 启动时自动安装/刷新 `~/Library/Services/Open with Agentero.workflow`（`features::finder_service`，shell 动作直接调用当前 App 二进制并传裸路径）；用户显式移除后写入配置标记（`finder-service.removed`），启动时不再自动恢复。设置 → 通用 → 系统 提供安装/更新/移除入口；App 移动位置后状态显示为过期，可一键更新。
 
+## Research Lab（`machine` / `campaign` / `run`）
+
+纯 SSH 实验管理：机器注册表、实验、运行与指标，落盘在 Vault 的
+`experiments/<experiment>/`（`campaign.json`、`results.table.json`、`STUDY.md`、
+`runs/<run-id>/`）。与桌面「实验」面板共用 `agentero_core::features::lab`。
+
+```bash
+agentero machine list --json
+agentero machine add a100-prod --host lab-a100 --workdir '~/work' --env 'conda activate pt'
+agentero machine probe a100-prod --json
+agentero machine exec a100-prod --command 'nvidia-smi -L' --json
+
+agentero campaign create "ViT Scaling" --metric val_acc --machine a100-prod --json
+agentero campaign get vit-scaling --json
+
+agentero run propose --campaign vit-scaling --title "Cosine LR" --command 'python train.py'
+agentero run start --campaign vit-scaling --title "Cosine LR" --command 'python train.py --lr 3e-4' --json
+agentero run status run-0001 --campaign vit-scaling --refresh --json
+agentero run logs run-0001 --campaign vit-scaling --json
+agentero run decide run-0001 --campaign vit-scaling --decision keep --json
+agentero run cancel run-0001 --campaign vit-scaling --json
+agentero run metric run-0001 --campaign vit-scaling --step 10 --values '{"val_acc": 0.81}'
+```
+
+- 机器在 `<config>/machines.json`，可选 Vault 覆盖 `<vault>/.agentero/machines.json`；
+  内置 `local` 机器始终可用。
+- SSH 走系统 `ssh`（ControlMaster 复用），服务器上不需要任何守护进程。
+- 运行状态：`proposed` → `queued` → `running` → `succeeded` / `failed` / `cancelled`；
+  `run status --refresh` 才联网轮询一次，`run decide keep` 推进 `frontierBranch`。
+- 结果自动同步进 `experiments/<experiment>/results.table.json`，可用 `agentero table query` 读取。
+
 ## Google Drive 侧栏
 
 在已打开本地知识库且已经授权 Drive 的桌面客户端中，运行 `agentero ui actions --json` 获取 Drive 文件树的控件。以下动作使用与图形界面相同的操作路径。

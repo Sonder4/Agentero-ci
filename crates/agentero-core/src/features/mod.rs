@@ -7,6 +7,7 @@
 pub mod context;
 pub mod forge;
 pub mod google_drive;
+pub mod lab;
 pub mod lifecycle;
 pub mod managed_mcp;
 pub mod managed_skills;

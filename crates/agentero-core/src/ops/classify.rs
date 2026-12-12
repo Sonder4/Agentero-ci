@@ -254,6 +254,31 @@ const TABLE: &[OpClassification] = &[
         OpPermission::VaultWrite,
     ),
     spec(
+        "lab.machines.list",
+        OpStability::Experimental,
+        OpPermission::VaultRead,
+    ),
+    spec(
+        "lab.campaigns.list",
+        OpStability::Experimental,
+        OpPermission::VaultRead,
+    ),
+    spec(
+        "lab.campaigns.get",
+        OpStability::Experimental,
+        OpPermission::VaultRead,
+    ),
+    spec(
+        "lab.campaigns.create",
+        OpStability::Experimental,
+        OpPermission::VaultWrite,
+    ),
+    spec(
+        "lab.runs.list",
+        OpStability::Experimental,
+        OpPermission::VaultRead,
+    ),
+    spec(
         "oauth.accounts",
         OpStability::Experimental,
         OpPermission::OauthAccounts,
