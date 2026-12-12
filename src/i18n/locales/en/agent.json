@@ -399,5 +399,10 @@
 		"tokens": "{{count}} tok",
 		"tokensPerSecond": "{{rate}} tok/s",
 		"cost": "{{amount}} {{currency}}"
+	},
+	"subagent": {
+		"badge": "Subagent: {{type}}",
+		"badgeGeneric": "Subagent",
+		"background": "background"
 	}
 }

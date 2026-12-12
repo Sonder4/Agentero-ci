@@ -362,6 +362,20 @@ pub struct AgentTurnTelemetry {
     pub model_id: Option<String>,
 }
 
+/// Subagent metadata extracted from a task/subagent tool call.
+#[derive(specta::Type, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSubagentMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub background: bool,
+}
+
 #[derive(specta::Type, Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentResultPayload {
@@ -485,6 +499,9 @@ pub struct AgentToolEvent {
     /// When true, fields are a full snapshot (ToolCall); false = patch (ToolCallUpdate).
     #[serde(default)]
     pub full: bool,
+    /// Present when this tool call spawns or tracks a subagent task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<AgentSubagentMeta>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -670,6 +687,9 @@ pub struct AcpSessionInfo {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
+    /// Source session this session was forked / spawned from, when reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_session_id: Option<String>,
 }
 
 /// Response for `agent_list_sessions`.
@@ -698,6 +718,8 @@ pub struct AcpHistoryTool {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(type = Option<crate::core::json::Json>)]
     pub output: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<AgentSubagentMeta>,
 }
 
 /// Ordered slice of a replayed agent turn (mirrors the frontend `AgentPart`).

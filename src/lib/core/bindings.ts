@@ -1310,6 +1310,7 @@ export type AcpHistoryTool_Deserialize = {
 	status: string,
 	input?: Json | null,
 	output?: Json | null,
+	subagent?: AgentSubagentMeta_Deserialize | null,
 };
 
 /**  Tool call snapshot rebuilt from ACP `session/load` replay. */
@@ -1321,6 +1322,7 @@ export type AcpHistoryTool_Serialize = {
 	status: string,
 	input?: Json | null,
 	output?: Json | null,
+	subagent?: AgentSubagentMeta_Serialize | null,
 };
 
 /**  Response for `agent_list_sessions`. */
@@ -1377,6 +1379,8 @@ export type AcpSessionInfo_Deserialize = {
 	cwd: string,
 	title?: string | null,
 	updatedAt?: string | null,
+	/**  Source session this session was forked / spawned from, when reported. */
+	parentSessionId?: string | null,
 };
 
 /**  A single session entry from ACP `session/list`. */
@@ -1385,6 +1389,8 @@ export type AcpSessionInfo_Serialize = {
 	cwd: string,
 	title?: string | null,
 	updatedAt?: string | null,
+	/**  Source session this session was forked / spawned from, when reported. */
+	parentSessionId?: string | null,
 };
 
 export type ActivityRecordArgs = {
@@ -1863,6 +1869,25 @@ export type AgentStreamEvt = AgentStreamEvent;
 /**  Stream chunk kind: assistant message body vs internal thought/reasoning. */
 export type AgentStreamKind = "message" | "thought";
 
+/**  Subagent metadata extracted from a task/subagent tool call. */
+export type AgentSubagentMeta = AgentSubagentMeta_Serialize | AgentSubagentMeta_Deserialize;
+
+/**  Subagent metadata extracted from a task/subagent tool call. */
+export type AgentSubagentMeta_Deserialize = {
+	childSessionId?: string | null,
+	agentType?: string | null,
+	description?: string | null,
+	background?: boolean,
+};
+
+/**  Subagent metadata extracted from a task/subagent tool call. */
+export type AgentSubagentMeta_Serialize = {
+	childSessionId?: string | null,
+	agentType?: string | null,
+	description?: string | null,
+	background: boolean,
+};
+
 export type AgentTeamChangedEvt = TeamSnapshot;
 
 export type AgentTemplate = "opencode" | 
@@ -1960,6 +1985,8 @@ export type AgentToolEvent_Deserialize = {
 	changes?: AgentToolChange[] | null,
 	/**  When true, fields are a full snapshot (ToolCall); false = patch (ToolCallUpdate). */
 	full?: boolean,
+	/**  Present when this tool call spawns or tracks a subagent task. */
+	subagent?: AgentSubagentMeta_Deserialize | null,
 };
 
 /**  ACP tool call create/update for UI (`Tool` element). */
@@ -1975,6 +2002,8 @@ export type AgentToolEvent_Serialize = {
 	changes?: AgentToolChange[] | null,
 	/**  When true, fields are a full snapshot (ToolCall); false = patch (ToolCallUpdate). */
 	full: boolean,
+	/**  Present when this tool call spawns or tracks a subagent task. */
+	subagent?: AgentSubagentMeta_Serialize | null,
 };
 
 export type AgentToolEvt = AgentToolEvt_Serialize | AgentToolEvt_Deserialize;

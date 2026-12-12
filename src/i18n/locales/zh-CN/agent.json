@@ -396,5 +396,10 @@
 		"tokens": "{{count}} tok",
 		"tokensPerSecond": "{{rate}} tok/s",
 		"cost": "{{amount}} {{currency}}"
+	},
+	"subagent": {
+		"badge": "子代理：{{type}}",
+		"badgeGeneric": "子代理",
+		"background": "后台运行"
 	}
 }

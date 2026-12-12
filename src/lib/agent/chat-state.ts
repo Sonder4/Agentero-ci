@@ -15,6 +15,7 @@ import type {
 	AgentResultPayload,
 	AgentSessionInfoEvent,
 	AgentStreamEvent,
+	AgentSubagentMeta,
 	AgentTemplate,
 	AgentToolEvent,
 	AgentTurnTelemetry,
@@ -89,6 +90,8 @@ export type ToolUiState = {
 	changes?: AgentToolChange[];
 	/** Locally recorded ask-user Q&A so the tool card can show it after answering. */
 	askUser?: ToolAskUserRecord;
+	/** Present when this tool call spawns or tracks a subagent task. */
+	subagent?: AgentSubagentMeta | null;
 };
 
 /** Questions + answers recorded on an ask-user tool card (Grok ext / OpenCode question / elicitation). */
@@ -1157,6 +1160,7 @@ export type ToolPatch = {
 	changes?: AgentToolChange[];
 	full?: boolean;
 	askUser?: ToolAskUserRecord;
+	subagent?: AgentSubagentMeta | null;
 };
 
 function mergeToolChanges(
@@ -1188,6 +1192,22 @@ export function mergeToolState(
 	prev: ToolUiState | undefined,
 	patch: ToolPatch,
 ): ToolUiState {
+	// Provider patches may fill in one field at a time (id, then type, then
+	// description), so merge per-key instead of replacing the whole record.
+	const mergedSubagent =
+		patch.subagent || prev?.subagent
+			? {
+					...(prev?.subagent ?? {}),
+					...(patch.subagent ?? {}),
+					childSessionId:
+						patch.subagent?.childSessionId ?? prev?.subagent?.childSessionId,
+					agentType: patch.subagent?.agentType ?? prev?.subagent?.agentType,
+					description:
+						patch.subagent?.description ?? prev?.subagent?.description,
+					background:
+						patch.subagent?.background ?? prev?.subagent?.background ?? false,
+				}
+			: undefined;
 	return {
 		id: patch.id,
 		title: patch.title ?? prev?.title ?? "",
@@ -1197,6 +1217,7 @@ export function mergeToolState(
 		output: patch.output !== undefined ? patch.output : prev?.output,
 		changes: mergeToolChanges(prev?.changes, patch.changes),
 		askUser: patch.askUser ?? prev?.askUser,
+		subagent: mergedSubagent,
 	};
 }
 
