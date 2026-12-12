@@ -300,6 +300,7 @@ pub(crate) fn export_typescript_bindings() {
             crate::app::window::commands::chatgpt_sidebar_close,
             crate::app::window::commands::settings_window_open,
             crate::app::window::commands::feature_window_open,
+            crate::app::window::commands::window_set_always_on_top,
             crate::app::window::commands::doc_window_open,
             crate::features::paper::zotero::commands::zotero_scan,
             crate::features::paper::zotero::commands::zotero_migrate,

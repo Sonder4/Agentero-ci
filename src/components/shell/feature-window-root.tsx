@@ -3,6 +3,7 @@
  * Opens the vault from query params and follows main-window active path.
  */
 
+import { Pin, PinOff } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
@@ -49,6 +50,7 @@ import { closeCurrentWindow } from "@/lib/shell/close-window";
 import {
 	type FeatureViewType,
 	readFeatureWindowView,
+	setCurrentWindowAlwaysOnTop,
 } from "@/lib/shell/feature-window";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
@@ -366,6 +368,15 @@ export function FeatureWindowRoot() {
 	const selectedPath = followed.path;
 	const selectedPaperTitle = followed.paperTitle ?? null;
 	const title = t(viewTitleKey(view));
+	// Floating Agent popout: pin the OS window above other windows.
+	const [pinnedOnTop, setPinnedOnTop] = useState(false);
+	const toggleAlwaysOnTop = () => {
+		const next = !pinnedOnTop;
+		setPinnedOnTop(next);
+		void setCurrentWindowAlwaysOnTop(next).then((applied) => {
+			setPinnedOnTop(applied);
+		});
+	};
 
 	// Keep OS window caption in sync with locale (Host may have used a fallback).
 	useEffect(() => {
@@ -391,6 +402,30 @@ export function FeatureWindowRoot() {
 					>
 						{title}
 					</div>
+					{view === "agent" ? (
+						<button
+							type="button"
+							data-ui-action="agent.window.pin"
+							aria-label={
+								pinnedOnTop ? t("windows.unpinOnTop") : t("windows.pinOnTop")
+							}
+							title={
+								pinnedOnTop ? t("windows.unpinOnTop") : t("windows.pinOnTop")
+							}
+							onClick={toggleAlwaysOnTop}
+							className={
+								pinnedOnTop
+									? "mr-1 flex size-6 items-center justify-center rounded-full bg-brand/15 text-brand ring-1 ring-inset ring-brand/25 hover:bg-brand/22"
+									: "mr-1 flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+							}
+						>
+							{pinnedOnTop ? (
+								<PinOff className="size-3.5" aria-hidden />
+							) : (
+								<Pin className="size-3.5" aria-hidden />
+							)}
+						</button>
+					) : null}
 				</WindowHeader>
 			) : null}
 

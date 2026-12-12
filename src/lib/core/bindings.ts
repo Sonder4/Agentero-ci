@@ -943,6 +943,8 @@ export const commands = {
 	 *  See [`window_new`] for why this must stay `async`.
 	 */
 	featureWindowOpen: (view: string, vaultPath: string | null, activePath: string | null, paperTitle: string | null, title: string | null) => typedError<null, string>(__TAURI_INVOKE("feature_window_open", { view, vaultPath, activePath, paperTitle, title })),
+	/**  Toggle always-on-top pinning for the calling window (floating Agent popout). */
+	windowSetAlwaysOnTop: (alwaysOnTop: boolean) => typedError<boolean, string>(__TAURI_INVOKE("window_set_always_on_top", { alwaysOnTop })),
 	/**
 	 *  Open (or focus) a per-path document window.
 	 * 

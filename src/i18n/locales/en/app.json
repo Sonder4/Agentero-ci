@@ -179,7 +179,9 @@
 		"moveFailed": "The document did not open in the new window, so the tab stayed open.",
 		"titleAgent": "Agent",
 		"titleAnnotations": "Annotations",
-		"titleDocument": "Document"
+		"titleDocument": "Document",
+		"pinOnTop": "Pin window on top",
+		"unpinOnTop": "Unpin window"
 	},
 	"errors": {
 		"openVaultDesktopOnly": "Open vault requires the Tauri desktop app (pnpm tauri dev).",
