@@ -22,6 +22,7 @@ PDF 和写作项目面板可从布局菜单、命令面板或 Shift+F11 进入�
   - 稳定控件 ID 是 `ai.sidebar.mode.chat` / `ai.sidebar.mode.codex`。切换只隐藏内容，首次选择 Chat 才加载组件并创建原有原生 WebView；来回切换不导航、退出登录、清空草稿或关闭 Agent 流。
   - 最后模式存入现有 shell layout 偏好的 `aiModes[windowLabel]`，新窗口缺省 Codex。标题栏 `ai.sidebar.toggle` 按最后模式开关侧栏，图标随模式改变；打开 Chat 或切换模式不改布局预设。
   - `chatgpt.open`、原有 ChatGPT CLI、划词提问、引用、deep link 和 open-in-chat 都通过同一 Chat 入口；ChatGPT 仍由主窗口持有，其他窗口的请求沿原通道交回主窗。`ai.sidebar.mode.toggle` 同时注册为命令面板命令和快捷键。
+  - Linux 的原生聊天 WebView 由主窗口的 GTK Overlay 承载，跟随右栏内容区的位置与尺寸，打开时不参与论文工作区的高度分配。
   - 参考文献与版面解析已移入 PDF 阅读器左侧浮层面板（见 [pdf.md](pdf.md)），不再占用右栏。
   - **移至新窗口**：标题栏右栏功能图标 **右键** →「移动至新窗口」→ 单例 `feature-{view}` Webview；弹出的 `feature-agent` 保持 Agent-only；Chat 留在主窗，Agent 弹出时侧栏仍可切换至 Chat。工具视图默认 **跟随主窗当前激活文档**（`workspace:active-changed`）。
 - 左右栏折叠：`⌥⌘S` / `⌘L`（不重叠）。折叠/展开直接切换 panel 布局，不做宽度过渡：栏宽逐帧变化会让 Dockview 与 PDF fit-width 在动画结束后二次重排，观感像来回缩放（#757）。

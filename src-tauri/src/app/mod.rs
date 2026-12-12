@@ -399,6 +399,7 @@ pub fn run() {
         #[cfg(target_os = "linux")]
         if let Some(main) = app.get_webview("main") {
             window::webkit_recovery::install(&main)?;
+            window::linux::configure_main_webview(&main)?;
         }
         let setup = crate::core::log_util::OpTimer::start_with(
             "app_setup",

@@ -325,10 +325,7 @@ pub async fn chatgpt_sidebar_open(
     }
 
     if let Some(webview) = app.get_webview(site.label()) {
-        webview
-            .set_position(position)
-            .map_err(|error| error.to_string())?;
-        webview.set_size(size).map_err(|error| error.to_string())?;
+        position_chat_sidebar(&webview, position, size).await?;
         if has_query {
             webview.navigate(url).map_err(|error| error.to_string())?;
         }
@@ -364,12 +361,36 @@ pub async fn chatgpt_sidebar_open(
             return Err(error.to_string());
         }
     };
+    #[cfg(target_os = "linux")]
+    if let Err(error) = position_chat_sidebar(&webview, position, size).await {
+        let _ = webview.close();
+        op.finish_err_msg("bounds", &error);
+        return Err(error);
+    }
     webview.show().map_err(|error| error.to_string())?;
     if has_query {
         webview.set_focus().map_err(|error| error.to_string())?;
     }
     op.finish_ok_extra(format!("site={} existing=false", site.label()));
     Ok(())
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+async fn position_chat_sidebar(
+    webview: &tauri::Webview,
+    position: LogicalPosition<f64>,
+    size: LogicalSize<f64>,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return super::linux::position_chat_sidebar(webview, position, size).await;
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        webview
+            .set_position(position)
+            .map_err(|error| error.to_string())?;
+        webview.set_size(size).map_err(|error| error.to_string())
+    }
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]

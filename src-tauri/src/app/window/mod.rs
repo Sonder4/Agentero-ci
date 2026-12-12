@@ -6,6 +6,8 @@
 ))]
 pub(crate) mod chatgpt_cli;
 pub mod commands;
+#[cfg(target_os = "linux")]
+pub(super) mod linux;
 #[cfg(windows)]
 pub mod pinch_zoom;
 #[cfg(target_os = "linux")]

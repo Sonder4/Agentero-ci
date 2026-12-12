@@ -1,6 +1,6 @@
 [package]
 name = "agentero"
-version = "0.16.19"
+version = "0.16.20"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -48,6 +48,7 @@ desktop = [
   "dep:rtex-core",
   "dep:agentero-plugin-host",
   "dep:agentero-plugin-service",
+  "dep:gtk",
   "dep:webkit2gtk",
   "dep:cairo-rs",
 ]
@@ -161,6 +162,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 # are already built by Tauri/Wry at these versions.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+gtk = { version = "0.18", optional = true }
 webkit2gtk = { version = "2.0", optional = true }
 cairo-rs = { version = "0.18", optional = true }
 png = "0.18"
