@@ -323,6 +323,7 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::features::writing::review::commands::writing_review_cancel,
             crate::features::agent::commands::agent_list_sessions,
             crate::features::agent::commands::agent_load_session,
+            crate::features::agent::commands::agent_fork_session,
             crate::features::agent::commands::agent_delete_session,
             crate::features::agent::commands::agent_warm,
             crate::features::agent::commands::agent_pi_project_trust_status,

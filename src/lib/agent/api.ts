@@ -123,6 +123,13 @@ export type AcpDeleteSessionResult = {
 	agentError?: string | null;
 };
 
+export type AcpForkSessionResult = {
+	/** New provider session id when the agent supports native `session/fork`. */
+	sessionId?: string | null;
+	/** True when the fork was executed natively via ACP `session/fork`. */
+	native: boolean;
+};
+
 export type PromptImage = {
 	/** Raw base64 without data: prefix */
 	data: string;
@@ -742,6 +749,30 @@ export async function listSessions(request: {
 			),
 		AGENT_CALL_OPTS,
 	)) as AcpListSessionsResult;
+}
+
+/**
+ * Fork an ACP session natively when the agent advertises `session/fork`.
+ *
+ * `native: false` means the agent cannot fork; the caller falls back to a
+ * context-seeded copy. A timeout or RPC failure throws so the UI can report it.
+ */
+export async function forkSession(request: {
+	agentId?: string;
+	sessionId: string;
+	vaultPath?: string;
+	workingDir?: string;
+}): Promise<AcpForkSessionResult> {
+	return (await callApiResult(
+		() =>
+			commands.agentForkSession(
+				request.agentId ?? null,
+				request.sessionId,
+				request.vaultPath ?? null,
+				request.workingDir ?? null,
+			),
+		AGENT_CALL_OPTS,
+	)) as AcpForkSessionResult;
 }
 
 /**

@@ -58,6 +58,7 @@ export type AcpSessionCapabilities = {
 	resume: boolean;
 	load: boolean;
 	delete: boolean;
+	fork?: boolean;
 };
 
 export type ProbeResult = {

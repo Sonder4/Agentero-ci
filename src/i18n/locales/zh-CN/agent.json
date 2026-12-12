@@ -110,7 +110,10 @@
 			"completed": "已完成",
 			"cancelled": "已中止",
 			"failed": "失败"
-		}
+		},
+		"fork": "分叉会话",
+		"forkBadge": "分叉",
+		"forkFailed": "无法分叉这个会话。"
 	},
 	"zen": {
 		"title": "Zen",

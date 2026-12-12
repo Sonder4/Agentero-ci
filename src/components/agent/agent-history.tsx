@@ -1,4 +1,4 @@
-import { History, Pencil, Plus, Trash2 } from "lucide-react";
+import { GitFork, History, Pencil, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -92,12 +92,14 @@ export function HistorySessionList({
 	submitting,
 	onOpen,
 	onDelete,
+	onFork,
 }: {
 	sessionHistory: ChatSessionHistoryItem[];
 	activeTabId: string;
 	submitting: boolean;
 	onOpen: (item: ChatSessionHistoryItem) => void;
 	onDelete: (item: ChatSessionHistoryItem) => Promise<AcpDeleteSessionResult>;
+	onFork: (item: ChatSessionHistoryItem) => Promise<void>;
 }) {
 	const { t } = useTranslation(["agent", "common"]);
 	const sessionStore = useAgentSessionStoreApi();
@@ -107,6 +109,8 @@ export function HistorySessionList({
 	const [deleteTarget, setDeleteTarget] =
 		useState<ChatSessionHistoryItem | null>(null);
 	const [deleting, setDeleting] = useState(false);
+	// One fork at a time: a duplicate click must not send `session/fork` twice.
+	const [forkingId, setForkingId] = useState<string | null>(null);
 	// compositionend can fire before the confirming Enter (see useImeGuard).
 	const { isBlockedByIme, compositionProps } = useImeGuard();
 
@@ -122,6 +126,23 @@ export function HistorySessionList({
 			</p>
 		);
 	}
+
+	const beginFork = async (item: ChatSessionHistoryItem) => {
+		if (forkingId || deleting) return;
+		setForkingId(item.id);
+		try {
+			await onFork(item);
+			logger.info("agent_session_fork outcome=forked", { sessionId: item.id });
+		} catch (error) {
+			logger.warn("agent_session_fork outcome=failed", {
+				sessionId: item.id,
+				error: errorText(error),
+			});
+			notifyError(errorText(error) || t("history.forkFailed"));
+		} finally {
+			setForkingId(null);
+		}
+	};
 
 	const beginRename = (item: ChatSessionHistoryItem) => {
 		setRenameTarget(item);
@@ -198,7 +219,7 @@ export function HistorySessionList({
 								data-ui-action={`agent.session.open:${rowKey}`}
 								disabled={submitting}
 								className={cn(
-									"flex w-full flex-col gap-1 rounded-md py-2 pr-14 pl-2 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+									"flex w-full flex-col gap-1 rounded-md py-2 pr-20 pl-2 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
 									isActive
 										? "bg-muted text-foreground"
 										: "group-hover:bg-muted/70 focus-visible:bg-muted/70",
@@ -228,6 +249,22 @@ export function HistorySessionList({
 							</button>
 							{/* Opacity hides the chrome, not its hit targets: CLI actions do not hover. */}
 							<div className="absolute inset-y-0 right-1 z-10 my-auto flex items-center">
+								<button
+									type="button"
+									data-ui-action={`agent.session.fork:${rowKey}`}
+									className={cn(
+										"flex size-6 items-center justify-center rounded-[min(var(--radius-md),10px)] text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring",
+										"group-hover:opacity-100",
+										"group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
+										"disabled:pointer-events-none",
+									)}
+									aria-label={t("history.fork")}
+									title={t("history.fork")}
+									disabled={submitting || deleting || forkingId !== null}
+									onClick={() => void beginFork(item)}
+								>
+									<GitFork className="size-3" aria-hidden />
+								</button>
 								<button
 									type="button"
 									data-ui-action={`agent.session.rename:${rowKey}`}
@@ -364,11 +401,13 @@ function SidebarHistorySessions({
 	submitting,
 	onOpen,
 	onDelete,
+	onFork,
 }: {
 	activeTabId: string;
 	submitting: boolean;
 	onOpen: (item: ChatSessionHistoryItem) => void;
 	onDelete: (item: ChatSessionHistoryItem) => Promise<AcpDeleteSessionResult>;
+	onFork: (item: ChatSessionHistoryItem) => Promise<void>;
 }) {
 	const { t } = useTranslation("agent");
 	// Subscribe to a derived primitive: every stream flush replaces the
@@ -399,6 +438,7 @@ function SidebarHistorySessions({
 			submitting={submitting}
 			onOpen={onOpen}
 			onDelete={onDelete}
+			onFork={onFork}
 		/>
 	);
 }
@@ -413,6 +453,7 @@ export function SidebarHistoryTrailing({
 	onNewConversation,
 	onOpenSession,
 	onDeleteSession,
+	onForkSession,
 }: {
 	historyOpen: boolean;
 	onHistoryOpenChange: (open: boolean) => void;
@@ -424,6 +465,7 @@ export function SidebarHistoryTrailing({
 	onDeleteSession: (
 		item: ChatSessionHistoryItem,
 	) => Promise<AcpDeleteSessionResult>;
+	onForkSession: (item: ChatSessionHistoryItem) => Promise<void>;
 }) {
 	const { t } = useTranslation("agent");
 
@@ -479,6 +521,7 @@ export function SidebarHistoryTrailing({
 						submitting={submitting}
 						onOpen={onOpenSession}
 						onDelete={onDeleteSession}
+						onFork={onForkSession}
 					/>
 				</PopoverContent>
 			</Popover>

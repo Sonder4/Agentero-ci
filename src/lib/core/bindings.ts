@@ -703,7 +703,7 @@ export const commands = {
 	gdriveReportInsufficientScopes: (accountId: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_report_insufficient_scopes", { accountId })),
 	/**
 	 *  Browser sign-in. Omit both credentials to use the built-in client.
-	 *
+	 * 
 	 *  Only one authorization runs at a time: starting this again cancels the
 	 *  previous attempt (its listener closes and its wait returns `oauth_cancelled`)
 	 *  before a new loopback listener is bound.
@@ -718,11 +718,11 @@ export const commands = {
 	 *  the Vault-holding surfaces, same as [`local_vault`] does before it
 	 *  additionally checks Vault ownership for import/download.
 	 */
-	gdriveList: (accountId: string, folderId: string | null, search: string | null, pageToken: string | null, scope:
+	gdriveList: (accountId: string, folderId: string | null, search: string | null, pageToken: string | null, scope: 
 /**  The account's own My Drive, from its root folder. */
-"myDrive" |
+"myDrive" | 
 /**  Files and folders other people shared with the account. */
-"sharedWithMe" |
+"sharedWithMe" | 
 /**  The shared drives the account belongs to, listed as folders. */
 "sharedDrives" | null) => typedError<DrivePage, string>(__TAURI_INVOKE("gdrive_list", { accountId, folderId, search, pageToken, scope })),
 	gdriveImport: (vaultPath: string, accountId: string, fileId: string) => typedError<string, string>(__TAURI_INVOKE("gdrive_import", { vaultPath, accountId, fileId })),
@@ -821,6 +821,8 @@ export const commands = {
 	agentListSessions: (agentId: string | null, vaultPath: string | null, cursor: string | null) => typedError<ApiResult<AcpListSessionsResult_Serialize>, string>(__TAURI_INVOKE("agent_list_sessions", { agentId, vaultPath, cursor })),
 	/**  Load an ACP session's history via `session/load`. */
 	agentLoadSession: (agentId: string | null, sessionId: string, vaultPath: string | null, workingDir: string | null) => typedError<ApiResult<AcpLoadSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_load_session", { agentId, sessionId, vaultPath, workingDir })),
+	/**  Fork an ACP session via `session/fork` when supported by the agent. */
+	agentForkSession: (agentId: string | null, sessionId: string, vaultPath: string | null, workingDir: string | null) => typedError<ApiResult<AcpForkSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_fork_session", { agentId, sessionId, vaultPath, workingDir })),
 	/**
 	 *  Remove one session from history.
 	 * 
@@ -1241,6 +1243,25 @@ export type AcpDeleteSessionResult_Serialize = {
 
 export type AcpFailureCategory = "command-missing" | "not-logged-in" | "timeout" | "spawn-failed" | "protocol-failed" | "unknown";
 
+/**  Response for `agent_fork_session`. */
+export type AcpForkSessionResult = AcpForkSessionResult_Serialize | AcpForkSessionResult_Deserialize;
+
+/**  Response for `agent_fork_session`. */
+export type AcpForkSessionResult_Deserialize = {
+	/**  New provider session id when the agent supports native `session/fork`. */
+	sessionId?: string | null,
+	/**  True when the fork was executed natively via ACP `session/fork`. */
+	native: boolean,
+};
+
+/**  Response for `agent_fork_session`. */
+export type AcpForkSessionResult_Serialize = {
+	/**  New provider session id when the agent supports native `session/fork`. */
+	sessionId?: string | null,
+	/**  True when the fork was executed natively via ACP `session/fork`. */
+	native: boolean,
+};
+
 /**  A single history line reconstructed from ACP `session/load` replay. */
 export type AcpHistoryLine = AcpHistoryLine_Serialize | AcpHistoryLine_Deserialize;
 
@@ -1344,6 +1365,7 @@ export type AcpSessionCapabilities = {
 	resume: boolean,
 	load: boolean,
 	delete: boolean,
+	fork?: boolean,
 };
 
 /**  A single session entry from ACP `session/list`. */
@@ -3563,19 +3585,19 @@ export type DriveAccount = {
 };
 
 /**  Why an account stopped working. `None` while connected. */
-export type DriveExpiredReason =
+export type DriveExpiredReason = 
 /**
  *  The provider rejected the grant (`invalid_grant`): revoked, expired, or
  *  the account password changed.
  */
-"grantRejected" |
+"grantRejected" | 
 /**
  *  The account was connected with a different OAuth client than the one in
  *  use now (e.g. own client → built-in). Its refresh token cannot be used.
  */
-"clientChanged" |
+"clientChanged" | 
 /**  No refresh token is stored for this account. */
-"missingToken" |
+"missingToken" | 
 /**
  *  The provider refused the OAuth client itself (`invalid_client` /
  *  `unauthorized_client`), e.g. a misconfigured or disabled built-in
@@ -3599,11 +3621,11 @@ export type DrivePage = {
  *  Where the browser starts while no folder is open. Folders and searches
  *  reach every drive the account can see, whichever entry they started from.
  */
-export type DriveScope =
+export type DriveScope = 
 /**  The account's own My Drive, from its root folder. */
-"myDrive" |
+"myDrive" | 
 /**  Files and folders other people shared with the account. */
-"sharedWithMe" |
+"sharedWithMe" | 
 /**  The shared drives the account belongs to, listed as folders. */
 "sharedDrives";
 
@@ -6545,9 +6567,9 @@ export type SyncBackendConfig_Serialize = {
  *  Which remote storage backend a vault syncs through. Legacy `sync.json`
  *  entries without the field deserialize as [`SyncBackendKind::S3`].
  */
-export type SyncBackendKind = "s3" | "webdav" | "git" |
+export type SyncBackendKind = "s3" | "webdav" | "git" | 
 /**  Google Drive app-data folder sync. */
-"googleDrive" |
+"googleDrive" | 
 /**
  *  Official Agentero cloud. The login token is attached at sync time and
  *  is never written to `sync.json`.

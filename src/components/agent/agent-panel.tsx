@@ -293,6 +293,7 @@ export const AgentPanel = memo(function AgentPanel({
 		newConversation,
 		openHistorySession,
 		removeHistorySession,
+		forkHistorySession,
 		options,
 		hasRunningSessions,
 		selectAgent,
@@ -522,6 +523,7 @@ export const AgentPanel = memo(function AgentPanel({
 									openHistorySession(item);
 								}}
 								onDeleteSession={removeHistorySession}
+								onForkSession={forkHistorySession}
 							/>
 							{captionInRail ? <WindowCaptionButtons className="ml-1" /> : null}
 						</>
