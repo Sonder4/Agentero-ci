@@ -821,6 +821,8 @@ export const commands = {
 	agentListSessions: (agentId: string | null, vaultPath: string | null, cursor: string | null) => typedError<ApiResult<AcpListSessionsResult_Serialize>, string>(__TAURI_INVOKE("agent_list_sessions", { agentId, vaultPath, cursor })),
 	/**  Load an ACP session's history via `session/load`. */
 	agentLoadSession: (agentId: string | null, sessionId: string, vaultPath: string | null, workingDir: string | null) => typedError<ApiResult<AcpLoadSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_load_session", { agentId, sessionId, vaultPath, workingDir })),
+	/**  Fork an ACP session via `session/fork` when supported by the agent. */
+	agentForkSession: (agentId: string | null, sessionId: string, vaultPath: string | null, workingDir: string | null) => typedError<ApiResult<AcpForkSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_fork_session", { agentId, sessionId, vaultPath, workingDir })),
 	/**
 	 *  Remove one session from history.
 	 * 
@@ -1294,6 +1296,25 @@ export type AcpDeleteSessionResult_Serialize = {
 
 export type AcpFailureCategory = "command-missing" | "not-logged-in" | "timeout" | "spawn-failed" | "protocol-failed" | "unknown";
 
+/**  Response for `agent_fork_session`. */
+export type AcpForkSessionResult = AcpForkSessionResult_Serialize | AcpForkSessionResult_Deserialize;
+
+/**  Response for `agent_fork_session`. */
+export type AcpForkSessionResult_Deserialize = {
+	/**  New provider session id when the agent supports native `session/fork`. */
+	sessionId?: string | null,
+	/**  True when the fork was executed natively via ACP `session/fork`. */
+	native: boolean,
+};
+
+/**  Response for `agent_fork_session`. */
+export type AcpForkSessionResult_Serialize = {
+	/**  New provider session id when the agent supports native `session/fork`. */
+	sessionId?: string | null,
+	/**  True when the fork was executed natively via ACP `session/fork`. */
+	native: boolean,
+};
+
 /**  A single history line reconstructed from ACP `session/load` replay. */
 export type AcpHistoryLine = AcpHistoryLine_Serialize | AcpHistoryLine_Deserialize;
 
@@ -1397,6 +1418,7 @@ export type AcpSessionCapabilities = {
 	resume: boolean,
 	load: boolean,
 	delete: boolean,
+	fork?: boolean,
 };
 
 /**  A single session entry from ACP `session/list`. */

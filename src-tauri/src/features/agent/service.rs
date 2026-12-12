@@ -9,19 +9,19 @@ use crate::core::error::AppError;
 use crate::core::log_util::{trunc, OpTimer};
 use crate::features::agent::acp::client::{agent_session_cwd, agent_spawn_cwd};
 use crate::features::agent::models::{
-    AcpDeleteSessionResult, AcpListSessionsResult, AcpLoadSessionResult, AgentListResponse,
-    AgentOnly, AgentRegistryState, AgentStatusEvent, AskUserResponseRequest, CatalogScanResponse,
-    ElicitationResponseRequest, PermissionResponded, PermissionResponseRequest, ProbeResult,
-    RunOnceAccepted, RunOnceRequest,
+    AcpDeleteSessionResult, AcpForkSessionResult, AcpListSessionsResult, AcpLoadSessionResult,
+    AgentListResponse, AgentOnly, AgentRegistryState, AgentStatusEvent, AskUserResponseRequest,
+    CatalogScanResponse, ElicitationResponseRequest, PermissionResponded,
+    PermissionResponseRequest, ProbeResult, RunOnceAccepted, RunOnceRequest,
 };
 use crate::features::agent::remote_host::RemoteAgentHosts;
 use crate::features::agent::runtime::gates::{
     AskUserAnswer, AskUserGate, ElicitationAnswer, ElicitationGate, PermissionGate,
 };
 use crate::features::agent::{
-    delete_acp_session, list_acp_sessions, load_acp_session, new_ids, probe_agent, run_once,
-    AgentEventEmitter, AgentQueryPool, AgentRegistry, AgentRunController, AgentWarmGate,
-    AgentWarmPool, PermissionPolicy, RunOnceParams,
+    delete_acp_session, fork_acp_session, list_acp_sessions, load_acp_session, new_ids,
+    probe_agent, run_once, AgentEventEmitter, AgentQueryPool, AgentRegistry, AgentRunController,
+    AgentWarmGate, AgentWarmPool, PermissionPolicy, RunOnceParams,
 };
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
@@ -613,6 +613,58 @@ pub async fn list_sessions(
         Err(error) => {
             warm_gate.record_failure(&desc.id, &error.to_string());
             op.finish_err(&error);
+            Err(error)
+        }
+    }
+}
+
+/// Service for `agent_fork_session`: fork an ACP session natively when the
+/// agent advertises `session/fork`, or return `{ sessionId: None, native: false }`
+/// so the frontend can smoothly perform a context-seeded fork.
+///
+/// The fork reuses the source session's working dir. Capability gaps fall back
+/// silently, but a timeout or RPC failure is returned as an error so the UI can
+/// surface it instead of pretending the fork happened.
+pub async fn fork_session(
+    registry: &AgentRegistry,
+    remote_hosts: &dyn RemoteAgentHosts,
+    queries: &Arc<AgentQueryPool>,
+    agent_id: Option<String>,
+    session_id: String,
+    vault_path: Option<String>,
+    working_dir: Option<String>,
+) -> Result<AcpForkSessionResult, AppError> {
+    let session_id = session_id.trim().to_string();
+    if session_id.is_empty() {
+        return Ok(AcpForkSessionResult {
+            session_id: None,
+            native: false,
+        });
+    }
+    let desc = registry.resolve_default(agent_id.as_deref())?;
+    if crate::features::agent::models::is_builtin_template(&desc.template) {
+        return Ok(AcpForkSessionResult {
+            session_id: None,
+            native: false,
+        });
+    }
+    let remote_target = remote_hosts.resolve_target(vault_path.as_deref()).await?;
+    let cwd = agent_session_cwd(
+        remote_target.as_deref(),
+        vault_path.as_deref(),
+        working_dir.as_deref(),
+    )?;
+    match fork_acp_session(queries, &desc, &session_id, cwd, remote_target.as_ref()).await {
+        Ok(Some(new_id)) => Ok(AcpForkSessionResult {
+            session_id: Some(new_id),
+            native: true,
+        }),
+        Ok(None) => Ok(AcpForkSessionResult {
+            session_id: None,
+            native: false,
+        }),
+        Err(error) => {
+            log::warn!(target: "agentero::agent", "agent={} native session/fork failed: {error}", desc.id);
             Err(error)
         }
     }

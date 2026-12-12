@@ -706,6 +706,17 @@ pub struct AcpLoadSessionResult {
     pub lines: Vec<AcpHistoryLine>,
 }
 
+/// Response for `agent_fork_session`.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpForkSessionResult {
+    /// New provider session id when the agent supports native `session/fork`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    /// True when the fork was executed natively via ACP `session/fork`.
+    pub native: bool,
+}
+
 /// Session capabilities advertised by an ACP agent during initialize.
 #[derive(Debug, Clone, Serialize, Deserialize, Default, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -714,6 +725,8 @@ pub struct AcpSessionCapabilities {
     pub resume: bool,
     pub load: bool,
     pub delete: bool,
+    #[serde(default)]
+    pub fork: bool,
 }
 
 /// Wrapper response for commands that return a single agent.

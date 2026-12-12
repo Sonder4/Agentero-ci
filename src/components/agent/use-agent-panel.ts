@@ -778,23 +778,24 @@ export function useAgentPanel({
 		clearMessageQueue();
 	};
 
-	const { openHistorySession, removeHistorySession } = useAgentHistory({
-		refs,
-		t,
-		i18nLanguage: i18n.language,
-		vaultPath,
-		selectedAgentId,
-		selected,
-		setSessionHistory,
-		setLines,
-		hydrateAndActivateSession,
-		setHydratingSessionId,
-		activateComposerSession,
-		setHistoryOpen,
-		historyOpen,
-		clearMessageQueue,
-		importHistory: !suppressHistoryImport,
-	});
+	const { openHistorySession, removeHistorySession, forkHistorySession } =
+		useAgentHistory({
+			refs,
+			t,
+			i18nLanguage: i18n.language,
+			vaultPath,
+			selectedAgentId,
+			selected,
+			setSessionHistory,
+			setLines,
+			hydrateAndActivateSession,
+			setHydratingSessionId,
+			activateComposerSession,
+			setHistoryOpen,
+			historyOpen,
+			clearMessageQueue,
+			importHistory: !suppressHistoryImport,
+		});
 
 	// Zen history rows: load straight away (the agent is known from the slot),
 	// and keep the pending row until a load actually starts so a registry that
@@ -846,6 +847,7 @@ export function useAgentPanel({
 		newConversation,
 		openHistorySession,
 		removeHistorySession,
+		forkHistorySession,
 		// Agent switcher
 		options,
 		selectedAgentId,

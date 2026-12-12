@@ -20,6 +20,7 @@ import {
 	type AcpSessionInfo,
 	cancelAgentRun,
 	deleteSession,
+	forkSession,
 	listSessions,
 	loadSession,
 } from "@/lib/agent";
@@ -63,6 +64,7 @@ import {
 } from "@/lib/agent/prompt-display";
 import { mergeWorkingDirectoryHistory } from "@/lib/agent/working-dir";
 import { logger } from "@/lib/core/logger";
+import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { mapLimit } from "@/lib/core/utils";
 import { nextLineId } from "@/lib/pdf-visual/ids";
@@ -525,7 +527,20 @@ export type AgentHistory = {
 	removeHistorySession: (
 		item: ChatSessionHistoryItem,
 	) => Promise<AcpDeleteSessionResult>;
+	/**
+	 * Fork a conversation: native ACP `session/fork` when the agent supports it,
+	 * otherwise a context-seeded local copy of the transcript. One request per
+	 * source session at a time; failures leave the source untouched and can be
+	 * retried after the in-flight call settles.
+	 */
+	forkHistorySession: (item: ChatSessionHistoryItem) => Promise<void>;
 };
+
+/**
+ * Single-flight guard for native forks, keyed by `agentId:sessionId`. A second
+ * click while `session/fork` is on the wire must not send a duplicate request.
+ */
+const forkInFlight = new Set<string>();
 
 export function useAgentHistory({
 	refs: {
@@ -889,8 +904,85 @@ export function useAgentHistory({
 		],
 	);
 
+	const forkHistorySession = useCallback(
+		async (item: ChatSessionHistoryItem) => {
+			const sourceKey = `${item.agentId}:${item.id}`;
+			if (forkInFlight.has(sourceKey)) return;
+			forkInFlight.add(sourceKey);
+			try {
+				const providerId = item.providerSessionId?.trim() || "";
+				let nativeSessionId: string | null = null;
+				if (providerId && item.agentId) {
+					try {
+						const result = await forkSession({
+							agentId: item.agentId,
+							sessionId: providerId,
+							vaultPath: vaultPathRef.current ?? undefined,
+							// Same working dir as the source session: the fork must
+							// run where the original conversation ran.
+							workingDir: item.workingDir,
+						});
+						if (result.native && result.sessionId) {
+							nativeSessionId = result.sessionId;
+						}
+					} catch (error) {
+						// A timeout / RPC failure is reported, then the context-seeded
+						// copy still opens so the user keeps working; the row stays
+						// forkable for a retry.
+						logger.warn("agent_session_fork outcome=native_failed", {
+							sourceSessionId: item.id,
+							error: errorText(error),
+						});
+						notifyError(errorText(error) || t("history.forkFailed"));
+					}
+				}
+				const newId =
+					nativeSessionId ??
+					`fork-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+				const label = stripPromptEnvelopeForDisplay(
+					item.title ||
+						titleFromSessionLines(item.lines) ||
+						item.id.slice(0, 8),
+				);
+				const forkedRecord: AgentSessionRecord = {
+					...item,
+					id: newId,
+					title: `${label} (${t("history.forkBadge")})`,
+					titleLocked: true,
+					startedAt: new Date().toISOString(),
+					lines: item.lines.map((line) => structuredClone(line)),
+					status: "completed",
+					providerSessionId: nativeSessionId,
+					resumeable: Boolean(nativeSessionId),
+				};
+				setHistoryOpen(false);
+				clearMessageQueue();
+				hydrateAndActivateSession(forkedRecord, forkedRecord.lines);
+				activeTabRef.current = newId;
+				activeConversationRef.current = nativeSessionId;
+				logger.info("agent_session_fork outcome=created", {
+					sourceSessionId: item.id,
+					sessionId: newId,
+					native: Boolean(nativeSessionId),
+				});
+			} finally {
+				forkInFlight.delete(sourceKey);
+			}
+		},
+		[
+			activeConversationRef,
+			activeTabRef,
+			clearMessageQueue,
+			hydrateAndActivateSession,
+			setHistoryOpen,
+			t,
+			vaultPathRef,
+		],
+	);
+
 	return {
 		openHistorySession,
 		removeHistorySession,
+		forkHistorySession,
 	};
 }

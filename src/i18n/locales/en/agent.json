@@ -111,7 +111,10 @@
 			"completed": "Completed",
 			"cancelled": "Cancelled",
 			"failed": "Failed"
-		}
+		},
+		"fork": "Fork",
+		"forkBadge": "fork",
+		"forkFailed": "Could not fork this conversation."
 	},
 	"zen": {
 		"title": "Zen",

@@ -16,7 +16,8 @@ use crate::features::agent::session::query::AgentQueryPool;
 mod dsh_history;
 
 use agent_client_protocol::v1::schema::{
-    DeleteSessionRequest, ListSessionsRequest, LoadSessionRequest, SessionId, SessionUpdate,
+    DeleteSessionRequest, ForkSessionRequest, ListSessionsRequest, LoadSessionRequest, SessionId,
+    SessionUpdate,
 };
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -162,6 +163,43 @@ pub async fn list_acp_sessions(
         next_cursor: cursor,
         supported: true,
     })
+}
+
+/// Fork an ACP session via `session/fork` when advertised by the agent.
+///
+/// The fork starts in the original session's working dir (same `cwd` the
+/// session was listed/loaded with), so the forked conversation inherits the
+/// source turn's workspace instead of the current default.
+///
+/// Returns `Ok(Some(new_session_id))` when the agent supports and completes
+/// native forking, or `Ok(None)` when `sessionCapabilities.fork` is not
+/// advertised (allowing the caller to fall back to context-seeded fork).
+/// A timeout or RPC failure is an error so the caller can surface it instead
+/// of silently pretending the fork happened.
+pub async fn fork_acp_session(
+    queries: &Arc<AgentQueryPool>,
+    desc: &AgentDescriptor,
+    session_id: &str,
+    cwd: PathBuf,
+    remote: Option<&Arc<dyn RemoteAgentLaunch>>,
+) -> Result<Option<String>, AppError> {
+    if session_id.trim().is_empty() {
+        return Ok(None);
+    }
+    let conn = queries.acquire(desc, cwd.clone(), remote).await?;
+    if !conn.caps.fork {
+        return Ok(None);
+    }
+    conn.touch();
+    let resp = timed_acp_request(
+        "session/fork",
+        conn.connection
+            .send_request(ForkSessionRequest::new(SessionId::new(session_id), cwd))
+            .block_task(),
+    )
+    .await
+    .map_err(|e| AppError::domain("acp", format!("acp: fork session: {e}")))?;
+    Ok(Some(resp.session_id.to_string()))
 }
 
 /// Delete one session via ACP `session/delete`.

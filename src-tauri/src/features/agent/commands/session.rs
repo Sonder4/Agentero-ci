@@ -138,6 +138,34 @@ pub async fn agent_load_session(
     }
 }
 
+/// Fork an ACP session via `session/fork` when supported by the agent.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_fork_session(
+    registry: State<'_, AgentRegistry>,
+    remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
+    queries: State<'_, Arc<AgentQueryPool>>,
+    agent_id: Option<String>,
+    session_id: String,
+    vault_path: Option<String>,
+    working_dir: Option<String>,
+) -> Result<ApiResult<crate::features::agent::models::AcpForkSessionResult>, String> {
+    match service::fork_session(
+        registry.inner(),
+        remote_registry.inner().as_ref(),
+        queries.inner(),
+        agent_id,
+        session_id,
+        vault_path,
+        working_dir,
+    )
+    .await
+    {
+        Ok(result) => Ok(ApiResult::ok(result)),
+        Err(e) => Ok(map_err(e)),
+    }
+}
+
 /// Retarget in-flight agent runs that emit to `source_label` so later events
 /// go to `target_label`. The frontend calls this only after the target window
 /// acknowledges the session snapshot; until then emitters keep the source label.
