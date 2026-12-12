@@ -104,11 +104,20 @@ export type CatalogScanResponse = {
 	userAgentProviderIds?: string;
 };
 
+export type AgentSubagentMeta = {
+	childSessionId?: string | null;
+	agentType?: string | null;
+	description?: string | null;
+	background?: boolean;
+};
+
 export type AcpSessionInfo = {
 	sessionId: string;
 	cwd: string;
 	title?: string | null;
 	updatedAt?: string | null;
+	/** Source session this session was forked / spawned from, when reported. */
+	parentSessionId?: string | null;
 };
 
 export type AcpListSessionsResult = {
@@ -143,6 +152,7 @@ export type AcpHistoryToolCall = {
 	status: string;
 	input?: unknown;
 	output?: unknown;
+	subagent?: AgentSubagentMeta | null;
 };
 
 export type AcpHistoryPart =
@@ -258,6 +268,7 @@ export type AgentToolEvent = {
 	output?: unknown;
 	changes?: AgentToolChange[] | null;
 	full?: boolean;
+	subagent?: AgentSubagentMeta | null;
 };
 
 export type AgentPlanEntry = {

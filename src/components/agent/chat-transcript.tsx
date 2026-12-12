@@ -70,6 +70,7 @@ import {
 	AnnotationMarkerText,
 	LooseSelectionChips,
 } from "@/components/agent/sent-annotation-chip";
+import { SubagentMetaLine } from "@/components/agent/subagent-meta";
 import { ZhihuDiscussions } from "@/components/agent/zhihu-discussions";
 import {
 	selectionSurfaceProps,
@@ -821,6 +822,9 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 							type={`tool-${tool.kind}`}
 							state={state}
 						/>
+						{tool.subagent ? (
+							<SubagentMetaLine subagent={tool.subagent} />
+						) : null}
 						{askPending ? (
 							<AskUserToolPendingNote />
 						) : askUserQuestion ? (

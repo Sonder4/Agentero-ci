@@ -797,6 +797,7 @@ export function useAgentHistory({
 											status: mapToolStatus(part.tool.status),
 											input: part.tool.input,
 											output: part.tool.output,
+											subagent: part.tool.subagent ?? undefined,
 										},
 									});
 									return;
