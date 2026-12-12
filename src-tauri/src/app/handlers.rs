@@ -366,8 +366,16 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::app::window::commands::chatgpt_sidebar_hide,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::app::window::commands::chatgpt_sidebar_close,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::app::window::commands::chatgpt_sidebar_suspend,
+            crate::app::sidebar_browser::sidebar_browser_command,
+            crate::app::sidebar_browser::sidebar_browser_snapshot,
+            crate::app::sidebar_browser::cookie_commands::sidebar_browser_cookie_command,
+            crate::app::sidebar_browser::annotation_commands::sidebar_browser_annotation_command,
             crate::app::window::commands::settings_window_open,
             crate::app::window::commands::feature_window_open,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::app::window::commands::agent_window_set_pinned,
             crate::app::window::commands::doc_window_open,
             crate::features::paper::zotero::commands::zotero_scan,
             crate::features::paper::zotero::commands::zotero_migrate,

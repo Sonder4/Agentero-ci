@@ -237,6 +237,8 @@ agentero mark list papers/demo --json
 agentero mark delete papers/demo <id> -y --json
 ```
 
+用 `agentero mark list papers/demo --kind visual --json` 筛选视觉批注。`mark list` 和 `mark get` 返回 `quote` 字段。视觉批注包含多个元素时，使用第一个带引用文字的元素。MCP 的 `annotation_list` 和 `annotation_get` 在已授权的 Vault 中读取相同的批注。
+
 Mark id 是 nanoid，字母表含 `-`，约 1/64 的 id 以 `-` 开头。`mark get` / `mark update` / `mark delete` 的 id 位置参数按 `allow_hyphen_values` 接收，无需 `--` 分隔。
 
 | `--kind`（layout list） | 含义 |
@@ -732,6 +734,12 @@ agentero ui screenshot -o step-02.png --no-restore
 - 默认目标为 `main`，可用 `--window` 显式指定 `settings` 或已打开的应用窗口 label。请求由当前用户的本地目录投递，等待对应窗口挂载后处理。浏览器深链无法投递这些操作。桌面确认动作分派后，界面继续处理对话框和后台任务。测试脚本可再次查询 `ui actions --json` 检查下一步控件。
 - 控件范围覆盖 Agentero 渲染的界面。操作系统标题栏、系统文件对话框、网页 iframe 与 ChatGPT 子 WebView 由各自的宿主接收输入。浏览器原生文本编辑、焦点切换等默认行为仍需要实际按键。
 - 在广场代理网页或 HTML 论文阅读器中，`chatgpt.page.ask` 点击工具栏的「向 ChatGPT 询问此页」。网页正文菜单已打开时，`chatgpt.page.contextAsk` 执行同一动作。添加后可用 `ui actions --json` 确认引用控件出现。`chatgpt.quote.attach` 将对应摘录上传为 Markdown 附件，`chatgpt.quote.copy` 和 `chatgpt.quote.remove` 操作本地预览。问题在 ChatGPT 网页输入框中填写。
+
+### 内置浏览器与 Agent 窗口
+
+- 右栏展开后，用 `agentero ui click browser.open` 切到浏览器；用 `agentero ui click browser.address` 与 `agentero ui fill <URL>` 后，再用 `agentero ui click browser.navigate` 打开页面。
+- 用 `browser.tab.new` / `browser.tab.close` 管理标签页，`browser.back` / `browser.forward` / `browser.reload` 控制当前页。网页选区可用 `browser.annotate` 启动，选区几何由网页内交互确定。
+- 功能窗口内的 `agent.window.pin` 切换 Agent 窗口置顶。先将 CLI 的界面请求指向该窗口，或使该窗口获得焦点。
 
 ### 读取桌面 App 日志（`logs`）
 

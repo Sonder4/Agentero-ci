@@ -3,6 +3,7 @@
  * finalizes turns (complete/fail), defers events during submission races, and
  * owns the host event listeners plus the tool-shaped ask-user surface state.
  */
+
 import {
 	type Dispatch,
 	type SetStateAction,
@@ -64,6 +65,7 @@ import {
 	type ToolAskUserRequest,
 	upsertPlanPart,
 } from "@/lib/agent/chat-state";
+import { rememberPaperSession } from "@/lib/agent/paper-sessions";
 import { type AcpCommand, mapAcpCommands } from "@/lib/agent/slash-commands";
 import {
 	classifyStreamChunk,
@@ -768,10 +770,25 @@ export function useAgentSessionRuntime({
 		(ev: AgentResultPayload) => {
 			if (!isChatOwnedSession(ev.sessionId)) return;
 			clearPhase(ev.sessionId);
+			const row = sessionStore
+				.getState()
+				.sessions.find((item) => item.id === ev.sessionId);
+			const providerSessionId =
+				ev.providerSessionId?.trim() || row?.providerSessionId;
+			if (
+				row?.turnPaper &&
+				providerSessionId &&
+				ev.stopReason !== "cancelled"
+			) {
+				rememberPaperSession(row.turnPaper, {
+					agentId: row.agentId,
+					providerSessionId,
+					title: row.title,
+					agentName: row.agentName,
+					startedAt: row.startedAt,
+				});
+			}
 			if (ev.providerSessionId) {
-				const row = sessionStore
-					.getState()
-					.sessions.find((item) => item.id === ev.sessionId);
 				if (row?.workingDir) {
 					rememberWorkingDirectory(vaultPathRef.current, row.agentId, {
 						sessionId: ev.providerSessionId,

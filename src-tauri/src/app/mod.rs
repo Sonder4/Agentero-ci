@@ -19,6 +19,8 @@ pub(crate) mod events_contract;
 mod handlers;
 pub(crate) mod logging;
 pub mod menu;
+#[cfg(not(target_os = "ios"))]
+pub(crate) mod sidebar_browser;
 pub mod vault_session;
 
 #[cfg(not(target_os = "ios"))]
@@ -401,6 +403,10 @@ pub fn run() {
             window::webkit_recovery::install(&main)?;
             window::linux::configure_main_webview(&main)?;
         }
+        #[cfg(target_os = "linux")]
+        if let Some(main) = app.get_window("main") {
+            sidebar_browser::prepare_window(&main);
+        }
         let setup = crate::core::log_util::OpTimer::start_with(
             "app_setup",
             format!("since_run_ms={}", run_start.elapsed().as_millis()),
@@ -408,6 +414,7 @@ pub fn run() {
         // Bundled ACP adapter tier (offline fallback): record the packaged
         // adapters root before any catalog scan / spawn path can consult it.
         crate::features::agent::registry::bundled::init(app.handle());
+        crate::features::agent::acp::launch::init_process_wrapper(app.handle());
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         app.state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
             .start(app.handle().clone());
@@ -722,6 +729,7 @@ pub fn run() {
     {
         builder = builder.on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                sidebar_browser::close_window(window.label());
                 #[cfg(target_os = "macos")]
                 menu::release_window(window.app_handle(), window.label());
                 window.state::<FsWatchController>().stop(window.label());

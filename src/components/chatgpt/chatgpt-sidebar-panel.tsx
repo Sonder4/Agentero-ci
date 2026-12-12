@@ -292,6 +292,29 @@ export function ChatGptSidebarPanel({ active }: { active: boolean }) {
 	}, [visible, bounds, requestId, site]);
 
 	useEffect(() => {
+		if (active && site === "chatgpt") return;
+		let cancelled = false;
+		const timer = setTimeout(
+			() => {
+				pendingUpdate.current = pendingUpdate.current
+					.then(async () => {
+						if (cancelled) return;
+						const result = await commands.chatgptSidebarSuspend();
+						if (result.status === "error") notifyError(result.error);
+					})
+					.catch((error) => {
+						notifyError(errorText(error));
+					});
+			},
+			10 * 60 * 1000,
+		);
+		return () => {
+			cancelled = true;
+			clearTimeout(timer);
+		};
+	}, [active, site]);
+
+	useEffect(() => {
 		const close = () => {
 			void commands.chatgptSidebarClose();
 		};

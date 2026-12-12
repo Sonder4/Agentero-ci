@@ -19,10 +19,13 @@ PDF 和写作项目面板可从布局菜单、命令面板或 Shift+F11 进入�
 - **左栏**：文件树 + Paper Info（选中论文时显示，或在 Library 中悬停某行时预览该论文；切换到非论文文档时自动隐藏；无卡片容器、常驻 collapsible，点标题行即可折叠，高度 200ms 过渡；上边缘可拖拽调整高度，`preserve-pixel-size`；内容区可滚动但不显示滚动条；文件树多选时复用固定高度标题栏显示批量操作，不压缩或遮挡树；arXiv 论文在资源按钮区显示两行外链：首行 arXiv PDF、alphaXiv、魔搭论文解读与知乎提问入口（仅 DOI 标识的论文把 arXiv 卡片换成 `doi.org` DOI 卡片），次行 GitHub（填写 `code_repo` 时）、Hugging Face 论文页（由 arXiv 标识派生）与 OpenReview；标题行右侧显示可复制的 arXiv ID 或 DOI；窄宽度下资源按钮退化为仅图标；元信息修改入口位于 Info 底部）。当前文件属于一个 LaTeX 项目时，这一块换成 项目结构大纲（编译、诊断和日志位于项目内嵌预览顶部的工具栏）。项目根与编译相同：`% !TEX root`、自身的 `\documentclass` / `\begin{document}`、或反向 `\input` / `\include` 找到的根文件；范围是该根文件所在目录，章节子目录、图片和 PDF 都算在内。没找到新根时沿用上一份 TeX，所以查看 PDF 不会收起面板。旁边的笔记不会因为库里另有一份 `thesis/` 而出现面板。编译引擎在标题右侧的设置里（根文件的 `% !TEX program` 优先，否则记住这个项目上次的选择，再否则 XeLaTeX），平时不出现在命令区。实时预览是开关，不改编译引擎。Library 悬停不再覆盖它；离开该项目后 Paper Info 按原规则恢复。Cool Papers / Kimi 解析入口在论文 `NOTES.md` 的 Markdown 工具栏，不在 Paper Info。左右栏共用 `bg-sidebar` 材质，与中间内容区分层。
 - **中间**：无 Vault 欢迎页；有 Vault 时为全局 Dockview（见 [workspace.md](workspace.md)）。Dock 页签条略软于实色 muted，活动页签用 `background` 抬起；页签按下有轻 opacity 反馈。
 - **右栏**（可选）：统一 AI 侧栏（`bg-sidebar`，与左栏同色），顶端用上游 shadcn Tabs 切换 **Chat** / **Codex**。Chat 是 ChatGPT 网页；Codex 承载现有 Agent 面板，继续使用用户选择的 Claude / Codex / dsh / Pi 等 Agent。
-  - 稳定控件 ID 是 `ai.sidebar.mode.chat` / `ai.sidebar.mode.codex`。切换只隐藏内容，首次选择 Chat 才加载组件并创建原有原生 WebView；来回切换不导航、退出登录、清空草稿或关闭 Agent 流。
+  - 稳定控件 ID 是 `ai.sidebar.mode.chat` / `ai.sidebar.mode.codex`。首次选择 Chat 才加载组件并创建原生 WebView。普通切换保留网页状态和 Agent 流，达到闲置回收条件时会重建 ChatGPT 页面。
   - 最后模式存入现有 shell layout 偏好的 `aiModes[windowLabel]`，新窗口缺省 Codex。标题栏 `ai.sidebar.toggle` 按最后模式开关侧栏，图标随模式改变；打开 Chat 或切换模式不改布局预设。
   - `chatgpt.open`、原有 ChatGPT CLI、划词提问、引用、deep link 和 open-in-chat 都通过同一 Chat 入口；ChatGPT 仍由主窗口持有，其他窗口的请求沿原通道交回主窗。`ai.sidebar.mode.toggle` 同时注册为命令面板命令和快捷键。
   - Linux 的原生聊天 WebView 由主窗口的 GTK Overlay 承载，跟随右栏内容区的位置与尺寸，打开时不参与论文工作区的高度分配。
+  - **浏览器**：右栏地球图标（`browser.open`）打开隔离的原生 WebView。浏览器按窗口最多保留两个活动 WebView，隐藏十分钟会回收，选中后重新加载标签页保留的地址。站点 Cookie 存在加密快照中，密钥由系统凭据库管理。网页选区可预览并带评论加入 Agent 上下文。
+  - **ChatGPT 侧栏回收**：离开 ChatGPT 十分钟后，仅在能确认当前对话已完成、编辑框为空且无附件时回收该 WebView。回来使用原登录会话及对话地址重建页面。页面状态无法确认时继续保留视图。
+  - **Agent 窗口置顶**：独立 Agent 窗口的图钉（`agent.window.pin`）切换当前窗口置顶，窗口关闭后本次置顶结束。
   - 参考文献与版面解析已移入 PDF 阅读器左侧浮层面板（见 [pdf.md](pdf.md)），不再占用右栏。
   - **移至新窗口**：标题栏右栏功能图标 **右键** →「移动至新窗口」→ 单例 `feature-{view}` Webview；弹出的 `feature-agent` 保持 Agent-only；Chat 留在主窗，Agent 弹出时侧栏仍可切换至 Chat。工具视图默认 **跟随主窗当前激活文档**（`workspace:active-changed`）。
 - 左右栏折叠：`⌥⌘S` / `⌘L`（不重叠）。折叠/展开直接切换 panel 布局，不做宽度过渡：栏宽逐帧变化会让 Dockview 与 PDF fit-width 在动画结束后二次重排，观感像来回缩放（#757）。

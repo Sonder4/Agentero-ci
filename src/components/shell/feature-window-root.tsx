@@ -1,3 +1,4 @@
+import { Pin, PinOff } from "lucide-react";
 /**
  * Lightweight root for `?window=feature&view=…` singleton popouts.
  * Opens the vault from query params and follows main-window active path.
@@ -7,6 +8,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
 import { WindowHeader } from "@/components/shell/window-header";
+import { Button } from "@/components/ui/button";
 import {
 	AnnotationsPanel,
 	type AskRow,
@@ -25,6 +27,9 @@ import {
 	type WindowVaultHold,
 } from "@/hooks/use-window-vault-hold";
 import { applyAgentSessionHandoffOnce } from "@/lib/agent/agent-session-store";
+import { commands } from "@/lib/core/bindings";
+import { errorText } from "@/lib/core/error";
+import { notifyError } from "@/lib/core/notify";
 import { toVaultRelative } from "@/lib/core/path";
 import { isMacOS, isTauri } from "@/lib/core/tauri";
 import { toSafeDisposer } from "@/lib/core/tauri-events";
@@ -254,6 +259,38 @@ function FeatureAnnotations({
 	);
 }
 
+function AgentWindowPin() {
+	const { t } = useTranslation("app");
+	const [pinned, setPinned] = useState(false);
+	const [pending, setPending] = useState(false);
+	const label = t(pinned ? "windows.unpinAgent" : "windows.pinAgent");
+	return (
+		<Button
+			type="button"
+			variant="ghost"
+			size="icon-xs"
+			disabled={pending}
+			aria-pressed={pinned}
+			aria-label={label}
+			title={label}
+			data-ui-action="agent.window.pin"
+			onClick={() => {
+				setPending(true);
+				void commands
+					.agentWindowSetPinned(!pinned)
+					.then((result) => {
+						if (result.status === "error") notifyError(result.error);
+						else setPinned(result.data);
+					})
+					.catch((error) => notifyError(errorText(error)))
+					.finally(() => setPending(false));
+			}}
+		>
+			{pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+		</Button>
+	);
+}
+
 export function FeatureWindowRoot() {
 	useExternalFileDrop();
 
@@ -412,6 +449,7 @@ export function FeatureWindowRoot() {
 							paperTreeLabelMode={paperTreeLabelMode}
 							className="min-h-0 h-full"
 							title={title}
+							headerActions={<AgentWindowPin />}
 							autoFocus
 							onOpenAgentSettings={() => openSettingsWindow("agent")}
 							onOpenSource={handleAgentOpenSource}

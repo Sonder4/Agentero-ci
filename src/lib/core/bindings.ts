@@ -703,7 +703,7 @@ export const commands = {
 	gdriveReportInsufficientScopes: (accountId: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_report_insufficient_scopes", { accountId })),
 	/**
 	 *  Browser sign-in. Omit both credentials to use the built-in client.
-	 *
+	 * 
 	 *  Only one authorization runs at a time: starting this again cancels the
 	 *  previous attempt (its listener closes and its wait returns `oauth_cancelled`)
 	 *  before a new loopback listener is bound.
@@ -718,11 +718,11 @@ export const commands = {
 	 *  the Vault-holding surfaces, same as [`local_vault`] does before it
 	 *  additionally checks Vault ownership for import/download.
 	 */
-	gdriveList: (accountId: string, folderId: string | null, search: string | null, pageToken: string | null, scope:
+	gdriveList: (accountId: string, folderId: string | null, search: string | null, pageToken: string | null, scope: 
 /**  The account's own My Drive, from its root folder. */
-"myDrive" |
+"myDrive" | 
 /**  Files and folders other people shared with the account. */
-"sharedWithMe" |
+"sharedWithMe" | 
 /**  The shared drives the account belongs to, listed as folders. */
 "sharedDrives" | null) => typedError<DrivePage, string>(__TAURI_INVOKE("gdrive_list", { accountId, folderId, search, pageToken, scope })),
 	gdriveImport: (vaultPath: string, accountId: string, fileId: string) => typedError<string, string>(__TAURI_INVOKE("gdrive_import", { vaultPath, accountId, fileId })),
@@ -929,6 +929,32 @@ export const commands = {
 	chatgptSidebarHide: () => typedError<null, string>(__TAURI_INVOKE("chatgpt_sidebar_hide")),
 	/**  Destroy the embedded web chat WebViews. Used only when the main page unloads. */
 	chatgptSidebarClose: () => typedError<null, string>(__TAURI_INVOKE("chatgpt_sidebar_close")),
+	chatgptSidebarSuspend: () => typedError<null, string>(__TAURI_INVOKE("chatgpt_sidebar_suspend")),
+	sidebarBrowserCommand: (viewId: string, command: SidebarBrowserCommand) => typedError<{
+	url: string,
+	title: string,
+	loading: boolean,
+	canGoBack: boolean,
+	canGoForward: boolean,
+} | null, string>(__TAURI_INVOKE("sidebar_browser_command", { viewId, command })),
+	sidebarBrowserSnapshot: (viewId: string) => typedError<{
+	/**  Raw base64 (no data: URL prefix). */
+	data: string,
+	mimeType: string,
+} | null, string>(__TAURI_INVOKE("sidebar_browser_snapshot", { viewId })),
+	sidebarBrowserCookieCommand: (viewId: string, command: BrowserCookieCommand) => typedError<BrowserCookieResult, string>(__TAURI_INVOKE("sidebar_browser_cookie_command", { viewId, command })),
+	sidebarBrowserAnnotationCommand: (viewId: string, command: BrowserAnnotationCommand) => typedError<{
+	url: string,
+	title: string,
+	capturedAt: string,
+	mode: BrowserAnnotationMode,
+	text: string,
+	elementType: string,
+	selector: string | null,
+	rect: BrowserAnnotationRect,
+	viewport: BrowserAnnotationViewport,
+	image: PromptImage,
+} | null, string>(__TAURI_INVOKE("sidebar_browser_annotation_command", { viewId, command })),
 	/**
 	 *  Open a singleton native Settings window, or focus it if already open.
 	 * 
@@ -941,6 +967,7 @@ export const commands = {
 	 *  See [`window_new`] for why this must stay `async`.
 	 */
 	featureWindowOpen: (view: string, vaultPath: string | null, activePath: string | null, paperTitle: string | null, title: string | null) => typedError<null, string>(__TAURI_INVOKE("feature_window_open", { view, vaultPath, activePath, paperTitle, title })),
+	agentWindowSetPinned: (pinned: boolean) => typedError<boolean, string>(__TAURI_INVOKE("agent_window_set_pinned", { pinned })),
 	/**
 	 *  Open (or focus) a per-path document window.
 	 * 
@@ -1172,6 +1199,8 @@ export const events = {
 	connectorItemSaved: makeEvent<ConnectorItemSavedEvent>("connector:item-saved"),
 	connectorProgress: makeEvent<ConnectorProgressEvent>("connector:progress"),
 	connectorStatus: makeEvent<ConnectorStatusEvent>("connector:status"),
+	cookieImportFinished: makeEvent<BrowserCookieImportFinished>("cookie-import:finished"),
+	cookieImportProgress: makeEvent<BrowserCookieImportProgress>("cookie-import:progress"),
 	jobChanged: makeEvent<JobChangedEvent>("job:changed"),
 	jobCompleted: makeEvent<JobCompletedEvent_Deserialize>("job:completed"),
 	jobFailed: makeEvent<JobFailedEvent_Deserialize>("job:failed"),
@@ -2564,6 +2593,84 @@ export type BridgeStatus = {
 	lastError: string | null,
 };
 
+export type BrowserAnnotationCapture = {
+	url: string,
+	title: string,
+	capturedAt: string,
+	mode: BrowserAnnotationMode,
+	text: string,
+	elementType: string,
+	selector: string | null,
+	rect: BrowserAnnotationRect,
+	viewport: BrowserAnnotationViewport,
+	image: PromptImage,
+};
+
+export type BrowserAnnotationCommand = { kind: "start"; ui: BrowserAnnotationUi } | { kind: "cancel" };
+
+export type BrowserAnnotationMode = "element" | "text" | "region";
+
+export type BrowserAnnotationRect = {
+	x: number | null,
+	y: number | null,
+	width: number | null,
+	height: number | null,
+};
+
+export type BrowserAnnotationUi = {
+	primary: string,
+	primaryForeground: string,
+	types: { [key in string]: string },
+};
+
+export type BrowserAnnotationViewport = {
+	width: number | null,
+	height: number | null,
+};
+
+export type BrowserCookieCommand = { kind: "pick"; title: string } | { kind: "import"; token: string; domains: string[] } | { kind: "discard"; token: string } | { kind: "list" } | { kind: "importStatus" } | { kind: "cancelImport" } | { kind: "clearDomain"; domain: string } | { kind: "clearSite" } | { kind: "clearAll" } | { kind: "reset" };
+
+export type BrowserCookieDomain = {
+	domain: string,
+	count: number,
+};
+
+export type BrowserCookieImportFinished = {
+	cancelled: boolean,
+	imported: number,
+	skipped: number,
+	failed: number,
+};
+
+export type BrowserCookieImportProgress = {
+	done: number,
+	total: number,
+};
+
+export type BrowserCookieIssue = {
+	row: number,
+	reason: string,
+};
+
+export type BrowserCookiePreview = {
+	token: string,
+	format: string,
+	domains: BrowserCookieDomain[],
+	issues: BrowserCookieIssue[],
+};
+
+export type BrowserCookieResult = { kind: "preview"; data: BrowserCookiePreview | null } | { kind: "sites"; data: BrowserCookieDomain[] } | { kind: "imported"; data: {
+	imported: number,
+	skipped: number,
+	failed: number,
+} } | { kind: "cleared"; data: {
+	removed: number,
+} } | { kind: "reset" } | { kind: "discarded" } | { kind: "importStatus"; data: {
+	importing: boolean,
+	done: number,
+	total: number,
+} } | { kind: "cancelled" };
+
 /**  Non-secret snapshot for Host-side consumers resolving built-in credentials. */
 export type BuiltinProviderStatus = {
 	available: boolean,
@@ -3563,19 +3670,19 @@ export type DriveAccount = {
 };
 
 /**  Why an account stopped working. `None` while connected. */
-export type DriveExpiredReason =
+export type DriveExpiredReason = 
 /**
  *  The provider rejected the grant (`invalid_grant`): revoked, expired, or
  *  the account password changed.
  */
-"grantRejected" |
+"grantRejected" | 
 /**
  *  The account was connected with a different OAuth client than the one in
  *  use now (e.g. own client → built-in). Its refresh token cannot be used.
  */
-"clientChanged" |
+"clientChanged" | 
 /**  No refresh token is stored for this account. */
-"missingToken" |
+"missingToken" | 
 /**
  *  The provider refused the OAuth client itself (`invalid_client` /
  *  `unauthorized_client`), e.g. a misconfigured or disabled built-in
@@ -3599,11 +3706,11 @@ export type DrivePage = {
  *  Where the browser starts while no folder is open. Folders and searches
  *  reach every drive the account can see, whichever entry they started from.
  */
-export type DriveScope =
+export type DriveScope = 
 /**  The account's own My Drive, from its root folder. */
-"myDrive" |
+"myDrive" | 
 /**  Files and folders other people shared with the account. */
-"sharedWithMe" |
+"sharedWithMe" | 
 /**  The shared drives the account belongs to, listed as folders. */
 "sharedDrives";
 
@@ -6285,6 +6392,23 @@ export type ShortcutBinding_Serialize = {
 	shift?: boolean | null,
 };
 
+export type SidebarBrowserBounds = {
+	x: number | null,
+	y: number | null,
+	width: number | null,
+	height: number | null,
+};
+
+export type SidebarBrowserCommand = { kind: "show"; url: string; bounds: SidebarBrowserBounds } | { kind: "hide" } | { kind: "close" } | { kind: "navigate"; url: string } | { kind: "back" } | { kind: "forward" } | { kind: "reload" } | { kind: "read" };
+
+export type SidebarBrowserState = {
+	url: string,
+	title: string,
+	loading: boolean,
+	canGoBack: boolean,
+	canGoForward: boolean,
+};
+
 export type SkillCandidate = {
 	name: string,
 	description: string,
@@ -6545,9 +6669,9 @@ export type SyncBackendConfig_Serialize = {
  *  Which remote storage backend a vault syncs through. Legacy `sync.json`
  *  entries without the field deserialize as [`SyncBackendKind::S3`].
  */
-export type SyncBackendKind = "s3" | "webdav" | "git" |
+export type SyncBackendKind = "s3" | "webdav" | "git" | 
 /**  Google Drive app-data folder sync. */
-"googleDrive" |
+"googleDrive" | 
 /**
  *  Official Agentero cloud. The login token is attached at sync time and
  *  is never written to `sync.json`.

@@ -1,3 +1,4 @@
+pub(crate) mod acp_wrap;
 pub mod describe;
 pub mod discover;
 pub mod doctor;

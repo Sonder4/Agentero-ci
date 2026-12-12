@@ -33,7 +33,7 @@ pub enum MarkCmd {
         #[arg(
             long = "kind",
             value_name = "KIND",
-            value_parser = ["highlight", "ask", "translate", "agent-trace"]
+            value_parser = ["highlight", "ask", "translate", "agent-trace", "visual"]
         )]
         kind: Option<String>,
     },
@@ -249,15 +249,7 @@ fn list(globals: &GlobalOpts, ref_: &str, kind: Option<&str>) -> Result<Value, C
                 .get("geometry")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
-            let quote = raw
-                .get("quote")
-                .and_then(|v| v.as_str())
-                .or_else(|| {
-                    raw.get("anchor")
-                        .and_then(|a| a.get("quote"))
-                        .and_then(|v| v.as_str())
-                })
-                .map(|s| s.to_string());
+            let quote = annotations::quote(&raw).map(str::to_owned);
             items.push(MarkListItem {
                 id,
                 kind: k,
@@ -284,11 +276,7 @@ fn list(globals: &GlobalOpts, ref_: &str, kind: Option<&str>) -> Result<Value, C
                     .and_then(|v| v.as_u64())
                     .map(|p| p + 1),
                 geometry: Some("resolved".into()),
-                quote: anno
-                    .get("custom")
-                    .and_then(|c| c.get("quote"))
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string()),
+                quote: annotations::quote(&item).map(str::to_owned),
                 path: format!("{}/marks/annotations.json", paper.path),
             });
         }
@@ -333,6 +321,7 @@ fn get(globals: &GlobalOpts, ref_: &str, id: &str) -> Result<Value, CliError> {
             "paperPath": paper.path,
             "path": format!("{}/marks/{id}.json", paper.path),
             "mark": raw,
+            "quote": annotations::quote(&raw),
             "lines": [text.trim_end()],
         }));
     }
@@ -347,6 +336,7 @@ fn get(globals: &GlobalOpts, ref_: &str, id: &str) -> Result<Value, CliError> {
             "paperPath": paper.path,
             "path": format!("{}/marks/annotations.json", paper.path),
             "mark": item,
+            "quote": annotations::quote(&item),
             "lines": [pretty],
         }));
     }

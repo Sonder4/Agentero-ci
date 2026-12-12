@@ -49,6 +49,7 @@ import {
 	setAgentPanelListening,
 	takeAgentPanelRequest,
 } from "@/lib/agent/panel-requests";
+import { readPaperSessions } from "@/lib/agent/paper-sessions";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
@@ -428,6 +429,13 @@ export const AgentPanel = memo(function AgentPanel({
 	const transcriptEmpty = useAgentSessionStore(
 		(s) => getActiveLines(s.sessions, s.activeTabId, s.draftLines).length === 0,
 	);
+	const relatedSessions =
+		transcriptEmpty && vaultPath && panel.selectedPaperMeta?.id
+			? readPaperSessions({
+					vault: vaultPath,
+					id: panel.selectedPaperMeta.id,
+				}).filter((row) => row.agentId === panel.selectedAgentId)
+			: [];
 	const bridgeNoticePlacement = agentBridgeNoticePlacement({
 		transcriptEmpty,
 		restoring: restoringHistory || hydratingSessionId === activeTabId,
@@ -555,6 +563,37 @@ export const AgentPanel = memo(function AgentPanel({
 						team.worker ? "hidden" : "flex",
 					)}
 				>
+					{relatedSessions.length > 0 && (
+						<section
+							className="max-h-40 shrink-0 overflow-auto border-b p-2 text-xs"
+							aria-label={t("history.relatedPaperSessions")}
+						>
+							<div className="px-2 py-1 text-muted-foreground">
+								{t("history.relatedPaperSessions")}
+							</div>
+							{relatedSessions.map((row) => (
+								<button
+									key={row.providerSessionId}
+									type="button"
+									data-ui-action="agent.history.related.open"
+									className="block w-full truncate rounded px-2 py-1 text-left hover:bg-accent"
+									disabled={submitting || switching || activeTabIsRunning}
+									onClick={() => {
+										team.selectLeadSession([row.providerSessionId]);
+										openHistorySession({
+											...row,
+											id: row.providerSessionId,
+											source: "indexed",
+											lines: [],
+											status: "completed",
+										});
+									}}
+								>
+									{row.title || t("zen.untitled")}
+								</button>
+							))}
+						</section>
+					)}
 					<ChatTranscript
 						wide={wide}
 						activeTabId={activeTabId}

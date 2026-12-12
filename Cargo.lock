@@ -124,7 +124,7 @@ dependencies = [
 
 [[package]]
 name = "agentero"
-version = "0.16.20"
+version = "0.16.21"
 dependencies = [
  "agent-client-protocol",
  "agentero-bridge",
@@ -135,6 +135,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "block2",
  "cairo-rs",
  "chrono",
  "crypto_box",
@@ -149,10 +150,14 @@ dependencies = [
  "hayagriva",
  "hex",
  "htmd",
+ "keyring",
  "libc",
  "log",
  "notify-debouncer-full",
+ "objc2",
  "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-web-kit",
  "openssh",
  "openssh-sftp-client",
  "os_info",
@@ -174,6 +179,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.0",
  "similar",
+ "soup3",
  "specta",
  "specta-typescript",
  "tar",
@@ -202,13 +208,14 @@ dependencies = [
  "windows 0.62.2",
  "windows-sys 0.61.2",
  "winreg",
+ "wry",
  "zip",
  "zstd",
 ]
 
 [[package]]
 name = "agentero-bridge"
-version = "0.16.20"
+version = "0.16.21"
 dependencies = [
  "agentero-core",
  "base64 0.22.1",
@@ -233,7 +240,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-cli"
-version = "0.16.20"
+version = "0.16.21"
 dependencies = [
  "agentero-core",
  "agentero-mcp",
@@ -261,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-core"
-version = "0.16.20"
+version = "0.16.21"
 dependencies = [
  "aes 0.8.4",
  "agentero-core",
@@ -311,7 +318,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-mcp"
-version = "0.16.20"
+version = "0.16.21"
 dependencies = [
  "agentero-core",
  "agentero-plugin-host",
@@ -345,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-plugin-service"
-version = "0.16.20"
+version = "0.16.21"
 dependencies = [
  "agentero-core",
  "agentero-plugin-host",

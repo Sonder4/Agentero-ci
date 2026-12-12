@@ -214,6 +214,27 @@
 		}
 	},
 	"general": {
+		"browser": {
+			"section": "Browser",
+			"importLabel": "Import cookies",
+			"fromFile": "From file",
+			"importHelp": "How to bulk-export cookies",
+			"importHelpIntro": "Using Chrome with the Cookie-Editor extension as an example:",
+			"importHelpStep1": "Search \"Cookie Editor\" in the Chrome Web Store (or enter ID: <id>{{id}}</id>) and install it.",
+			"importHelpCopyId": "Copy extension ID",
+			"importHelpCopied": "Extension ID copied",
+			"importHelpCopyFailed": "Could not copy extension ID",
+			"importHelpStep2": "Open the extension's Settings page, select all cookies, and export as JSON.",
+			"importHelpStep3": "Save the exported content as a .json file, then click \"From file\" here to import.",
+			"persistence": "Shared by all in-app browser windows. Saved locally across restarts until cleared or expired.",
+			"sites": "Sites with imported cookies",
+			"empty": "No sites have imported cookies",
+			"cookieCount_one": "{{count}} cookie",
+			"cookieCount_other": "{{count}} cookies",
+			"clearAll": "Clear all cookies",
+			"clearDomain": "Clear cookies for {{domain}}",
+			"clearDomainDescription": "Delete cookies stored for the exact domain {{domain}}, including the saved copy. Parent and sibling domains are not cleared. Cookies belonging to this domain may also be used by its subdomains."
+		},
 		"title": "General",
 		"sections": {
 			"papers": "Paper library",

@@ -92,6 +92,7 @@
 		"citeFromLibrary": "根据我文库里的论文，起草下一段并写上引用。"
 	},
 	"history": {
+		"relatedPaperSessions": "这篇论文的对话",
 		"aria": "打开对话历史",
 		"label": "历史",
 		"title": "会话历史",

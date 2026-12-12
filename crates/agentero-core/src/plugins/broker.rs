@@ -849,9 +849,19 @@ fn read_mark_file(path: &Path) -> Result<Value, String> {
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn handle_mark_read(ctx: &Context<'_>, args: &Value, op: &str) -> Reply {
+    read_paper_marks(ctx.vault, args, op)
+}
+
+/// Run a read-only mark operation in an already authorized Vault.
+/// The same path and argument validation applies to MCP and plugin callers.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub fn read_paper_marks(root: &Path, args: &Value, op: &str) -> Reply {
     use crate::features::pdf::locate::annotations;
-    let root = ctx.vault;
-    let listing = op == "mark.list";
+    let listing = match op {
+        "mark.list" => true,
+        "mark.get" => false,
+        _ => return Err("plugin_invalid_arguments".into()),
+    };
     fields(
         args,
         if listing {
@@ -869,11 +879,16 @@ fn handle_mark_read(ctx: &Context<'_>, args: &Value, op: &str) -> Reply {
         let rel = format!("{}/marks/{id}.json", row.path);
         let file = target(root, &rel)?;
         if file.is_file() {
-            return Ok(json!({"paperPath":row.path,"path":rel,"mark":read_mark_file(&file)?}));
+            let raw = read_mark_file(&file)?;
+            return Ok(
+                json!({"paperPath":row.path,"path":rel,"mark":raw,"quote":annotations::quote(&raw)}),
+            );
         }
         let items = annotations::load(&dir);
         let item = annotation_of(&items, id).ok_or("mark_not_found")?;
-        return Ok(json!({"paperPath":row.path,"path":annotations_rel,"mark":item}));
+        return Ok(
+            json!({"paperPath":row.path,"path":annotations_rel,"mark":item,"quote":annotations::quote(item)}),
+        );
     }
     let kind = args.get("kind").map(|_| text(args, "kind")).transpose()?;
     let mut marks = Vec::new();
@@ -897,9 +912,7 @@ fn handle_mark_read(ctx: &Context<'_>, args: &Value, op: &str) -> Reply {
             let page = raw["page"]
                 .as_u64()
                 .or_else(|| raw["anchor"]["page"].as_u64());
-            let quote = raw["quote"]
-                .as_str()
-                .or_else(|| raw["anchor"]["quote"].as_str());
+            let quote = annotations::quote(&raw);
             marks.push(json!({"id":id,"kind":k,"page":page,"quote":quote,
                 "path":format!("{}/marks/{name}", row.path)}));
         }
@@ -912,7 +925,7 @@ fn handle_mark_read(ctx: &Context<'_>, args: &Value, op: &str) -> Reply {
             };
             marks.push(json!({"id":id,"kind":"highlight",
                 "page":anno["pageIndex"].as_u64().map(|p| p + 1),
-                "quote":anno["custom"]["quote"].as_str(),"path":annotations_rel}));
+                "quote":annotations::quote(&item),"path":annotations_rel}));
         }
     }
     marks.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));

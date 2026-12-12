@@ -21,7 +21,7 @@ import {
 	layoutModeRightCollapsed,
 } from "@/lib/shell/layout-presets";
 
-export type RightSidebarTab = "agent" | "annotations" | "chatgpt";
+export type RightSidebarTab = "agent" | "annotations" | "chatgpt" | "browser";
 /** Views that may live in a singleton native feature window (right-rail popouts). */
 export type FeatureViewType = "agent" | "annotations";
 /** Layout presets plus the free-form arrangement after any manual change. */
@@ -197,7 +197,7 @@ export function initShellLayoutFromPrefs(): void {
 
 export function setRightSidebarTab(tab: RightSidebarTab): void {
 	uiStore.setState({ rightSidebarTab: tab });
-	if (tab !== "annotations") {
+	if (tab === "agent" || tab === "chatgpt") {
 		saveAiSidebarMode(shellWindowLabel(), tab === "chatgpt" ? "chat" : "codex");
 	}
 }

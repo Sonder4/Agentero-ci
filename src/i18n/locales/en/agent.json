@@ -92,6 +92,7 @@
 		"citeFromLibrary": "Draft the next paragraph from papers in my library, and cite them."
 	},
 	"history": {
+		"relatedPaperSessions": "Conversations for this paper",
 		"aria": "Open chat history",
 		"label": "History",
 		"title": "Session history",

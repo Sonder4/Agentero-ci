@@ -550,6 +550,8 @@ fn registered_event_names() -> BTreeSet<String> {
         PluginsDataChangedEvent::NAME,
         SyncStateEvent::NAME,
         SyncProgressEvent::NAME,
+        crate::app::sidebar_browser::cookie_commands::BrowserCookieImportProgress::NAME,
+        crate::app::sidebar_browser::cookie_commands::BrowserCookieImportFinished::NAME,
         SyncMirrorEvent::NAME,
         PaperImportedEvent::NAME,
         PaperAssetsReadyEvent::NAME,

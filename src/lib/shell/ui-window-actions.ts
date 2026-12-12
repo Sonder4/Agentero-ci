@@ -22,8 +22,8 @@ export function toggleChat(): void {
 		layout()?.setRightCollapsed(true);
 		return;
 	}
-	if (rightSidebarTab === "chatgpt") {
-		openRightTabInRail("chatgpt");
+	if (rightSidebarTab === "chatgpt" || rightSidebarTab === "browser") {
+		openRightTabInRail(rightSidebarTab);
 		return;
 	}
 	void import("@/lib/shell/feature-window").then(

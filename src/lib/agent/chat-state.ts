@@ -1,3 +1,4 @@
+import type { SessionPaper } from "@/lib/agent/paper-sessions";
 /**
  * Pure chat transcript / agent switcher helpers for AgentPanel.
  * Kept free of React so unit tests can cover stream merge + option building.
@@ -203,6 +204,8 @@ export type ChatLine =
 	| { id: string; kind: "system"; text: string; interrupted?: boolean };
 
 export type ChatSessionHistoryItem = {
+	/** Paper focused when the pending turn was submitted. */
+	turnPaper?: SessionPaper;
 	id: string;
 	agentId: string;
 	source: "local" | "indexed" | "external";

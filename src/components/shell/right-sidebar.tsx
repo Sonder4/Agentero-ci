@@ -3,7 +3,8 @@
  * Subscribes to stores directly.
  */
 
-import { lazy, Suspense, useEffect } from "react";
+import { Globe } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentLogo } from "@/components/agent/agent-logo";
 import { ChatGPTIcon } from "@/components/agent/open-in-chat";
@@ -34,6 +35,7 @@ import {
 	openRightTab,
 	selectAiSidebarMode,
 } from "@/lib/shell/ui-window-actions";
+import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
 import { openCitation } from "@/lib/workspace/actions";
 
 // The Agent panel is lazy-loaded: it isn't mounted until the agent sidebar is
@@ -46,6 +48,12 @@ const AgentPanel = lazy(() =>
 const ChatGptSidebarPanel = lazy(() =>
 	import("@/components/chatgpt/chatgpt-sidebar-panel").then((m) => ({
 		default: m.ChatGptSidebarPanel,
+	})),
+);
+
+const SidebarBrowserPanel = lazy(() =>
+	import("@/components/shell/sidebar-browser-panel").then((m) => ({
+		default: m.SidebarBrowserPanel,
 	})),
 );
 
@@ -68,6 +76,7 @@ export function RightSidebar({
 	const preferredTab = useUiStore((s) => s.rightSidebarTab);
 	const tablet = isTabletWorkspace();
 	const rightSidebarTab = tablet ? "agent" : preferredTab;
+	const [browserMounted, setBrowserMounted] = useState(false);
 	const agentPanelMounted = useUiStore((s) => s.agentPanelMounted);
 	const chatgptPanelMounted = useUiStore((s) => s.chatgptPanelMounted);
 	const featurePoppedOut = useUiStore((s) => s.featurePoppedOut);
@@ -98,6 +107,7 @@ export function RightSidebar({
 	useEffect(() => {
 		if (!rightSidebarOpen) return;
 		if (rightSidebarTab === "chatgpt") setChatGptPanelMounted(true);
+		else if (rightSidebarTab === "browser") setBrowserMounted(true);
 		else setAgentPanelMounted(true);
 	}, [rightSidebarOpen, rightSidebarTab]);
 
@@ -107,9 +117,10 @@ export function RightSidebar({
 	return (
 		<Tabs
 			data-tablet-bottom-safe
-			value={rightSidebarTab === "chatgpt" ? "chatgpt" : "agent"}
+			value={rightSidebarTab === "annotations" ? "agent" : rightSidebarTab}
 			onValueChange={(mode) => {
-				selectAiSidebarMode(mode === "chatgpt" ? "chat" : "codex");
+				if (mode === "browser") setRightSidebarTab("browser");
+				else selectAiSidebarMode(mode === "chatgpt" ? "chat" : "codex");
 			}}
 			className={cn("h-full min-h-0 gap-0", !rightSidebarOpen && "hidden")}
 		>
@@ -137,6 +148,16 @@ export function RightSidebar({
 							<AgentLogo template="codex-acp" className="size-3.5" plain />
 							Codex
 						</TabsTrigger>
+						{supportsSidebarBrowser() && (
+							<TabsTrigger
+								value="browser"
+								data-ui-action="browser.open"
+								aria-label={t("sidebarBrowser.title")}
+								className="px-2"
+							>
+								<Globe className="size-3.5" aria-hidden />
+							</TabsTrigger>
+						)}
 					</TabsList>
 					<div
 						className="min-w-0 flex-1 self-stretch"
@@ -206,6 +227,22 @@ export function RightSidebar({
 					<Suspense fallback={null}>
 						<ChatGptSidebarPanel
 							active={rightSidebarOpen && rightSidebarTab === "chatgpt"}
+						/>
+					</Suspense>
+				</TabsContent>
+			)}
+			{browserMounted && (
+				<TabsContent
+					value="browser"
+					forceMount
+					className={cn(
+						"min-h-0 overflow-hidden",
+						(!rightSidebarOpen || rightSidebarTab !== "browser") && "hidden",
+					)}
+				>
+					<Suspense fallback={null}>
+						<SidebarBrowserPanel
+							visible={rightSidebarOpen && rightSidebarTab === "browser"}
 						/>
 					</Suspense>
 				</TabsContent>

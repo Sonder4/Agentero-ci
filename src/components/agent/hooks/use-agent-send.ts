@@ -600,6 +600,7 @@ export function useAgentSend({
 	 * based conversation merge).
 	 */
 	const publishAcceptedTurn = (turn: {
+		turnPaper?: ChatSessionHistoryItem["turnPaper"];
 		sessionId: string;
 		agentId: string;
 		activeHistory: ChatSessionHistoryItem | undefined;
@@ -632,6 +633,7 @@ export function useAgentSend({
 		setActiveTabId(turn.sessionId);
 		knownSessionIdsRef.current.add(turn.sessionId);
 		const nextHistoryItem: ChatSessionHistoryItem = {
+			...(turn.turnPaper ? { turnPaper: turn.turnPaper } : {}),
 			id: turn.sessionId,
 			agentId: turn.agentId,
 			source: "local",
@@ -961,6 +963,14 @@ export function useAgentSend({
 				binding,
 				sessionStartLines,
 				submittedComposerState,
+				turnPaper:
+					requestVaultPath &&
+					selectedPaperMeta?.id &&
+					!binding.boundVisualTraceId &&
+					target.activeHistory?.resumeable !== false &&
+					!chatOnly
+						? { vault: requestVaultPath, id: selectedPaperMeta.id }
+						: undefined,
 				workingDir,
 			});
 			if (

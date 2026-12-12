@@ -11,6 +11,10 @@ const ORIGIN: &str = "https://chatgpt.com";
 const SCRIPT: &str = include_str!("chatgpt-cli.js");
 static PAGE_ACTION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+pub(super) fn try_lock_page() -> Option<tokio::sync::MutexGuard<'static, ()>> {
+    PAGE_ACTION.try_lock().ok()
+}
+
 #[derive(serde::Deserialize, serde::Serialize, specta::Type)]
 pub(crate) struct ChatGptSidebarSnapshot {
     path: String,

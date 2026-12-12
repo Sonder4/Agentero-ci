@@ -41,6 +41,8 @@ const GEMINI_URL: &str = "https://gemini.google.com/app";
 const CHATGPT_QUERY_MAX_BYTES: usize = 32 * 1024;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 static CHATGPT_WEBVIEW_OPEN_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+static CHATGPT_RESUME_URL: std::sync::Mutex<Option<Url>> = std::sync::Mutex::new(None);
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[derive(Debug, Clone, Copy, serde::Deserialize, specta::Type)]
@@ -337,6 +339,15 @@ pub async fn chatgpt_sidebar_open(
         return Ok(());
     }
 
+    let url = if site == ChatSidebarSite::Chatgpt && !has_query {
+        CHATGPT_RESUME_URL
+            .lock()
+            .ok()
+            .and_then(|saved| saved.clone())
+            .unwrap_or(url)
+    } else {
+        url
+    };
     let window = app
         .get_window("main")
         .ok_or_else(|| "main_window_missing".to_string())?;
@@ -370,6 +381,11 @@ pub async fn chatgpt_sidebar_open(
     webview.show().map_err(|error| error.to_string())?;
     if has_query {
         webview.set_focus().map_err(|error| error.to_string())?;
+    }
+    if site == ChatSidebarSite::Chatgpt {
+        if let Ok(mut saved) = CHATGPT_RESUME_URL.lock() {
+            *saved = None;
+        }
     }
     op.finish_ok_extra(format!("site={} existing=false", site.label()));
     Ok(())
@@ -541,6 +557,56 @@ pub fn chatgpt_sidebar_hide(app: AppHandle) -> Result<(), String> {
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[tauri::command]
+#[specta::specta]
+pub async fn chatgpt_sidebar_suspend(app: AppHandle, caller: tauri::Webview) -> Result<(), String> {
+    if caller.label() != "main" {
+        return Err("chatgpt_sidebar_suspend_requires_main_window".into());
+    }
+    let _guard = CHATGPT_WEBVIEW_OPEN_LOCK.lock().await;
+    let Some(webview) = app.get_webview(CHATGPT_SIDEBAR_WEBVIEW_LABEL) else {
+        return Ok(());
+    };
+    let Ok(url) = webview.url() else {
+        return Ok(());
+    };
+    let Some(resume) = chatgpt_resume_url(&url) else {
+        return Ok(());
+    };
+    let Some(_page_action) = super::chatgpt_cli::try_lock_page() else {
+        return Ok(());
+    };
+    let script = include_str!("chatgpt-idle.js");
+    if eval_chatgpt_script::<_, bool>(&webview, script.into()).await != Some(true)
+        || webview.url().ok().as_ref() != Some(&url)
+    {
+        return Ok(());
+    }
+    webview.close().map_err(|error| error.to_string())?;
+    *CHATGPT_RESUME_URL
+        .lock()
+        .map_err(|error| error.to_string())? = Some(resume);
+    log::info!(target: "agentero::window", "chatgpt sidebar suspended after idle timeout");
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn chatgpt_resume_url(url: &Url) -> Option<Url> {
+    if url.origin().ascii_serialization() != "https://chatgpt.com" {
+        return None;
+    }
+    let mut segments: Vec<_> = url.path_segments()?.collect();
+    let id = segments.pop()?;
+    if uuid::Uuid::parse_str(id).is_err() || !matches!(segments.as_slice(), ["c"] | ["g", _, "c"]) {
+        return None;
+    }
+    let mut resume = url.clone();
+    resume.set_query(None);
+    resume.set_fragment(None);
+    Some(resume)
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 /// Destroy the embedded web chat WebViews. Used only when the main page unloads.
 #[tauri::command]
 #[specta::specta]
@@ -682,6 +748,23 @@ pub fn doc_window_label(path: &str) -> String {
     let hex = hex::encode(hash);
     // 16 hex chars is enough to avoid collisions for open doc windows.
     format!("doc-{}", &hex[..16])
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_window_set_pinned(
+    caller: crate::core::webview::AppWebview,
+    pinned: bool,
+) -> Result<bool, String> {
+    if caller.label() != "feature-agent" {
+        return Err("agent_window_required".into());
+    }
+    caller
+        .window()
+        .set_always_on_top(pinned)
+        .map_err(|error| error.to_string())?;
+    Ok(pinned)
 }
 
 /// Open (or focus) a singleton feature window for a right-rail view.

@@ -51,6 +51,20 @@ pub fn load(paper_dir: &Path) -> Vec<Value> {
     }
 }
 
+/// Extract the selected text across current and legacy mark record formats.
+pub fn quote(mark: &Value) -> Option<&str> {
+    mark["quote"]
+        .as_str()
+        .or_else(|| mark["anchor"]["quote"].as_str())
+        .or_else(|| mark["annotation"]["custom"]["quote"].as_str())
+        .or_else(|| {
+            mark["elements"]
+                .as_array()?
+                .iter()
+                .find_map(|element| element["quote"].as_str())
+        })
+}
+
 /// One transfer item to append, plus older ids the same annotation may already
 /// be stored under (for Zotero: `zotero-{itemID}` written before stable
 /// fallback ids). An alias is only trusted when the stored item under it is

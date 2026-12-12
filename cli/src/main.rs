@@ -321,6 +321,9 @@ fn main() -> StdExitCode {
 
     // `agentero <dir>` → `agentero open <dir>` before clap (subcommand names win).
     let raw_args: Vec<_> = std::env::args_os().collect();
+    if let Some(code) = commands::acp_wrap::try_run(&raw_args[1..]) {
+        return StdExitCode::from(code as u8);
+    }
     let argv = match commands::plugin::rewrite_namespace(raw_args.clone()) {
         Ok(commands::plugin::NamespaceArgs::Arguments(args)) => {
             args_rewrite::rewrite_path_shorthand(args)

@@ -37,6 +37,33 @@ pub struct AgenteroMcp {
 }
 
 impl AgenteroMcp {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    async fn read_marks(
+        &self,
+        requested: Option<String>,
+        op: &'static str,
+        args: serde_json::Value,
+    ) -> Result<Json<serde_json::Value>, AppError> {
+        let ctrl = Arc::clone(&self.ctrl);
+        tokio::task::spawn_blocking(move || {
+            let vault = ctrl.resolve_vault(requested.as_deref())?;
+            agentero_core::plugins::broker::read_paper_marks(&vault, &args, op)
+                .map(Json)
+                .map_err(|error| {
+                    let code = match error.as_str() {
+                        "paper_not_found" => "paper_not_found",
+                        "paper_ambiguous" => "paper_ambiguous",
+                        "mark_not_found" => "mark_not_found",
+                        "mark_invalid" => "mark_invalid",
+                        _ => "message",
+                    };
+                    AppError::domain(code, error)
+                })
+        })
+        .await
+        .map_err(|error| AppError::message(format!("blocking mark read failed: {error}")))?
+    }
+
     pub fn new(ctrl: Arc<McpController>) -> Self {
         #[allow(unused_mut)]
         let mut tool_router = Self::tool_router();
@@ -266,6 +293,25 @@ struct LayoutGetArgs {
 
     /// Optional absolute local vault path from `vault_list`; defaults to the open vault.
     #[serde(default)]
+    vault: Option<String>,
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct AnnotationListArgs {
+    r#ref: String,
+    /// Optional kind: highlight, ask, translate, visual, or agent-trace.
+    kind: Option<String>,
+    /// Optional authorized Vault from vault_list.
+    vault: Option<String>,
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct AnnotationGetArgs {
+    r#ref: String,
+    id: String,
+    /// Optional authorized Vault from vault_list.
     vault: Option<String>,
 }
 
@@ -1215,6 +1261,42 @@ impl AgenteroMcp {
             Ok(out) => Ok(Json(out)),
             Err(e) => Err(tool_err(e)),
         }
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[tool(
+        description = "List a paper's reading marks and the text they reference.",
+        annotations(read_only_hint = true)
+    )]
+    async fn annotation_list(
+        &self,
+        Parameters(args): Parameters<AnnotationListArgs>,
+    ) -> Result<Json<serde_json::Value>, CallToolResult> {
+        let mut params = serde_json::json!({"ref": args.r#ref});
+        if let Some(kind) = args.kind {
+            params["kind"] = kind.into();
+        }
+        self.read_marks(args.vault, "mark.list", params)
+            .await
+            .map_err(tool_err)
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[tool(
+        description = "Get a reading mark and its quoted text by paper reference and mark id.",
+        annotations(read_only_hint = true)
+    )]
+    async fn annotation_get(
+        &self,
+        Parameters(args): Parameters<AnnotationGetArgs>,
+    ) -> Result<Json<serde_json::Value>, CallToolResult> {
+        self.read_marks(
+            args.vault,
+            "mark.get",
+            serde_json::json!({"ref": args.r#ref, "id": args.id}),
+        )
+        .await
+        .map_err(tool_err)
     }
 
     /// Opt-in (#676): paper full text leaves the vault only when the user
