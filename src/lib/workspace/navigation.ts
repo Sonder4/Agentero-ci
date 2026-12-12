@@ -13,6 +13,7 @@ import { closeTopOverlay } from "@/lib/core/overlay-stack";
 import { normalizePathKey } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import { decideSync, registerDecision } from "@/lib/decision/registry";
+import { EXPERIMENTS_VIRTUAL_PATH, terminalVirtualPath } from "@/lib/lab/paths";
 import { lifecycle } from "@/lib/lifecycle";
 import {
 	isPaperDirectory,
@@ -1083,6 +1084,22 @@ export function selectLibrary(): void {
 	setLibraryScopePath(null);
 	openTab(LIBRARY_VIRTUAL_PATH);
 	void refreshLibrary();
+}
+
+/** Open (or focus) the Research Lab board tab. */
+export function openExperimentsBoard(): void {
+	openTab(EXPERIMENTS_VIRTUAL_PATH);
+}
+
+/**
+ * Open (or focus) a terminal tab: the local login shell by default, or an
+ * interactive SSH shell on a Research Lab machine.
+ */
+export function openTerminalTab(options?: {
+	machine?: string | null;
+	cwd?: string | null;
+}): void {
+	openTab(terminalVirtualPath(options));
 }
 
 export function selectTrash(): void {

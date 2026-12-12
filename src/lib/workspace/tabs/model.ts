@@ -2,6 +2,13 @@ import i18n from "@/i18n";
 import { isZenVirtualPath, ZEN_VIRTUAL_PATH } from "@/lib/agent/zen-path";
 import { normalizePath } from "@/lib/core/path";
 import {
+	EXPERIMENTS_VIRTUAL_PATH,
+	experimentsTitle,
+	isExperimentsVirtualPath,
+	isTerminalVirtualPath,
+	terminalTitle,
+} from "@/lib/lab/paths";
+import {
 	isLibraryVirtualPath,
 	isTrashVirtualPath,
 	LIBRARY_VIRTUAL_PATH,
@@ -40,6 +47,8 @@ export function tabIdForPath(path: string): string {
 	if (isTrashVirtualPath(path)) return TRASH_VIRTUAL_PATH;
 	if (isZenVirtualPath(path)) return ZEN_VIRTUAL_PATH;
 	if (isPlazaVirtualPath(path)) return path;
+	if (isExperimentsVirtualPath(path)) return EXPERIMENTS_VIRTUAL_PATH;
+	if (isTerminalVirtualPath(path)) return path;
 	// Legacy panel ids retain their original case-folded format on every platform.
 	return normalizePath(path).toLowerCase();
 }
@@ -49,7 +58,9 @@ function isStableVirtualPath(path: string): boolean {
 		isLibraryVirtualPath(path) ||
 		isTrashVirtualPath(path) ||
 		isZenVirtualPath(path) ||
-		isPlazaVirtualPath(path)
+		isPlazaVirtualPath(path) ||
+		isExperimentsVirtualPath(path) ||
+		isTerminalVirtualPath(path)
 	);
 }
 
@@ -140,6 +151,8 @@ export function remapPathUnder(path: string, from: string, to: string): string {
 	if (isLibraryVirtualPath(path) || isTrashVirtualPath(path)) return path;
 	if (isZenVirtualPath(path)) return path;
 	if (isPlazaVirtualPath(path)) return path;
+	if (isExperimentsVirtualPath(path) || isTerminalVirtualPath(path))
+		return path;
 	const current = path.replace(/\\/g, "/").replace(/\/+$/, "");
 	const oldRoot = from.replace(/\\/g, "/").replace(/\/+$/, "");
 	const newRoot = to.replace(/\\/g, "/").replace(/\/+$/, "");
@@ -214,7 +227,7 @@ export function createPlaceholderTab(
 	const resolvedId =
 		id ?? (isStableVirtualPath(path) ? tabIdForPath(path) : createViewId());
 	const legacyPane = legacyPaneKindFromId(resolvedId);
-	return {
+	const tab: DocTab = {
 		id: resolvedId,
 		...(legacyPane ? { pane: legacyPane } : {}),
 		path: isLibrary
@@ -262,6 +275,25 @@ export function createPlaceholderTab(
 		htmlKey: 0,
 		loaded: false,
 	};
+	if (isExperimentsVirtualPath(path)) {
+		return {
+			...tab,
+			kind: "experiments",
+			path: EXPERIMENTS_VIRTUAL_PATH,
+			title: experimentsTitle(),
+			loaded: true,
+		};
+	}
+	if (isTerminalVirtualPath(path)) {
+		return {
+			...tab,
+			kind: "terminal",
+			path,
+			title: terminalTitle(path),
+			loaded: true,
+		};
+	}
+	return tab;
 }
 
 /**

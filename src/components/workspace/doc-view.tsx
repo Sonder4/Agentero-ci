@@ -1,6 +1,8 @@
 import { Loader2 } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { ExperimentsView } from "@/components/lab/experiments-view";
+import { TerminalView } from "@/components/lab/terminal-view";
 import { PapersLibrary } from "@/components/library/papers-library";
 import { PlazaTabView } from "@/components/plaza/plaza-tab-view";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,6 +14,7 @@ import { TexProjectView } from "@/components/writing/tex-project-view";
 import { useSettings } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
+import { terminalTarget } from "@/lib/lab/paths";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
 import { isRemoteArxivPath } from "@/lib/paper";
 import type { PdfVisualSessionTrace } from "@/lib/pdf/agent-trace/types";
@@ -261,6 +264,8 @@ function docViewPropsEqual(prev: DocViewProps, next: DocViewProps): boolean {
 	}
 	if (tab.kind === "plaza") return true;
 	if (tab.kind === "zen") return true;
+	if (tab.kind === "experiments") return true;
+	if (tab.kind === "terminal") return true;
 	switch (viewerModeSpec(tab.mode).props) {
 		case "editor":
 			return prev.editor === next.editor;
@@ -387,6 +392,27 @@ const DocumentContent = memo(function DocumentContent({
 					path={tab.path}
 					active={active}
 					className="bg-background"
+				/>
+			</Suspense>
+		);
+	}
+	if (tab.kind === "experiments") {
+		return (
+			<Suspense fallback={<TabLoadingSkeleton />}>
+				<ExperimentsView active={active} />
+			</Suspense>
+		);
+	}
+	if (tab.kind === "terminal") {
+		// The Host owns the PTY; this panel is only the xterm surface.
+		const target = terminalTarget(tab.path);
+		return (
+			<Suspense fallback={<TabLoadingSkeleton />}>
+				<TerminalView
+					key={tab.path}
+					machine={target.machine}
+					cwd={target.cwd}
+					active={active}
 				/>
 			</Suspense>
 		);

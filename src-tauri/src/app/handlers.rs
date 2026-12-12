@@ -458,6 +458,56 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::features::rtex::rtex_kpsewhich,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::features::rtex::rtex_read_tex_file,
+            // Research Lab (pure SSH experiments) and the embedded terminal are
+            // Host-side desktop features.
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_machines_list,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_machine_save,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_machine_remove,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_machine_probe,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_machine_exec,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_campaigns_list,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_campaign_get,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_campaign_create,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_campaign_update,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_campaign_delete,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_run_propose,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_run_start,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_run_list,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_run_metrics,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_run_logs,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_run_cancel,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_run_decide,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_metric_log,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::experiments::commands::lab_start_polling,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::terminal_session::terminal_spawn,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::terminal_session::terminal_read,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::terminal_session::terminal_write,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::terminal_session::terminal_resize,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::terminal_session::terminal_kill,
             crate::features::jobs::commands::job_latex_compile_enqueue,
             // jEV smart highlights need the desktop PDFium stack (see
             // `features::jev`), so they are absent on mobile targets.

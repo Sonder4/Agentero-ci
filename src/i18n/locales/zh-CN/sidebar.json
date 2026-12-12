@@ -813,5 +813,12 @@
 				}
 			}
 		}
+	},
+	"experiments": {
+		"title": "实验"
+	},
+	"terminal": {
+		"title": "终端",
+		"sshTitle": "终端 · {{machine}}"
 	}
 }

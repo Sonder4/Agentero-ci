@@ -8,6 +8,12 @@ import { toVaultRelative } from "@/lib/core/path";
 import { enqueueTaskSettled } from "@/lib/core/tasks";
 import { isTauri } from "@/lib/core/tauri";
 import {
+	experimentsTitle,
+	isExperimentsVirtualPath,
+	isTerminalVirtualPath,
+	terminalTitle,
+} from "@/lib/lab/paths";
+import {
 	canAttemptPdfDownload,
 	detectPaperDirectory,
 	findLocalPdfPath,
@@ -181,6 +187,37 @@ export async function loadTabResources(
 		return {
 			kind: "trash",
 			title: i18n.t("sidebar:recycleBin.title"),
+			mode: "markdown",
+			paperMeta: null,
+			pdfUrl: null,
+			htmlUrl: null,
+			imageUrl: null,
+			notesPath: null,
+			notesSeed: "",
+			markdownSeed: "",
+			loaded: true,
+		};
+	}
+	// Research Lab surfaces are virtual and never touch the filesystem.
+	if (isExperimentsVirtualPath(path)) {
+		return {
+			kind: "experiments",
+			title: experimentsTitle(),
+			mode: "markdown",
+			paperMeta: null,
+			pdfUrl: null,
+			htmlUrl: null,
+			imageUrl: null,
+			notesPath: null,
+			notesSeed: "",
+			markdownSeed: "",
+			loaded: true,
+		};
+	}
+	if (isTerminalVirtualPath(path)) {
+		return {
+			kind: "terminal",
+			title: terminalTitle(path),
 			mode: "markdown",
 			paperMeta: null,
 			pdfUrl: null,

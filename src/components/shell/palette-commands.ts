@@ -53,6 +53,10 @@ import {
 	toggleActiveMarkdownSource,
 } from "@/lib/workspace/markdown-source-toggle";
 import { toggleWorkspaceMode } from "@/lib/workspace/mode-switch";
+import {
+	openExperimentsBoard,
+	openTerminalTab,
+} from "@/lib/workspace/navigation";
 import { getActiveTab } from "@/lib/workspace/store";
 import { resolveActivePdfHandle } from "@/lib/workspace/viewer/pdf-viewer-registry";
 import {
@@ -241,6 +245,20 @@ export const paletteCommands: AppCommand[] = [
 			selectLibrary();
 			void refreshLibrary();
 		},
+	},
+	{
+		id: "lab.experiments",
+		titleKey: "commands.labBoard",
+		categoryKey: "commands.catLab",
+		when: hasVault,
+		run: () => openExperimentsBoard(),
+	},
+	{
+		id: "lab.terminal",
+		titleKey: "commands.labTerminal",
+		categoryKey: "commands.catLab",
+		when: hasVault,
+		run: () => openTerminalTab(),
 	},
 	{
 		id: "tab.close",

@@ -703,7 +703,7 @@ export const commands = {
 	gdriveReportInsufficientScopes: (accountId: string) => typedError<DriveAccount, string>(__TAURI_INVOKE("gdrive_report_insufficient_scopes", { accountId })),
 	/**
 	 *  Browser sign-in. Omit both credentials to use the built-in client.
-	 *
+	 * 
 	 *  Only one authorization runs at a time: starting this again cancels the
 	 *  previous attempt (its listener closes and its wait returns `oauth_cancelled`)
 	 *  before a new loopback listener is bound.
@@ -718,11 +718,11 @@ export const commands = {
 	 *  the Vault-holding surfaces, same as [`local_vault`] does before it
 	 *  additionally checks Vault ownership for import/download.
 	 */
-	gdriveList: (accountId: string, folderId: string | null, search: string | null, pageToken: string | null, scope:
+	gdriveList: (accountId: string, folderId: string | null, search: string | null, pageToken: string | null, scope: 
 /**  The account's own My Drive, from its root folder. */
-"myDrive" |
+"myDrive" | 
 /**  Files and folders other people shared with the account. */
-"sharedWithMe" |
+"sharedWithMe" | 
 /**  The shared drives the account belongs to, listed as folders. */
 "sharedDrives" | null) => typedError<DrivePage, string>(__TAURI_INVOKE("gdrive_list", { accountId, folderId, search, pageToken, scope })),
 	gdriveImport: (vaultPath: string, accountId: string, fileId: string) => typedError<string, string>(__TAURI_INVOKE("gdrive_import", { vaultPath, accountId, fileId })),
@@ -1134,6 +1134,30 @@ export const commands = {
 	force?: boolean,
 	clean?: boolean,
 } | null) => __TAURI_INVOKE<ApiResult<null>>("latex_clean", { rootPath, build }),
+	labMachinesList: (vault: string | null) => typedError<ApiResult<MachineConfig_Serialize[]>, string>(__TAURI_INVOKE("lab_machines_list", { vault })),
+	labMachineSave: (machine: MachineConfig_Deserialize) => typedError<ApiResult<MachineConfig_Serialize>, string>(__TAURI_INVOKE("lab_machine_save", { machine })),
+	labMachineRemove: (id: string) => typedError<ApiResult<boolean>, string>(__TAURI_INVOKE("lab_machine_remove", { id })),
+	labMachineProbe: (vault: string | null, machineId: string) => typedError<ApiResult<MachineProbe_Serialize>, string>(__TAURI_INVOKE("lab_machine_probe", { vault, machineId })),
+	labMachineExec: (args: LabMachineExecArgs) => typedError<ApiResult<ExecOutput>, string>(__TAURI_INVOKE("lab_machine_exec", { args })),
+	labCampaignsList: (vault: string) => typedError<ApiResult<CampaignRecord_Serialize[]>, string>(__TAURI_INVOKE("lab_campaigns_list", { vault })),
+	labCampaignGet: (vault: string, campaignId: string) => typedError<ApiResult<LabCampaignDetail_Serialize>, string>(__TAURI_INVOKE("lab_campaign_get", { vault, campaignId })),
+	labCampaignCreate: (args: LabCreateCampaignArgs) => typedError<ApiResult<CampaignRecord_Serialize>, string>(__TAURI_INVOKE("lab_campaign_create", { args })),
+	labCampaignUpdate: (args: LabUpdateCampaignArgs) => typedError<ApiResult<CampaignRecord_Serialize>, string>(__TAURI_INVOKE("lab_campaign_update", { args })),
+	labCampaignDelete: (vault: string, campaignId: string) => typedError<ApiResult<boolean>, string>(__TAURI_INVOKE("lab_campaign_delete", { vault, campaignId })),
+	labRunPropose: (args: LabProposeRunArgs) => typedError<ApiResult<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_run_propose", { args })),
+	labRunStart: (args: LabRunKeyArgs) => typedError<ApiResult<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_run_start", { args })),
+	labRunList: (vault: string, campaignId: string | null) => typedError<ApiResult<RunRecord_Serialize[]>, string>(__TAURI_INVOKE("lab_run_list", { vault, campaignId })),
+	labRunMetrics: (args: LabRunKeyArgs) => typedError<ApiResult<MetricPoint[]>, string>(__TAURI_INVOKE("lab_run_metrics", { args })),
+	labRunLogs: (args: LabRunLogsArgs) => typedError<ApiResult<string>, string>(__TAURI_INVOKE("lab_run_logs", { args })),
+	labRunCancel: (args: LabRunKeyArgs) => typedError<ApiResult<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_run_cancel", { args })),
+	labRunDecide: (args: LabRunDecideArgs) => typedError<ApiResult<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_run_decide", { args })),
+	labMetricLog: (args: LabMetricLogArgs) => typedError<ApiResult<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_metric_log", { args })),
+	labStartPolling: (vault: string) => typedError<ApiResult<null>, string>(__TAURI_INVOKE("lab_start_polling", { vault })),
+	terminalSpawn: (args: TerminalSpawnArgs) => __TAURI_INVOKE<ApiResult<TerminalSpawnResult>>("terminal_spawn", { args }),
+	terminalRead: (id: string) => __TAURI_INVOKE<ApiResult<TerminalChunk>>("terminal_read", { id }),
+	terminalWrite: (id: string, data: string) => __TAURI_INVOKE<ApiResult<null>>("terminal_write", { id, data }),
+	terminalResize: (id: string, cols: number, rows: number) => __TAURI_INVOKE<ApiResult<null>>("terminal_resize", { id, cols, rows }),
+	terminalKill: (id: string) => __TAURI_INVOKE<ApiResult<null>>("terminal_kill", { id }),
 	jobLatexCompileEnqueue: (args: JobLatexCompileEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_latex_compile_enqueue", { args })),
 	jobJevSmartHighlightsEnqueue: (args: JobEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_jev_smart_highlights_enqueue", { args })),
 	jevProbeHealth: () => typedError<ApiResult<null>, string>(__TAURI_INVOKE("jev_probe_health")),
@@ -2470,6 +2494,8 @@ export type AssetDownloadProgress_Serialize = {
 	totalCount?: number | null,
 };
 
+export type AutonomyMode = "eln" | "copilot" | "autoResearch";
+
 export type BackfillPaper = {
 	path: string,
 	title: string,
@@ -2571,6 +2597,64 @@ export type BuiltinProviderStatus = {
 	translateModel: string,
 	embeddingModel: string,
 	ocrModel: string,
+};
+
+export type CampaignBudget = CampaignBudget_Serialize | CampaignBudget_Deserialize;
+
+export type CampaignBudget_Deserialize = {
+	maxRuns?: number | null,
+	maxDurationMins?: number | null,
+};
+
+export type CampaignBudget_Serialize = {
+	maxRuns?: number | null,
+	maxDurationMins?: number | null,
+};
+
+export type CampaignKind = "ml" | "eln";
+
+export type CampaignRecord = CampaignRecord_Serialize | CampaignRecord_Deserialize;
+
+export type CampaignRecord_Deserialize = {
+	id: string,
+	title: string,
+	goal?: string | null,
+	kind: CampaignKind,
+	autonomy: AutonomyMode,
+	primaryMetric?: PrimaryMetric_Deserialize | null,
+	defaultMachine?: string | null,
+	allowedMachines?: string[],
+	repoPath?: string | null,
+	baseBranch?: string | null,
+	frontierBranch?: string | null,
+	envCmd?: string | null,
+	linkedPapers?: string[],
+	linkedNotes?: string[],
+	budget?: CampaignBudget_Deserialize,
+	agentSessionId?: string | null,
+	createdAt: string,
+	updatedAt: string,
+};
+
+export type CampaignRecord_Serialize = {
+	id: string,
+	title: string,
+	goal?: string | null,
+	kind: CampaignKind,
+	autonomy: AutonomyMode,
+	primaryMetric?: PrimaryMetric_Serialize | null,
+	defaultMachine?: string | null,
+	allowedMachines: string[],
+	repoPath?: string | null,
+	baseBranch?: string | null,
+	frontierBranch?: string | null,
+	envCmd?: string | null,
+	linkedPapers: string[],
+	linkedNotes: string[],
+	budget: CampaignBudget_Serialize,
+	agentSessionId?: string | null,
+	createdAt: string,
+	updatedAt: string,
 };
 
 /**  Status for a common agent row in Settings. */
@@ -3563,19 +3647,19 @@ export type DriveAccount = {
 };
 
 /**  Why an account stopped working. `None` while connected. */
-export type DriveExpiredReason =
+export type DriveExpiredReason = 
 /**
  *  The provider rejected the grant (`invalid_grant`): revoked, expired, or
  *  the account password changed.
  */
-"grantRejected" |
+"grantRejected" | 
 /**
  *  The account was connected with a different OAuth client than the one in
  *  use now (e.g. own client → built-in). Its refresh token cannot be used.
  */
-"clientChanged" |
+"clientChanged" | 
 /**  No refresh token is stored for this account. */
-"missingToken" |
+"missingToken" | 
 /**
  *  The provider refused the OAuth client itself (`invalid_client` /
  *  `unauthorized_client`), e.g. a misconfigured or disabled built-in
@@ -3599,11 +3683,11 @@ export type DrivePage = {
  *  Where the browser starts while no folder is open. Folders and searches
  *  reach every drive the account can see, whichever entry they started from.
  */
-export type DriveScope =
+export type DriveScope = 
 /**  The account's own My Drive, from its root folder. */
-"myDrive" |
+"myDrive" | 
 /**  Files and folders other people shared with the account. */
-"sharedWithMe" |
+"sharedWithMe" | 
 /**  The shared drives the account belongs to, listed as folders. */
 "sharedDrives";
 
@@ -3757,6 +3841,15 @@ export type ErrorBody = {
  *  ([`ExecHost::Renderer`]). See [`JobKind::exec_host`].
  */
 export type ExecHost = "host" | "renderer";
+
+export type ExecOutput = {
+	machineId: string,
+	workdir: string,
+	exitCode: number,
+	stdout: string,
+	stderr: string,
+	locationHeader: string,
+};
 
 export type ExportFontPayload = {
 	path: string,
@@ -3955,6 +4048,14 @@ export type GitHubAuthStatus = {
 	account: ForgeAccount | null,
 	ghCliAuthenticated: boolean,
 	problem: string | null,
+};
+
+export type GpuInfo = {
+	index: number,
+	name: string,
+	memTotalMb: number,
+	memUsedMb: number,
+	utilPct: number,
 };
 
 export type GraphApplyPathsArgs = {
@@ -4394,6 +4495,114 @@ Json[] |
 /**  JSON object. */
 { [key in string]: Json };
 
+export type LabCampaignDetail = LabCampaignDetail_Serialize | LabCampaignDetail_Deserialize;
+
+export type LabCampaignDetail_Deserialize = {
+	campaign: CampaignRecord_Deserialize,
+	runs: RunRecord_Deserialize[],
+	resultsTableRel: string,
+	studyNoteRel: string,
+};
+
+export type LabCampaignDetail_Serialize = {
+	campaign: CampaignRecord_Serialize,
+	runs: RunRecord_Serialize[],
+	resultsTableRel: string,
+	studyNoteRel: string,
+};
+
+export type LabCreateCampaignArgs = {
+	vault: string,
+	id: string | null,
+	title: string,
+	goal: string | null,
+	kind: CampaignKind,
+	autonomy: AutonomyMode,
+	metricName: string | null,
+	metricDirection: MetricDirection | null,
+	metricBaseline: number | null,
+	metricTarget: number | null,
+	defaultMachine: string | null,
+	allowedMachines?: string[],
+	repoPath: string | null,
+	baseBranch: string | null,
+	envCmd: string | null,
+	linkedPapers?: string[],
+	linkedNotes?: string[],
+	maxRuns: number | null,
+	maxDurationMins: number | null,
+	/**  App locale, used for generated note headings and table titles. */
+	locale: string | null,
+};
+
+export type LabMachineExecArgs = {
+	vault: string | null,
+	machine: string,
+	workdir: string | null,
+	env: string | null,
+	command: string,
+	timeout: number | null,
+};
+
+export type LabMetricLogArgs = {
+	vault: string,
+	campaignId: string,
+	runId: string,
+	step: number | null,
+	values: { [key in string]: number | null },
+};
+
+export type LabProposeRunArgs = {
+	vault: string,
+	campaignId: string,
+	title: string,
+	hypothesis: string | null,
+	machineId: string | null,
+	workdir: string | null,
+	command: string | null,
+	gpus?: number,
+	useWorktree?: boolean,
+	params?: { [key in string]: Json },
+};
+
+export type LabRunDecideArgs = {
+	vault: string,
+	campaignId: string,
+	runId: string,
+	decision: RunDecision,
+	summary: string | null,
+};
+
+export type LabRunKeyArgs = {
+	vault: string,
+	campaignId: string,
+	runId: string,
+};
+
+export type LabRunLogsArgs = {
+	vault: string,
+	campaignId: string,
+	runId: string,
+	lines: number | null,
+};
+
+export type LabUpdateCampaignArgs = {
+	vault: string,
+	campaignId: string,
+	title: string | null,
+	goal: string | null,
+	autonomy: AutonomyMode | null,
+	defaultMachine: string | null,
+	allowedMachines: string[] | null,
+	repoPath: string | null,
+	baseBranch: string | null,
+	envCmd: string | null,
+	linkedPapers: string[] | null,
+	linkedNotes: string[] | null,
+	maxRuns: number | null,
+	agentSessionId: string | null,
+};
+
 export type LatexArtifacts = {
 	pdfPath: string,
 	logPath: string,
@@ -4792,6 +5001,74 @@ export type LookupImportResult_Serialize = {
 	recognizePending: boolean,
 };
 
+export type MachineConfig = MachineConfig_Serialize | MachineConfig_Deserialize;
+
+export type MachineConfig_Deserialize = {
+	id: string,
+	label?: string | null,
+	kind: MachineKind,
+	sshHost?: string | null,
+	port?: number | null,
+	identityFile?: string | null,
+	proxyJump?: string | null,
+	tags?: string[],
+	datasets?: string[],
+	defaultWorkdir?: string | null,
+	envCmd?: string | null,
+	note?: string | null,
+	color?: string | null,
+	hardware?: string | null,
+};
+
+export type MachineConfig_Serialize = {
+	id: string,
+	label?: string | null,
+	kind: MachineKind,
+	sshHost?: string | null,
+	port?: number | null,
+	identityFile?: string | null,
+	proxyJump?: string | null,
+	tags: string[],
+	datasets: string[],
+	defaultWorkdir?: string | null,
+	envCmd?: string | null,
+	note?: string | null,
+	color?: string | null,
+	hardware?: string | null,
+};
+
+export type MachineKind = "local" | "ssh";
+
+export type MachineProbe = MachineProbe_Serialize | MachineProbe_Deserialize;
+
+export type MachineProbe_Deserialize = {
+	machineId: string,
+	online: boolean,
+	at: string,
+	gpus?: GpuInfo[],
+	load1?: number | null,
+	cpus?: number | null,
+	memTotalMb?: number | null,
+	memAvailableMb?: number | null,
+	diskFreeGb?: number | null,
+	diskTotalGb?: number | null,
+	error?: string | null,
+};
+
+export type MachineProbe_Serialize = {
+	machineId: string,
+	online: boolean,
+	at: string,
+	gpus: GpuInfo[],
+	load1?: number | null,
+	cpus?: number | null,
+	memTotalMb?: number | null,
+	memAvailableMb?: number | null,
+	diskFreeGb?: number | null,
+	diskTotalGb?: number | null,
+	error?: string | null,
+};
+
 export type ManagedMcpServer = {
 	name: string,
 	enabled: boolean,
@@ -4868,6 +5145,14 @@ export type McpTunnelStatusEvent = McpTunnelStatus;
 /**  Mirror of the inline `json!({ "action": id })` in `app::mod` menu wiring. */
 export type MenuInvokedEvent = {
 	action: string,
+};
+
+export type MetricDirection = "higher" | "lower";
+
+export type MetricPoint = {
+	step: number | null,
+	at: string,
+	metrics?: { [key in string]: number | null },
 };
 
 /**  Progress event streamed to the UI while a migration runs. */
@@ -5624,6 +5909,22 @@ export type PluginsDataChangedEvent = string;
 
 export type PreparationReason = "downloadSource" | "parseBody" | "repairState";
 
+export type PrimaryMetric = PrimaryMetric_Serialize | PrimaryMetric_Deserialize;
+
+export type PrimaryMetric_Deserialize = {
+	name: string,
+	direction: MetricDirection,
+	baseline?: number | null,
+	target?: number | null,
+};
+
+export type PrimaryMetric_Serialize = {
+	name: string,
+	direction: MetricDirection,
+	baseline?: number | null,
+	target?: number | null,
+};
+
 export type ProbeEmbeddingArgs = {
 	/**  Override the stored base URL. Empty / missing keeps the stored value. */
 	baseUrl?: string | null,
@@ -6026,6 +6327,8 @@ export type RtexStatus = {
 	error: string | null,
 };
 
+export type RunDecision = "pending" | "keep" | "discard";
+
 export type RunOnceAccepted = {
 	sessionId: string,
 	messageId: string,
@@ -6193,6 +6496,70 @@ export type RunOnceRequest_Serialize = {
 	 */
 	resumeTranscript?: string | null,
 };
+
+export type RunRecord = RunRecord_Serialize | RunRecord_Deserialize;
+
+export type RunRecord_Deserialize = {
+	id: string,
+	campaignId: string,
+	registryId?: string | null,
+	title: string,
+	hypothesis?: string | null,
+	machineId: string,
+	workdir?: string | null,
+	command?: string | null,
+	gpus?: number,
+	useWorktree?: boolean,
+	branch?: string | null,
+	baseCommit?: string | null,
+	finalCommit?: string | null,
+	remoteRunDir?: string | null,
+	pid?: number | null,
+	tmuxSession?: string | null,
+	status: RunStatus,
+	decision: RunDecision,
+	statusReason?: string | null,
+	params?: { [key in string]: Json },
+	latestMetrics?: { [key in string]: number | null },
+	summary?: string | null,
+	exitCode?: number | null,
+	metricsOffset?: number,
+	createdAt: string,
+	startedAt?: string | null,
+	endedAt?: string | null,
+};
+
+export type RunRecord_Serialize = {
+	id: string,
+	campaignId: string,
+	registryId?: string | null,
+	title: string,
+	hypothesis?: string | null,
+	machineId: string,
+	workdir?: string | null,
+	command?: string | null,
+	gpus: number,
+	useWorktree: boolean,
+	branch?: string | null,
+	baseCommit?: string | null,
+	finalCommit?: string | null,
+	remoteRunDir?: string | null,
+	pid?: number | null,
+	tmuxSession?: string | null,
+	status: RunStatus,
+	decision: RunDecision,
+	statusReason?: string | null,
+	params: { [key in string]: Json },
+	latestMetrics: { [key in string]: number | null },
+	summary?: string | null,
+	exitCode?: number | null,
+	metricsOffset: number,
+	createdAt: string,
+	startedAt?: string | null,
+	endedAt?: string | null,
+};
+
+export type RunStatus = "proposed" | "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export type ScratchClearResult = {
 	freedBytes: number,
@@ -6545,9 +6912,9 @@ export type SyncBackendConfig_Serialize = {
  *  Which remote storage backend a vault syncs through. Legacy `sync.json`
  *  entries without the field deserialize as [`SyncBackendKind::S3`].
  */
-export type SyncBackendKind = "s3" | "webdav" | "git" |
+export type SyncBackendKind = "s3" | "webdav" | "git" | 
 /**  Google Drive app-data folder sync. */
-"googleDrive" |
+"googleDrive" | 
 /**
  *  Official Agentero cloud. The login token is attached at sync time and
  *  is never written to `sync.json`.
@@ -6858,6 +7225,37 @@ export type TerminalAppStatus = {
 	id: string,
 	name: string,
 	installed: boolean,
+};
+
+export type TerminalChunk = {
+	/**  Base64-encoded raw PTY bytes; empty when the shell has exited. */
+	data: string,
+	/**  True on the terminal's final chunk. */
+	exited: boolean,
+	/**
+	 *  Shell exit code when `exited`; `None` when the process was killed
+	 *  before it could report one.
+	 */
+	exitCode: number | null,
+};
+
+export type TerminalSpawnArgs = {
+	cols: number,
+	rows: number,
+	cwd?: string | null,
+	/**
+	 *  Machine id from `agentero machine list`; omitted or `local` opens the
+	 *  user's local login shell.
+	 */
+	machine?: string | null,
+};
+
+export type TerminalSpawnResult = {
+	id: string,
+	/**  Program the session runs: the login shell, or `ssh`. */
+	shell: string,
+	/**  Working directory, or the machine id for an SSH session. */
+	cwd: string,
 };
 
 export type TranslateProviderConfig = {

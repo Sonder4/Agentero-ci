@@ -42,6 +42,7 @@ desktop = [
   "dep:tauri-specta",
   "dep:specta-typescript",
   "dep:posthog-rs",
+  "dep:portable-pty",
   "dep:rmcp",
   "dep:agentero-mcp",
   "dep:schemars",
@@ -97,6 +98,8 @@ schemars = { version = "1", optional = true }
 uuid = { workspace = true }
 dirs = { workspace = true }
 which = "7"
+# Embedded terminal PTYs (desktop only; Android/iOS keep it off).
+portable-pty = { version = "0.9", optional = true }
 semver = "1"
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "socks", "multipart", "cookies"] }

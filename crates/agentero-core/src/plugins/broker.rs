@@ -141,8 +141,6 @@ fn authorize(grants: &[String], op: &str) -> Result<&'static crate::ops::OpSpec,
     Ok(spec)
 }
 
-/// Resolve a capability to its implementation when building the operation catalog.
-
 fn lab_vault_root(ctx: &Context<'_>) -> std::path::PathBuf {
     ctx.vault.to_path_buf()
 }
@@ -205,10 +203,8 @@ fn handle_lab(ctx: &Context<'_>, args: &Value, op: &str) -> Reply {
                 }
                 _ => crate::features::lab::model::AutonomyMode::Copilot,
             };
-            let primary_metric = args
-                .get("metric")
-                .and_then(Value::as_str)
-                .map(|name| crate::features::lab::model::PrimaryMetric {
+            let primary_metric = args.get("metric").and_then(Value::as_str).map(|name| {
+                crate::features::lab::model::PrimaryMetric {
                     name: name.to_string(),
                     direction: match args.get("direction").and_then(Value::as_str) {
                         Some("lower") => crate::features::lab::model::MetricDirection::Lower,
@@ -216,7 +212,8 @@ fn handle_lab(ctx: &Context<'_>, args: &Value, op: &str) -> Reply {
                     },
                     baseline: None,
                     target: None,
-                });
+                }
+            });
             let default_machine = args
                 .get("defaultMachine")
                 .and_then(Value::as_str)
@@ -225,30 +222,31 @@ fn handle_lab(ctx: &Context<'_>, args: &Value, op: &str) -> Reply {
             if let Some(machine) = default_machine.clone() {
                 allowed.push(machine);
             }
-            let record = store.create_campaign(crate::features::lab::store::CreateCampaignInput {
-                id: None,
-                title: title.to_string(),
-                goal: args.get("goal").and_then(Value::as_str).map(str::to_string),
-                kind,
-                autonomy,
-                primary_metric,
-                default_machine,
-                allowed_machines: allowed,
-                repo_path: None,
-                base_branch: None,
-                env_cmd: None,
-                linked_papers: Vec::new(),
-                linked_notes: Vec::new(),
-                budget: crate::features::lab::model::CampaignBudget {
-                    max_runs: args
-                        .get("maxRuns")
-                        .and_then(Value::as_u64)
-                        .map(|value| value as u32),
-                    max_duration_mins: None,
-                },
-                locale: None,
-            })
-            .map_err(app_str)?;
+            let record = store
+                .create_campaign(crate::features::lab::store::CreateCampaignInput {
+                    id: None,
+                    title: title.to_string(),
+                    goal: args.get("goal").and_then(Value::as_str).map(str::to_string),
+                    kind,
+                    autonomy,
+                    primary_metric,
+                    default_machine,
+                    allowed_machines: allowed,
+                    repo_path: None,
+                    base_branch: None,
+                    env_cmd: None,
+                    linked_papers: Vec::new(),
+                    linked_notes: Vec::new(),
+                    budget: crate::features::lab::model::CampaignBudget {
+                        max_runs: args
+                            .get("maxRuns")
+                            .and_then(Value::as_u64)
+                            .map(|value| value as u32),
+                        max_duration_mins: None,
+                    },
+                    locale: None,
+                })
+                .map_err(app_str)?;
             Ok(serde_json::json!({
                 "campaign": record,
                 "resultsTable": LabStore::results_table_rel(&record.id),
@@ -269,6 +267,7 @@ fn handle_lab(ctx: &Context<'_>, args: &Value, op: &str) -> Reply {
     }
 }
 
+/// Resolve a capability to its implementation when building the operation catalog.
 pub(crate) fn handler_for(op: &str) -> Option<Handler> {
     match op {
         "vault.list" => Some(handle_vault_list),
@@ -297,8 +296,11 @@ pub(crate) fn handler_for(op: &str) -> Option<Handler> {
         "table.query" => Some(handle_table_query),
         "table.upsert" | "table.update_cells" => Some(handle_table_write),
         "describe" => Some(handle_describe),
-        "lab.machines.list" | "lab.campaigns.list" | "lab.campaigns.get"
-        | "lab.campaigns.create" | "lab.runs.list" => Some(handle_lab),
+        "lab.machines.list"
+        | "lab.campaigns.list"
+        | "lab.campaigns.get"
+        | "lab.campaigns.create"
+        | "lab.runs.list" => Some(handle_lab),
         "feed.list" | "feed.items" | "feed.read" | "feed.remove" => Some(handle_feed),
         "oauth.accounts" => Some(handle_oauth_accounts),
         "oauth.connect" => Some(handle_oauth_connect),

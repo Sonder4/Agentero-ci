@@ -17,7 +17,9 @@ use agentero_core::features::lab::model::{
     AutonomyMode, CampaignBudget, CampaignKind, MetricDirection, MetricPoint, PrimaryMetric,
     RunDecision,
 };
-use agentero_core::features::lab::runner::{cancel_run, decide_run, poll_run, start_run, tail_run_logs};
+use agentero_core::features::lab::runner::{
+    cancel_run, decide_run, poll_run, start_run, tail_run_logs,
+};
 use agentero_core::features::lab::ssh::{exec_command, probe_machine};
 use agentero_core::features::lab::store::{
     CreateCampaignInput, LabStore, ProposeRunInput, UpdateCampaignInput,
@@ -328,14 +330,8 @@ pub async fn run_machine(cmd: MachineCmd, globals: &GlobalOpts) -> Result<Value,
             command,
         } => {
             let cfg = resolve_machine(vault_ref, machine.as_deref())?;
-            let out = exec_command(
-                &cfg,
-                workdir.as_deref(),
-                env.as_deref(),
-                &command,
-                timeout,
-            )
-            .await?;
+            let out =
+                exec_command(&cfg, workdir.as_deref(), env.as_deref(), &command, timeout).await?;
             Ok(serde_json::to_value(out)?)
         }
         MachineCmd::Add {
@@ -541,7 +537,11 @@ pub async fn run_run(cmd: RunCmd, globals: &GlobalOpts) -> Result<Value, CliErro
                     if existing.status.is_terminal() {
                         return Err(CliError::new(
                             "run_terminal",
-                            format!("Run {} is already {}", existing.id, existing.status.as_str()),
+                            format!(
+                                "Run {} is already {}",
+                                existing.id,
+                                existing.status.as_str()
+                            ),
                             ExitCode::Business,
                         ));
                     }
@@ -647,7 +647,9 @@ pub async fn run_run(cmd: RunCmd, globals: &GlobalOpts) -> Result<Value, CliErro
             let mut record = store.load_run(&campaign, &run)?;
             let campaign_record = store.load_campaign(&campaign)?;
             let parsed: Map<String, Value> = serde_json::from_str::<Value>(&values)
-                .map_err(|error| CliError::usage(format!("--values must be a JSON object: {error}")))?
+                .map_err(|error| {
+                    CliError::usage(format!("--values must be a JSON object: {error}"))
+                })?
                 .as_object()
                 .cloned()
                 .ok_or_else(|| CliError::usage("--values must be a JSON object"))?;
