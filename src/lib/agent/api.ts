@@ -192,6 +192,28 @@ export type AgentSkill = {
 	source?: "vault" | "user" | "agent";
 };
 
+export type AgentCost = {
+	amount: number | null;
+	currency: string;
+};
+
+/** Per-turn token, cost, and timing telemetry reported by the agent or host. */
+export type AgentTurnTelemetry = {
+	inputTokens?: number | null;
+	outputTokens?: number | null;
+	thoughtTokens?: number | null;
+	cachedReadTokens?: number | null;
+	cachedWriteTokens?: number | null;
+	totalTokens?: number | null;
+	cost?: AgentCost | null;
+	elapsedMs?: number | null;
+	ttftMs?: number | null;
+	toolMs?: number | null;
+	llmMs?: number | null;
+	tokensPerSecond?: number | null;
+	modelId?: string | null;
+};
+
 export type AgentResultPayload = {
 	sessionId: string;
 	messageId: string;
@@ -202,6 +224,8 @@ export type AgentResultPayload = {
 	stopReason?: string | null;
 	/** Durable ACP provider session id for the next `session/resume`. */
 	providerSessionId?: string | null;
+	/** Turn-level token, cost, and speed telemetry. */
+	telemetry?: AgentTurnTelemetry | null;
 };
 
 export type CitationTarget = {
@@ -251,6 +275,7 @@ export type AgentUsageEvent = {
 	sessionId: string;
 	used: number;
 	size: number;
+	cost?: AgentCost | null;
 };
 
 export type AgentSessionInfoEvent = {

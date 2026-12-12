@@ -1216,7 +1216,7 @@ export const events = {
 	agentStream: makeEvent<AgentStreamEvt>("agent:stream"),
 	agentTeamChanged: makeEvent<AgentTeamChangedEvt>("agent:team-changed"),
 	agentTool: makeEvent<AgentToolEvt_Deserialize>("agent:tool"),
-	agentUsage: makeEvent<AgentUsageEvt>("agent:usage"),
+	agentUsage: makeEvent<AgentUsageEvt_Deserialize>("agent:usage"),
 	bridgeHostStatus: makeEvent<BridgeHostStatusEvent>("bridge:host-status"),
 	bridgePairRequest: makeEvent<BridgePairRequestEvent>("bridge:pair-request"),
 	compileFinished: makeEvent<LatexCompileResult>("compile:finished"),
@@ -1568,6 +1568,11 @@ export type AgentCompletedEvent_Deserialize = AgentResultPayload_Deserialize;
 
 export type AgentCompletedEvent_Serialize = AgentResultPayload_Serialize;
 
+export type AgentCost = {
+	amount: number | null,
+	currency: string,
+};
+
 export type AgentDescriptor = AgentDescriptor_Serialize | AgentDescriptor_Deserialize;
 
 export type AgentDescriptor_Deserialize = {
@@ -1797,6 +1802,8 @@ export type AgentResultPayload_Deserialize = {
 	 *  Distinct from Agentero's per-run event correlation id.
 	 */
 	providerSessionId?: string | null,
+	/**  Turn-level token/cost/timing telemetry when reported by the agent or host. */
+	telemetry?: AgentTurnTelemetry_Deserialize | null,
 };
 
 export type AgentResultPayload_Serialize = {
@@ -1813,6 +1820,8 @@ export type AgentResultPayload_Serialize = {
 	 *  Distinct from Agentero's per-run event correlation id.
 	 */
 	providerSessionId?: string | null,
+	/**  Turn-level token/cost/timing telemetry when reported by the agent or host. */
+	telemetry?: AgentTurnTelemetry_Serialize | null,
 };
 
 export type AgentSessionInfoEvent = AgentSessionInfoEvent_Serialize | AgentSessionInfoEvent_Deserialize;
@@ -2027,13 +2036,73 @@ export type AgentToolEvt_Deserialize = AgentToolEvent_Deserialize;
 
 export type AgentToolEvt_Serialize = AgentToolEvent_Serialize;
 
-export type AgentUsageEvent = {
+/**
+ *  Per-turn token usage, cost, and timing telemetry captured from ACP
+ *  `PromptResponse.usage`, `UsageUpdate.cost`, and host-side turn timers.
+ */
+export type AgentTurnTelemetry = AgentTurnTelemetry_Serialize | AgentTurnTelemetry_Deserialize;
+
+/**
+ *  Per-turn token usage, cost, and timing telemetry captured from ACP
+ *  `PromptResponse.usage`, `UsageUpdate.cost`, and host-side turn timers.
+ */
+export type AgentTurnTelemetry_Deserialize = {
+	inputTokens?: number | null,
+	outputTokens?: number | null,
+	thoughtTokens?: number | null,
+	cachedReadTokens?: number | null,
+	cachedWriteTokens?: number | null,
+	totalTokens?: number | null,
+	cost?: AgentCost | null,
+	elapsedMs?: number | null,
+	ttftMs?: number | null,
+	toolMs?: number | null,
+	llmMs?: number | null,
+	tokensPerSecond?: number | null,
+	modelId?: string | null,
+};
+
+/**
+ *  Per-turn token usage, cost, and timing telemetry captured from ACP
+ *  `PromptResponse.usage`, `UsageUpdate.cost`, and host-side turn timers.
+ */
+export type AgentTurnTelemetry_Serialize = {
+	inputTokens?: number | null,
+	outputTokens?: number | null,
+	thoughtTokens?: number | null,
+	cachedReadTokens?: number | null,
+	cachedWriteTokens?: number | null,
+	totalTokens?: number | null,
+	cost?: AgentCost | null,
+	elapsedMs?: number | null,
+	ttftMs?: number | null,
+	toolMs?: number | null,
+	llmMs?: number | null,
+	tokensPerSecond?: number | null,
+	modelId?: string | null,
+};
+
+export type AgentUsageEvent = AgentUsageEvent_Serialize | AgentUsageEvent_Deserialize;
+
+export type AgentUsageEvent_Deserialize = {
 	sessionId: string,
 	used: number,
 	size: number,
+	cost?: AgentCost | null,
 };
 
-export type AgentUsageEvt = AgentUsageEvent;
+export type AgentUsageEvent_Serialize = {
+	sessionId: string,
+	used: number,
+	size: number,
+	cost?: AgentCost | null,
+};
+
+export type AgentUsageEvt = AgentUsageEvt_Serialize | AgentUsageEvt_Deserialize;
+
+export type AgentUsageEvt_Deserialize = AgentUsageEvent_Deserialize;
+
+export type AgentUsageEvt_Serialize = AgentUsageEvent_Serialize;
 
 export type AgentUserAgentResponse = {
 	userAgent: string,

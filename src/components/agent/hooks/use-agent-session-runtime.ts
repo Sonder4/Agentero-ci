@@ -906,6 +906,7 @@ export function useAgentSessionRuntime({
 						sources: ev.sources,
 						streaming: false,
 						finishedAtMs,
+						...(ev.telemetry ? { telemetry: ev.telemetry } : {}),
 					};
 					return next;
 				}

@@ -21,6 +21,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { AgentTurnChanges } from "@/components/agent/agent-turn-changes";
+import { AgentTurnTelemetryLine } from "@/components/agent/agent-turn-telemetry";
 import {
 	ChatAttachedImages,
 	ChatVisualAnnotations,
@@ -906,6 +907,9 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 						<div className="px-1">
 							<ContextSourceLinks sources={line.sources} />
 						</div>
+					) : null}
+					{!line.streaming && line.telemetry ? (
+						<AgentTurnTelemetryLine telemetry={line.telemetry} />
 					) : null}
 					{!line.streaming && hasAgentText ? (
 						<MessageActions className="-mt-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">

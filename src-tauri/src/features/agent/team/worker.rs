@@ -24,6 +24,7 @@ pub(super) async fn run(
             sources: Vec::new(),
             stop_reason: Some("cancelled".into()),
             provider_session_id: run.provider_session_id.clone(),
+            telemetry: None,
         });
     }
     let desc = app

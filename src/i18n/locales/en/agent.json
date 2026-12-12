@@ -394,5 +394,11 @@
 		"noAgent": "No available agent. Open Settings → Agent to configure one.",
 		"sessionUnavailable": "Could not restore this Agent session. Showing the saved answer snapshot when available.",
 		"sessionEmpty": "This session has no replayable messages."
+	},
+	"telemetry": {
+		"elapsed": "{{seconds}}s",
+		"tokens": "{{count}} tok",
+		"tokensPerSecond": "{{rate}} tok/s",
+		"cost": "{{amount}} {{currency}}"
 	}
 }

@@ -18,6 +18,7 @@ import type {
 	AgentStreamEvent,
 	AgentTemplate,
 	AgentToolEvent,
+	AgentTurnTelemetry,
 	CatalogScanResponse,
 	PromptImage,
 } from "@/lib/agent/api";
@@ -199,6 +200,8 @@ export type ChatLine =
 			streaming?: boolean;
 			startedAtMs?: number;
 			finishedAtMs?: number;
+			/** Turn-level token, cost, and speed telemetry for a completed turn. */
+			telemetry?: AgentTurnTelemetry | null;
 	  }
 	| { id: string; kind: "error"; text: string }
 	| { id: string; kind: "system"; text: string; interrupted?: boolean };

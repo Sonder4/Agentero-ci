@@ -1,5 +1,5 @@
 use crate::features::agent::models::{
-    AgentCollaborationEvent, AgentCommand, AgentCommandInput, AgentCommandsEvent,
+    AgentCollaborationEvent, AgentCommand, AgentCommandInput, AgentCommandsEvent, AgentCost,
     AgentEffortChoice, AgentEffortEvent, AgentFastModeEvent, AgentModeChoice, AgentModelChoice,
     AgentModelsEvent, AgentPlanEntry, AgentPlanEvent, AgentSessionInfoEvent, AgentStatusEvent,
     AgentStreamKind, AgentToolChange, AgentToolEvent, AgentUsageEvent,
@@ -13,6 +13,15 @@ use agent_client_protocol::v1::schema::{
     ToolCallStatus, ToolKind,
 };
 use std::collections::HashSet;
+
+pub(crate) fn agent_cost_from_acp(
+    cost: Option<&agent_client_protocol::v1::schema::Cost>,
+) -> Option<AgentCost> {
+    cost.map(|c| AgentCost {
+        amount: c.amount,
+        currency: c.currency.clone(),
+    })
+}
 
 pub(crate) fn stream_from_update(update: &SessionUpdate) -> Option<(String, AgentStreamKind)> {
     match update {
@@ -832,6 +841,7 @@ pub(crate) fn emit_rich_session_update(
                     session_id: session_id.to_string(),
                     used: u.used,
                     size: u.size,
+                    cost: agent_cost_from_acp(u.cost.as_ref()),
                 },
             );
         }
