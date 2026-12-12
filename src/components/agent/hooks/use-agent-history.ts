@@ -945,9 +945,14 @@ export function useAgentHistory({
 						titleFromSessionLines(item.lines) ||
 						item.id.slice(0, 8),
 				);
+				// Build a fresh record: a fork must not inherit the source's paper
+				// pin (visualTraceId) or an unbound resume id, or it would keep
+				// writing into the source mark's transcript.
 				const forkedRecord: AgentSessionRecord = {
-					...item,
 					id: newId,
+					agentId: item.agentId,
+					agentName: item.agentName,
+					source: "local",
 					title: `${label} (${t("history.forkBadge")})`,
 					titleLocked: true,
 					startedAt: new Date().toISOString(),
@@ -955,6 +960,7 @@ export function useAgentHistory({
 					status: "completed",
 					providerSessionId: nativeSessionId,
 					resumeable: Boolean(nativeSessionId),
+					...(item.workingDir ? { workingDir: item.workingDir } : {}),
 				};
 				setHistoryOpen(false);
 				clearMessageQueue();
