@@ -249,6 +249,9 @@ pub const RESERVED_CLI_NAMES: &[&str] = &[
     "table",
     "translate",
     "open",
+    "machine",
+    "campaign",
+    "run",
     "help",
 ];
 pub const EVENTS: &[&str] = &[
