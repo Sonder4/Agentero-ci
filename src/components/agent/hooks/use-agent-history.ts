@@ -832,6 +832,10 @@ export function useAgentHistory({
 								line.sources && line.sources.length > 0
 									? line.sources
 									: undefined,
+							artifacts:
+								line.artifacts && line.artifacts.length > 0
+									? line.artifacts
+									: undefined,
 						};
 					}),
 				);

@@ -897,6 +897,8 @@ export const commands = {
 	 *  themselves; files open their parent directory.
 	 */
 	pathOpenWith: (appId: string, path: string) => typedError<ApiResult<null>, string>(__TAURI_INVOKE("path_open_with", { appId, path })),
+	/**  Open a local file with the system default application. */
+	pathOpenDefault: (path: string) => typedError<ApiResult<null>, string>(__TAURI_INVOKE("path_open_default", { path })),
 	/**
 	 *  Open a fresh Agentero window without restoring the last vault (`?fresh=1`).
 	 * 
@@ -1330,6 +1332,7 @@ export type AcpHistoryLine_Deserialize = {
 	/**  Ordered parts for agent lines (empty for user lines). */
 	parts?: AcpHistoryPart_Deserialize[],
 	sources?: string[],
+	artifacts?: PresentedFile[],
 };
 
 /**  A single history line reconstructed from ACP `session/load` replay. */
@@ -1342,6 +1345,7 @@ export type AcpHistoryLine_Serialize = {
 	/**  Ordered parts for agent lines (empty for user lines). */
 	parts?: AcpHistoryPart_Serialize[],
 	sources?: string[],
+	artifacts?: PresentedFile[],
 };
 
 /**  Ordered slice of a replayed agent turn (mirrors the frontend `AgentPart`). */
@@ -1816,6 +1820,8 @@ export type AgentResultPayload_Deserialize = {
 	providerSessionId?: string | null,
 	/**  Turn-level token/cost/timing telemetry when reported by the agent or host. */
 	telemetry?: AgentTurnTelemetry_Deserialize | null,
+	/**  Files this turn wrote inside the Vault (deduped, vault-relative). */
+	artifacts?: PresentedFile[],
 };
 
 export type AgentResultPayload_Serialize = {
@@ -1834,6 +1840,8 @@ export type AgentResultPayload_Serialize = {
 	providerSessionId?: string | null,
 	/**  Turn-level token/cost/timing telemetry when reported by the agent or host. */
 	telemetry?: AgentTurnTelemetry_Serialize | null,
+	/**  Files this turn wrote inside the Vault (deduped, vault-relative). */
+	artifacts?: PresentedFile[],
 };
 
 export type AgentSessionInfoEvent = AgentSessionInfoEvent_Serialize | AgentSessionInfoEvent_Deserialize;
@@ -6146,6 +6154,12 @@ export type PluginsChangedEvent = null;
 export type PluginsDataChangedEvent = string;
 
 export type PreparationReason = "downloadSource" | "parseBody" | "repairState";
+
+export type PresentedFile = {
+	vault: string,
+	path: string,
+	title: string | null,
+};
 
 export type PrimaryMetric = PrimaryMetric_Serialize | PrimaryMetric_Deserialize;
 

@@ -357,6 +357,8 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::app::terminal::commands::terminal_apps_probe,
             crate::app::open_with::commands::path_open_with_apps,
             crate::app::open_with::commands::path_open_with,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::app::open_with::commands::path_open_default,
             crate::app::window::commands::window_new,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::app::window::commands::chatgpt_sidebar_open,

@@ -21,6 +21,7 @@ import type {
 	AgentToolEvent,
 	AgentTurnTelemetry,
 	CatalogScanResponse,
+	PresentedFile,
 	PromptImage,
 } from "@/lib/agent/api";
 import {
@@ -200,6 +201,8 @@ export type ChatLine =
 			kind: "agent";
 			parts: AgentPart[];
 			sources?: string[];
+			/** Files the turn wrote inside the Vault. */
+			artifacts?: PresentedFile[];
 			streaming?: boolean;
 			/** True for the continuation assistant bubble opened after mid-turn steering. */
 			steeredContinuation?: boolean;

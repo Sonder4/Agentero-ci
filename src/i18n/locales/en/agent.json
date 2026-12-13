@@ -401,6 +401,14 @@
 		"sessionUnavailable": "Could not restore this Agent session. Showing the saved answer snapshot when available.",
 		"sessionEmpty": "This session has no replayable messages."
 	},
+	"artifacts": {
+		"actions": "File actions",
+		"file": "File",
+		"openDefault": "Open with default app",
+		"openInWorkspace": "Open in workspace",
+		"copyRelativePath": "Copy relative path",
+		"copyAbsolutePath": "Copy absolute path"
+	},
 	"telemetry": {
 		"elapsed": "{{seconds}}s",
 		"tokens": "{{count}} tok",

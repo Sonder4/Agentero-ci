@@ -184,6 +184,7 @@ fn emit_completed(
     let _ = params.app.emit(
         "agent:completed",
         AgentResultPayload {
+            artifacts: Vec::new(),
             session_id: params.session_id.clone(),
             message_id: params.message_id.clone(),
             content,

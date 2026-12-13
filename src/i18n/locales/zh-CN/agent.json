@@ -398,6 +398,14 @@
 		"sessionUnavailable": "无法恢复该 Agent 会话。若有本地回答快照会一并展示。",
 		"sessionEmpty": "该会话没有可回放的消息。"
 	},
+	"artifacts": {
+		"actions": "文件操作",
+		"file": "文件",
+		"openDefault": "用默认应用打开",
+		"openInWorkspace": "在工作区打开",
+		"copyRelativePath": "复制相对路径",
+		"copyAbsolutePath": "复制绝对路径"
+	},
 	"telemetry": {
 		"elapsed": "{{seconds}} 秒",
 		"tokens": "{{count}} tok",

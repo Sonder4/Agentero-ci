@@ -379,6 +379,8 @@ pub(crate) struct RunOnceContext {
     target: Option<String>,
     /// Token/cost/timing tracker for this turn (ACP usage + host timers).
     telemetry: Arc<Mutex<TurnTelemetryTracker>>,
+    /// Files this turn wrote inside the Vault (artifact cards after completion).
+    artifacts: Arc<Mutex<Vec<agentero_core::features::context::PresentedFile>>>,
     run_controller: Option<AgentRunController>,
 }
 
@@ -582,6 +584,7 @@ impl RunOnceContext {
             vault_path: params.vault_path.clone(),
             target: params.target.clone(),
             telemetry: Arc::new(Mutex::new(TurnTelemetryTracker::default())),
+            artifacts: Arc::new(Mutex::new(Vec::new())),
             run_controller: params.run_controller.clone(),
         }
     }
@@ -606,6 +609,47 @@ impl RunOnceContext {
         let mut ctx = Self::new(params, cwd);
         ctx.terminals = terminals;
         ctx
+    }
+
+    /// Remember files an ACP diff tool wrote. Paths are normalized to the
+    /// Vault and re-validated with `present_files`, so a provider-reported
+    /// absolute path outside the Vault (or inside `.agentero`) never becomes a
+    /// card. Remote targets skip this: their paths are not local files.
+    fn collect_artifacts(&self, content: &[agent_client_protocol::v1::schema::ToolCallContent]) {
+        if self.target.is_some() {
+            return;
+        }
+        let Some(vault) = self
+            .vault_path
+            .as_deref()
+            .filter(|path| !path.starts_with("remote:"))
+        else {
+            return;
+        };
+        let vault_path = Path::new(vault);
+        let mut paths = Vec::new();
+        for item in content {
+            if let agent_client_protocol::v1::schema::ToolCallContent::Diff(diff) = item {
+                if let Some(rel) = agent_path_to_vault_rel(vault_path, &diff.path) {
+                    paths.push(rel);
+                }
+            }
+        }
+        if paths.is_empty() {
+            return;
+        }
+        let files = agentero_core::features::context::present_files(vault_path, &paths, None)
+            .unwrap_or_default();
+        if files.is_empty() {
+            return;
+        }
+        if let Ok(mut collected) = self.artifacts.lock() {
+            for file in files {
+                if !collected.iter().any(|item| item.path == file.path) {
+                    collected.push(file);
+                }
+            }
+        }
     }
 
     /// Relay one `SessionNotification`: buffer + coalesce stream chunks, and
@@ -688,6 +732,15 @@ impl RunOnceContext {
             // so the transcript order stays text → tool/plan.
             self.coalescer.flush();
         }
+        match &notification.update {
+            SessionUpdate::ToolCall(tc) => self.collect_artifacts(&tc.content),
+            SessionUpdate::ToolCallUpdate(upd) => {
+                if let Some(content) = upd.fields.content.as_deref() {
+                    self.collect_artifacts(content);
+                }
+            }
+            _ => {}
+        }
         if let Ok(mut tracker) = self.telemetry.lock() {
             match &notification.update {
                 SessionUpdate::ToolCall(tc) => {
@@ -757,6 +810,24 @@ impl RunOnceContext {
     /// Flush buffered stream text, then emit `agent:completed` (ordered after text).
     fn emit_completed(&self, payload: AgentResultPayload) -> AgentResultPayload {
         self.coalescer.flush();
+        if let (Some(vault), Some(provider)) = (
+            self.vault_path
+                .as_deref()
+                .filter(|path| self.target.is_none() && !path.starts_with("remote:")),
+            payload.provider_session_id.as_deref(),
+        ) {
+            if let Err(error) = super::receipts::write(
+                std::path::Path::new(vault),
+                &self.agent_id,
+                provider,
+                &payload.message_id,
+                &payload.content,
+                &payload.sources,
+                &payload.artifacts,
+            ) {
+                log::warn!(target: "agentero::agent", "save turn receipt: {error}");
+            }
+        }
         if !self.suppress_transcript {
             let _ = self.app.emit("agent:completed", payload.clone());
         }
@@ -1429,7 +1500,13 @@ impl RunOnceContext {
             .ok()
             .and_then(|mut tracker| tracker.build())
             .map(Box::new);
+        let artifacts = self
+            .artifacts
+            .lock()
+            .map(|collected| collected.clone())
+            .unwrap_or_default();
         let payload = AgentResultPayload {
+            artifacts,
             session_id: self.session_id.clone(),
             message_id: self.message_id.clone(),
             content,
@@ -1445,6 +1522,17 @@ impl RunOnceContext {
         };
         self.emit_completed(payload)
     }
+}
+
+/// Map an agent-reported diff path to a Vault-relative one. Absolute paths
+/// are accepted only when they sit inside the Vault; relative paths are
+/// passed through `normalize_vault_rel` by the caller.
+fn agent_path_to_vault_rel(vault: &Path, path: &Path) -> Option<String> {
+    if path.is_absolute() {
+        let rel = path.strip_prefix(vault).ok()?;
+        return Some(rel.to_string_lossy().replace('\\', "/"));
+    }
+    Some(path.to_string_lossy().into_owned())
 }
 
 struct SteerPhaseGuard {
@@ -1967,6 +2055,7 @@ async fn serve_delegate_connection(
                 }
                 clear_turn(&registry);
                 Ok(AgentResultPayload {
+                    artifacts: Vec::new(),
                     session_id: state.session_id,
                     message_id: state.message_id,
                     content: String::new(),

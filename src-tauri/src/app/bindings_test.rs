@@ -293,6 +293,7 @@ pub(crate) fn export_typescript_bindings() {
             crate::app::terminal::commands::terminal_apps_probe,
             crate::app::open_with::commands::path_open_with_apps,
             crate::app::open_with::commands::path_open_with,
+            crate::app::open_with::commands::path_open_default,
             crate::app::window::commands::window_new,
             crate::app::window::commands::chatgpt_sidebar_open,
             crate::app::window::commands::chatgpt_sidebar_attach_quote,

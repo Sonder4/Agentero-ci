@@ -633,6 +633,7 @@ pub(crate) fn cancelled_payload(
         .map(|buffer| buffer.clone())
         .unwrap_or_default();
     AgentResultPayload {
+        artifacts: Vec::new(),
         session_id,
         message_id,
         sources: Vec::new(),

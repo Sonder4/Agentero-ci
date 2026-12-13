@@ -334,6 +334,20 @@ spawn 用户配置的 agent
 之前都会先 flush，保证顺序与文本无损。`agent:tool` 的 `input`/`output` 超过
 32KB 时截断为「头部 + truncated 标记」（前端只做预览渲染）。
 
+**产物（artifacts）**：`agent:completed` 的 `AgentResultPayload.artifacts` 是这一轮在
+Vault 内写过的文件，元素为 `PresentedFile { vault, path, title }`（`path` 已归一为
+Vault 相对路径）。来源是 ACP `ToolCall` / `ToolCallUpdate` 的 diff 路径：Host 只在
+本地 Vault（非远程、非 `remote:` 句柄）收集，先按 Vault 前缀换算相对路径，再统一走
+`agentero_core::features::context::present_files` 复核——必须 `canonicalize` 后仍在
+Vault 内、是普通文件、且不在 `.agentero` 下；越界、缺失或托管目录里的路径直接丢弃，
+不做兜底写入。去重按 `path`，同一轮内不重复。远程/委派 turn 不产出 artifacts。
+Host 同时把 `(answer_hash, sources, artifacts)` 写成 turn receipt
+（`agentero_config_dir()/agent-receipts/<key>/<messageId>.json`，目录按
+`(vault, agent, provider session)` 哈希）；`agent_load_session` replay 后按答案文本
+哈希回填 sources / artifacts，只有该答案文本在会话里唯一时才回填，多义时不猜。
+`agent_delete_session` 一并删掉该会话 receipts 目录。前端把 artifacts 渲染成产物卡片，
+卡片动作见 [frontend/agent.md](../frontend/agent.md)。
+
 ACP `terminal` 能力（Kimi Code 等 Agent 借它执行 shell 命令）见下文「ACP 终端（terminal/*）」。
 
 run / warm / list / load / probe 共用 `agentero_acp_builder!`（name + terminal

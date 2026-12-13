@@ -926,6 +926,7 @@ export function useAgentSessionRuntime({
 									finalized[i] = {
 										...earlier,
 										sources: ev.sources ?? earlier.sources,
+										artifacts: ev.artifacts ?? earlier.artifacts,
 										telemetry: ev.telemetry ?? earlier.telemetry,
 									};
 									break;
@@ -984,6 +985,7 @@ export function useAgentSessionRuntime({
 							...rest,
 							parts,
 							sources: ev.sources,
+							artifacts: ev.artifacts,
 							streaming: false,
 							finishedAtMs,
 							...(ev.telemetry ? { telemetry: ev.telemetry } : {}),

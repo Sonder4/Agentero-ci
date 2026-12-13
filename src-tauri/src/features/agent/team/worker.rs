@@ -17,6 +17,7 @@ pub(super) async fn run(
     tokio::fs::create_dir_all(&run.cwd).await?;
     if *run.cancellation.borrow() {
         return Ok(agent::models::AgentResultPayload {
+            artifacts: Vec::new(),
             session_id: run.dispatch.id.clone(),
             message_id: run.dispatch.id.clone(),
             content: String::new(),

@@ -22,6 +22,7 @@ import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { AgentTurnChanges } from "@/components/agent/agent-turn-changes";
 import { AgentTurnTelemetryLine } from "@/components/agent/agent-turn-telemetry";
+import { ArtifactCard } from "@/components/agent/artifact-card";
 import {
 	ChatAttachedImages,
 	ChatVisualAnnotations,
@@ -910,6 +911,13 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 					{!line.streaming && line.sources?.length ? (
 						<div className="px-1">
 							<ContextSourceLinks sources={line.sources} />
+						</div>
+					) : null}
+					{!line.streaming && line.artifacts?.length ? (
+						<div className="flex flex-col gap-1.5 px-1">
+							{line.artifacts.map((file) => (
+								<ArtifactCard key={file.path} file={file} />
+							))}
 						</div>
 					) : null}
 					{!line.streaming && line.telemetry ? (

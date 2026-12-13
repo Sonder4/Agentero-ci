@@ -407,6 +407,9 @@ pub struct AgentResultPayload {
     /// Turn-level token/cost/timing telemetry when reported by the agent or host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub telemetry: Option<Box<AgentTurnTelemetry>>,
+    /// Files this turn wrote inside the Vault (deduped, vault-relative).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<agentero_core::features::context::PresentedFile>,
 }
 
 /// Stream chunk kind: assistant message body vs internal thought/reasoning.
@@ -769,6 +772,8 @@ pub struct AcpHistoryLine {
     pub parts: Vec<AcpHistoryPart>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<agentero_core::features::context::PresentedFile>,
 }
 
 /// Response for `agent_delete_session`.

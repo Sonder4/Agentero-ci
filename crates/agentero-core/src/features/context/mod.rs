@@ -7,11 +7,13 @@
 //!
 //! See `docs/backend/context.md`.
 
+mod artifacts;
 mod grant;
 mod plan;
 mod service;
 mod types;
 
+pub use artifacts::{present_files, PresentedFile, TURN_ENV};
 pub use grant::{
     grant_path, load_grant, read_usage_uris, remember_session_fingerprint, resume_allowed,
     session_fingerprint, usage_path, write_grant,

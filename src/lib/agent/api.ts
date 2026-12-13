@@ -6,6 +6,7 @@ import {
 	commands,
 	events,
 	type PiProjectTrustStatus,
+	type PresentedFile,
 	type UpsertAgentRequest_Deserialize,
 } from "@/lib/core/bindings";
 import { callApi, callApiResult } from "@/lib/core/ipc";
@@ -16,6 +17,7 @@ import { loadSettings } from "@/lib/settings";
 import type { CatalogAcpStatus, CatalogEntry, ProbeResult } from "./api-types";
 import type { ContextRequest } from "./context-request";
 
+export type { PresentedFile } from "@/lib/core/bindings";
 export type {
 	AcpSessionCapabilities,
 	CatalogAcpStatus,
@@ -171,6 +173,8 @@ export type AcpHistoryLine = {
 	/** Ordered parts for agent lines (reasoning/text/tool/plan). */
 	parts?: AcpHistoryPart[];
 	sources?: string[];
+	/** Files the turn wrote inside the Vault (host receipts). */
+	artifacts?: PresentedFile[];
 	/** Visual PDF annotations attached to a user turn. */
 	visualAnnotations?: {
 		id: string;
@@ -233,6 +237,8 @@ export type AgentResultPayload = {
 	/** ACP agent thought / reasoning text, if the agent emitted thought chunks. */
 	reasoning?: string | null;
 	sources: string[];
+	/** Files this turn wrote inside the Vault (deduped, vault-relative). */
+	artifacts?: PresentedFile[];
 	stopReason?: string | null;
 	/** Durable ACP provider session id for the next `session/resume`. */
 	providerSessionId?: string | null;

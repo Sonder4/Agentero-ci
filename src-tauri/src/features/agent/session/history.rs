@@ -489,12 +489,14 @@ impl ReplayBuilder {
                     reasoning: None,
                     parts: Vec::new(),
                     sources: Vec::new(),
+                    artifacts: Vec::new(),
                 });
             } else {
                 out.push(AcpHistoryLine {
                     id,
                     kind: "agent".to_string(),
                     sources: Vec::new(),
+                    artifacts: Vec::new(),
                     text,
                     reasoning: (!reasoning.is_empty()).then_some(reasoning),
                     parts: line.parts,
