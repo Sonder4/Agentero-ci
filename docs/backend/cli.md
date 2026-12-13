@@ -828,6 +828,8 @@ agentero run metric run-0001 --campaign vit-scaling --step 10 --values '{"val_ac
 
 MCP 支持查询机器（给出 ID、名称、类型和标签）、实验与运行，工具名为 `lab_machines_list`、`lab_campaigns_list`、`lab_campaigns_get` 和 `lab_runs_list`。参数 `vault` 可选择 `vault_list` 已授权的本地 Vault。创建实验使用 CLI、桌面应用或有写入授权的插件。
 
+Research Lab 命令可通过 `agentero describe --json` 查找，也可用 `agentero describe lab.runs.start --json` 查询单项参数。插件权限及尚待宿主接入的操作见 [插件权限表](plugins.md)。
+
 ## Google Drive 侧栏
 
 在已打开本地知识库且已经授权 Drive 的桌面客户端中，运行 `agentero ui actions --json` 获取 Drive 文件树的控件。以下动作使用与图形界面相同的操作路径。

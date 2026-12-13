@@ -61,16 +61,18 @@ export async function deactivate(context) { /* 可选：尽力清理 */ }
 
 | 权限 | 操作 |
 |---|---|
-| `vault:read` | `vault.list`、`vault.search`、`paper.list`、`paper.get`、`paper.paths`、`paper.semantic.status`、`paper.semantic.query`、`paper.notes.get`、`paper.tag.list`、`file.list`、`file.read`、`layout.list`、`layout.get`、`page.read`、`table.query`、`describe`、`mark.list`、`mark.get`（含选中文字）、`lab.machines.list`、`lab.campaigns.list`、`lab.campaigns.get`、`lab.runs.list` |
+| `vault:read` | `vault.list`、`vault.search`、`paper.list`、`paper.get`、`paper.paths`、`paper.semantic.status`、`paper.semantic.query`、`paper.notes.get`、`paper.tag.list`、`file.list`、`file.read`、`layout.list`、`layout.get`、`page.read`、`table.query`、`describe`、`mark.list`、`mark.get`（含选中文字）、`lab.machines.list`、`lab.campaigns.list`、`lab.campaigns.get`、`lab.runs.list`、`lab.runs.logs`† |
 | `catalog:write` | `paper.set_read`、`paper.set_meta`、`paper.tag.add`、`paper.tag.rm`、`paper.tag.set`、`paper.semantic.rebuild` |
 | `vault:notes:write` | `paper.notes.write` |
-| `vault:write` | `file.write`、`paper.move`、`table.upsert`、`table.update_cells`、`mark.update`、`lab.campaigns.create` |
+| `vault:write` | `file.write`、`paper.move`、`table.upsert`、`table.update_cells`、`mark.update`、`lab.campaigns.create`、`lab.campaigns.update`†、`lab.runs.propose`†、`lab.runs.start`†、`lab.runs.status`†、`lab.runs.cancel`†、`lab.runs.decide`†、`lab.runs.metric`† |
 | `vault:delete` | `mark.delete` |
-| `system:read` | `feed.list`、`feed.items`（订阅是应用级数据，不属于某个 Vault） |
-| `system:write` | `feed.read`、`feed.remove` |
+| `system:read` | `feed.list`、`feed.items`（订阅是应用级数据，不属于某个 Vault）、`lab.machines.probe`† |
+| `system:write` | `feed.read`、`feed.remove`、`lab.machines.add`†、`lab.machines.remove`†、`lab.machines.exec`† |
 | `oauth:accounts` | `oauth.accounts`、`oauth.setDefault`、`oauth.reportInsufficientScopes` |
 | `oauth:connect` | `oauth.connect`、`oauth.disconnect` |
 | 插件自身命名空间 | `storage.get`、`storage.set`、`storage.delete` |
+
+† 标记的 Research Lab op 已登记授权，插件调用返回 `plugin_operation_unavailable`。运行入口及限制见 [CLI 文档](cli.md)。
 
 `vault:delete`、`system:read`、`system:write`、`network:provider`、`ui:control`、`agent:tools`、`oauth:accounts`、`oauth:connect` 仅 `apiVersion: 2` 可声明。
 

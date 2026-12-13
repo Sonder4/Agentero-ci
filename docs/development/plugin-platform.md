@@ -418,10 +418,10 @@ export const cli = {
 
 B 阶段 broker op 已按同一组语义落地，命名空间是 `oauth.*`：`oauth.accounts` / `oauth.connect` / `oauth.disconnect` / `oauth.setDefault` / `oauth.reportInsufficientScopes`（`crates/agentero-core/src/plugins/broker.rs` 的 `handler_for`）；`auth.*` 留在核心禁止名单（`ops/mod.rs` 的 `PLUGIN_FORBIDDEN_OPERATIONS`）。`oauth.connect` / `oauth.disconnect` 目前返回 `plugin_operation_unavailable`，见「实施状态」。客户端配置写在 manifest 的 `network.secrets[].oauth` 里。
 
-### Research Lab 尚未开放的 op
+### Research Lab 已登记但尚无插件 handler 的 op
 
-`machine.probe`、`machine.exec`、`run.start`、`run.cancel`、`run.decide` 会发起
-远程 SSH 长任务或改变运行状态，需要 Host 的 JobCenter 与 UI 状态协作，暂时只有
-桌面与 CLI 入口；op 仍按「默认开放」授权模型保持可用登记，插件调用返回
-`plugin_operation_unavailable`。已开放的只读/建卡 op 见
-[`../backend/plugins.md`](../backend/plugins.md) 权限表。
+- `lab.machines.probe`、`lab.machines.exec`、`lab.runs.start`、`lab.runs.logs`、`lab.runs.status`、`lab.runs.cancel`、`lab.runs.decide` 需要宿主处理 SSH 和后台任务。状态查询带刷新时也会更新本地记录。
+- `lab.machines.add`、`lab.machines.remove` 修改应用级机器注册表，需要宿主确认。
+- `lab.campaigns.update`、`lab.runs.propose`、`lab.runs.metric` 需要宿主写入守卫和实验状态同步。
+
+这些 op 的插件调用返回 `plugin_operation_unavailable`。使用 CLI 可执行对应命令。已实现的插件 handler 见 [插件权限表](../backend/plugins.md)。

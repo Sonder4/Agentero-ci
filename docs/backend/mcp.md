@@ -108,6 +108,12 @@ CLI flags 更新后运行 `pnpm cli:skill-ref`，并提高技能入口的整数 
 | `paper_text_get` | **opt-in**（#676，默认关闭）：读取论文 PDF 的分页文本。`ref` + `pages?`（1-based，缺省全篇）+ `max_chars?`（每页字符预算，默认 20000、上限 50000）。需在设置中开启 `mcpExposePaperText`，未开启时调用直接报错；开启即意味着正文文本将发送给隧道另一端的外部客户端 |
 | `layout_list` | 侧栏版面索引（需 `{paper}/source/layout-index.json`）。`kind[]?`、`minScore?` |
 | `layout_get` | 按 region id 取一条（如 `figure-3`） |
+| `annotation_list` | 按论文 `ref` 读取批注及引用文本，可用 `kind` 筛选。桌面平台及其 headless CLI 可用 |
+| `annotation_get` | 按论文 `ref` 和批注 `id` 读取一条批注及引用文本。桌面平台及其 headless CLI 可用 |
+| `lab_machines_list` | 查询 Research Lab 机器的 ID、名称、类型和标签 |
+| `lab_campaigns_list` | 列出 Research Lab 实验 |
+| `lab_campaigns_get` | 按 `campaign` 读取实验、运行记录和结果表相对路径 |
+| `lab_runs_list` | 列出运行记录，可按 `campaign` 或 `status` 筛选 |
 | `page_read` | 按**物理页**读一篇论文正文（需 `{paper}/source/layout.json`，schemaVersion 3；桌面端跑过版面分析）。`ref` 必填，`page` 为 1-based 物理页。返回该页**阅读顺序**下的全部 region，外加 `textRegions`（段落级）；`pageCount` 为布局页数，越界页返回空数组而非报错 |
 | `vault_search` | 只读全库关键词 AND 搜索（大小写不敏感，非语义检索），包含 Markdown 和科研表格 `*.table.json`。命中的 `path` 可以是 `*.table.json`。`query` 必填；`limit?` 默认 60，限制到 1–200。根目录由当前作用域 Vault（`vault?`，缺省为打开的 Vault）决定，不接受任意客户端路径。返回 `hits`（相对 `path`、`snippet`、1-based `line`、`title`、`score`、可选 `paperPath`、可选 `page`）及 `truncated`；`PAPER.md` 正文命中会带上由 `source/layout.json` 映射出的 1-based 物理页码 `page`（无法唯一确定时省略）。Markdown 命中用 `file_read {"path": hit.path}` 回读；表格命中用 `table_query` 读匹配行。可选元数据过滤 `year`（精确）、`publication` / `doi`（大小写不敏感子串）、`isRead`（bool）：一旦给出，只保留能映射到 catalog 论文且全部匹配的命中，表格命中一律丢弃 |
 | `file_list` | 列一层目录。`path?` 为 Vault 相对路径，空则根目录。跳过 `.agentero`、隐藏目录和 LaTeX 编译产物。`limit?` 默认 200，最多 500 |
@@ -169,7 +175,7 @@ cargo test -p agentero-core pdf::layout_index
 - `file_move` 复用 Host 的 wiki 重命名事务：先移动，再重写链接，失败会回滚；`papers/` 下的路径同步更新 catalog
 - `file_delete` 默认进入 Vault 回收站（undoable）；`permanent=true` 时永久删除，调用方必须先取得用户确认
 
-不做：mark（请用 CLI）、把 PDF 当文本读、shell、stdio MCP。
+批注编辑和 Research Lab 执行命令见 [CLI 文档](cli.md)。`paper_text_get` 的分页文本提取需要单独授权。
 
 机器契约与 CLI 共用 `agentero-core::ops`；CLI 侧用 `agentero describe` 自省。
 
