@@ -5,6 +5,7 @@ pub mod doctor;
 pub mod export;
 pub mod feed;
 pub mod import;
+pub mod lab;
 pub mod layout;
 pub mod logs;
 pub mod mark;

@@ -62,6 +62,15 @@ type SelectionStore = {
 
 const MAX_SELECTION_CHARS = 4000;
 const MAX_PINNED = 4;
+// Files follow the selection id until its composer renders the quote. Keep
+// image bytes out of inline tokens, persisted drafts and plain-text prompts.
+const pinnedFiles = new Map<string, File>();
+
+export function takeSelectionFile(id: string): File | undefined {
+	const file = pinnedFiles.get(id);
+	pinnedFiles.delete(id);
+	return file;
+}
 
 export const selectionStore = createStore<SelectionStore>(() => ({
 	active: null,
@@ -155,15 +164,22 @@ export function clearActiveSelection(origin?: SelectionOrigin): void {
 }
 
 /** Freeze the live selection as a pinned chip. Returns false when there is none. */
-export function pinActiveSelection(): boolean {
+export function pinActiveSelection(file?: File): boolean {
 	const { active } = selectionStore.getState();
 	if (!active) return false;
-	pinSelection(active);
+	pinSelection(active, file);
 	return true;
 }
 
 /** Pin a captured quote even after focus has cleared/replaced the live selection. */
-export function pinSelection(active: SelectionContext): void {
+export function pinSelection(active: SelectionContext, file?: File): void {
+	if (file) {
+		pinnedFiles.set(active.id, file);
+		if (pinnedFiles.size > MAX_PINNED) {
+			const oldest = pinnedFiles.keys().next().value;
+			if (oldest !== undefined) pinnedFiles.delete(oldest);
+		}
+	}
 	const { pinned } = selectionStore.getState();
 	const deduped = pinned.filter(
 		(item) =>
@@ -208,6 +224,7 @@ export function consumeSelections(): SelectionContext[] {
 
 /** Drop every selection chip without returning them (e.g. vault switch). */
 export function clearSelections(): void {
+	pinnedFiles.clear();
 	const { active, pinned } = selectionStore.getState();
 	if (!active && pinned.length === 0) return;
 	selectionStore.setState({ active: null, pinned: [] });

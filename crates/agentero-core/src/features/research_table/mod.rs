@@ -10,8 +10,8 @@ mod model;
 
 use model::{
     encode_table, find_field, normalize_input, parse_table, record_key, shown_prefix,
-    shown_sequence, update_cells as apply_cells, upsert_rows, values_by_name, CellEdit, Table,
-    UpsertRow,
+    shown_sequence, update_cells as apply_cells, upsert_rows, values_by_name, CellEdit, Field,
+    FieldType, Table, UpsertRow, MAX_TABLE_FIELDS,
 };
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -107,6 +107,15 @@ pub struct RowInput {
     pub values: Map<String, Value>,
 }
 
+#[derive(Debug, Clone)]
+pub struct FieldInput {
+    pub name: String,
+    pub kind: String,
+    pub unit: Option<String>,
+    pub options: Vec<String>,
+    pub target: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct QueryFieldOut {
@@ -121,6 +130,8 @@ pub struct QueryFieldOut {
 #[serde(rename_all = "camelCase")]
 pub struct QueryRowOut {
     pub id: String,
+    #[serde(skip)]
+    pub public_id: String,
     pub registry_id: Option<String>,
     pub archived: bool,
     pub values: Map<String, Value>,
@@ -166,10 +177,181 @@ pub fn validate_table_json(source: &str) -> Result<(), TableError> {
     parse_table(source).map(|_| ())
 }
 
-/// Read matching rows in stored order. Does not write.
 pub fn query(vault: &Path, path: &str, filter: &QueryFilter) -> Result<QueryOut, TableError> {
     let (_rel, _path, table, _bytes) = open_table(vault, path)?;
     query_table(&table, filter)
+}
+
+/// Full active-row snapshot for analytics: no pagination clamp, archived
+/// rows excluded, values keyed by field name like [`query`].
+pub fn snapshot(vault: &Path, path: &str) -> Result<QueryOut, TableError> {
+    let (_rel, _path, table, _bytes) = open_table(vault, path)?;
+    let rows = table
+        .rows
+        .iter()
+        .filter(|row| row.archived_at.is_none())
+        .map(|row| QueryRowOut {
+            public_id: row.public_id.clone(),
+            id: row.id.clone(),
+            registry_id: row.registry_id.clone(),
+            archived: false,
+            values: values_by_name(&table, row),
+        })
+        .collect();
+    Ok(QueryOut {
+        revision: table.revision,
+        id: table.id.clone(),
+        name: table.name.clone(),
+        id_prefix: shown_prefix(&table),
+        next_sequence: shown_sequence(&table),
+        fields: table
+            .fields
+            .iter()
+            .map(|field| QueryFieldOut {
+                id: field.id.clone(),
+                name: field.name.clone(),
+                field_type: field.type_.as_str().to_string(),
+                unit: field.unit.clone(),
+            })
+            .collect(),
+        match_count: table
+            .rows
+            .iter()
+            .filter(|r| r.archived_at.is_none())
+            .count() as u64,
+        truncated: false,
+        rows,
+    })
+}
+
+pub fn create_table(
+    vault: &Path,
+    path: &str,
+    name: &str,
+    kind: &str,
+    id_prefix: &str,
+    fields: &[FieldInput],
+) -> Result<QueryOut, TableError> {
+    let rel = table_rel(path)?;
+    if !matches!(kind, "result" | "entity") || fields.is_empty() || fields.len() > MAX_TABLE_FIELDS
+    {
+        return Err(TableError::new("invalid_table"));
+    }
+    let trimmed_prefix = id_prefix.trim();
+    if trimmed_prefix.is_empty()
+        || trimmed_prefix.len() > 12
+        || !trimmed_prefix
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic())
+        || !trimmed_prefix.chars().all(|c| c.is_ascii_alphanumeric())
+    {
+        return Err(TableError::new("invalid_table"));
+    }
+    let root = canonical_root(vault)?;
+    let dest = root.join(&rel);
+    if dest.exists() {
+        return Err(TableError::new("already_exists"));
+    }
+    let mut built_fields = Vec::with_capacity(fields.len());
+    for (idx, f) in fields.iter().enumerate() {
+        built_fields.push(build_field_input(f, idx, &built_fields)?);
+    }
+    let table = Table {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: name.trim().to_string(),
+        kind: kind.to_string(),
+        revision: 0,
+        id_prefix: Some(trimmed_prefix.to_string()),
+        next_sequence: Some(1),
+        schema_path: None,
+        applied_keys: Vec::new(),
+        fields: built_fields,
+        rows: Vec::new(),
+        charts: Some(Value::Array(Vec::new())),
+    };
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(TableError::io)?;
+    }
+    atomic_write_table(&dest, &table)?;
+    snapshot(vault, &rel)
+}
+
+pub fn ensure_fields(
+    vault: &Path,
+    path: &str,
+    expected_revision: u64,
+    fields: &[FieldInput],
+) -> Result<u64, TableError> {
+    let (_rel, file, mut table, original) = open_table(vault, path)?;
+    if table.revision != expected_revision {
+        return Err(TableError::conflict(table.revision));
+    }
+    let mut added = false;
+    for f in fields {
+        if find_field(&table, &f.name).is_ok() {
+            continue;
+        }
+        if table.fields.len() >= MAX_TABLE_FIELDS {
+            return Err(TableError::new("field_limit"));
+        }
+        let field = build_field_input(f, table.fields.len(), &table.fields)?;
+        table.fields.push(field);
+        added = true;
+    }
+    if !added {
+        return Ok(table.revision);
+    }
+    if table.revision == u64::MAX {
+        return Err(TableError::new("invalid_table"));
+    }
+    table.revision += 1;
+    commit(&file, &original, &table)?;
+    Ok(table.revision)
+}
+
+fn build_field_input(
+    input: &FieldInput,
+    index: usize,
+    existing: &[Field],
+) -> Result<Field, TableError> {
+    let name = input.name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 120 {
+        return Err(TableError::new("invalid_table"));
+    }
+    let field_type = FieldType::parse(input.kind.trim())?;
+    let slug: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .trim_matches('_')
+        .to_string();
+    let base_id = if slug.is_empty() {
+        format!("field_{index}")
+    } else {
+        slug
+    };
+    let mut id = base_id.clone();
+    let mut n = 2_usize;
+    while existing.iter().any(|f| f.id == id) {
+        id = format!("{base_id}_{n}");
+        n += 1;
+    }
+    Ok(Field {
+        id,
+        name,
+        type_: field_type,
+        unit: input.unit.clone().unwrap_or_default(),
+        options: input.options.clone(),
+        target: input.target.clone(),
+        width: None,
+    })
 }
 
 pub fn update_cells(
@@ -245,7 +427,7 @@ fn query_table(table: &Table, filter: &QueryFilter) -> Result<QueryOut, TableErr
             continue;
         }
         if let Some(id) = filter.registry_id.as_deref() {
-            if row.registry_id.as_deref() != Some(id) {
+            if row.public_id != id && row.id != id {
                 continue;
             }
         }
@@ -271,6 +453,7 @@ fn query_table(table: &Table, filter: &QueryFilter) -> Result<QueryOut, TableErr
         .map(|index| {
             let row = &table.rows[index];
             QueryRowOut {
+                public_id: row.public_id.clone(),
                 id: row.id.clone(),
                 registry_id: row.registry_id.clone(),
                 archived: row.archived_at.is_some(),
@@ -514,6 +697,77 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, sample()).unwrap();
         path
+    }
+
+    fn sample_with_charts(charts: serde_json::Value) -> String {
+        let mut value: serde_json::Value = serde_json::from_str(sample()).unwrap();
+        value["charts"] = charts;
+        serde_json::to_string(&value).unwrap()
+    }
+
+    #[test]
+    fn charts_validate_structure_and_survive_row_mutations() {
+        let charts = json!([
+            {"id":"c1","title":"Capacity by sample","kind":"bar","x":"sample","y":"capacity","aggregate":"mean","error":"sd"},
+            {"id":"c2","title":"Trade-off","kind":"scatter","x":"capacity","y":"capacity"}
+        ]);
+        let source = sample_with_charts(charts.clone());
+        let table = parse_table(&source).unwrap();
+        assert_eq!(table.charts.as_ref().unwrap(), &charts);
+        let encoded = String::from_utf8(encode_table(&table).unwrap()).unwrap();
+        assert_eq!(
+            parse_table(&encoded).unwrap().charts.as_ref().unwrap(),
+            &charts
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("data")).unwrap();
+        std::fs::write(dir.path().join("data/run.table.json"), &source).unwrap();
+        let out = upsert(
+            dir.path(),
+            "data/run.table.json",
+            3,
+            &[RowInput {
+                registry_id: Some("EXP-0003".into()),
+                values: serde_json::Map::from_iter([
+                    ("sample".into(), json!("B")),
+                    ("capacity".into(), json!(2)),
+                ]),
+            }],
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(out.revision, 4);
+        let stored = std::fs::read_to_string(dir.path().join("data/run.table.json")).unwrap();
+        assert_eq!(
+            parse_table(&stored).unwrap().charts.as_ref().unwrap(),
+            &charts
+        );
+    }
+
+    #[test]
+    fn charts_reject_bad_specs_but_allow_dangling_field_refs() {
+        let ok = json!({"id":"c1","title":"T","kind":"bar","x":"sample","y":"capacity"});
+        assert!(parse_table(&sample_with_charts(json!([ok.clone()]))).is_ok());
+        // Dangling references stay parseable; the viewer reports them.
+        let dangling = json!({"id":"c1","title":"T","kind":"bar","x":"gone","y":"gone"});
+        assert!(parse_table(&sample_with_charts(json!([dangling]))).is_ok());
+        for bad in [
+            json!([{"id":"c1","title":"T","kind":"pie","x":"sample","y":"capacity"}]),
+            json!([{"id":"c1","title":" ","kind":"bar","x":"sample","y":"capacity"}]),
+            json!([{"id":"c1","title":"T","kind":"bar","x":"sample","y":"capacity","extra":1}]),
+            json!([{"id":"c1","title":"T","kind":"bar","x":"sample","y":"capacity","aggregate":"mode"}]),
+            json!([{"id":"c1","title":"T","kind":"bar","x":"sample","y":"capacity","error":"ci"}]),
+            json!([{"id":"__proto__","title":"T","kind":"bar","x":"sample","y":"capacity"}]),
+            json!([ok.clone(), ok.clone()]),
+            json!({"id":"c1"}),
+        ] {
+            assert!(
+                parse_table(&sample_with_charts(bad.clone())).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
@@ -908,6 +1162,7 @@ mod tests {
         table.next_sequence = Some(1);
         for index in 0..model::MAX_TABLE_ROWS {
             table.rows.push(model::Row {
+                public_id: format!("EXP-{index:04}"),
                 id: format!("r{index}"),
                 values: Map::new(),
                 registry_id: Some(format!("EXP-{index:04}")),

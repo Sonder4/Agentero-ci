@@ -16,7 +16,10 @@ import {
 	withoutSelectionTokens,
 } from "@/lib/agent/composer-inline-tokens";
 import { releaseAnnotationAnchor } from "@/lib/agent/selection-annotations";
-import type { SelectionContext } from "@/lib/agent/selection-store";
+import {
+	type SelectionContext,
+	takeSelectionFile,
+} from "@/lib/agent/selection-store";
 import { lookupHighlightColor } from "@/lib/pdf/annotation-ref";
 import {
 	DEFAULT_HIGHLIGHT_COLOR,
@@ -27,6 +30,7 @@ import {
 	outlineLocationLabelForPaper,
 	subscribePaperOutline,
 } from "@/lib/pdf/outline-location";
+import { usePromptInputAttachments } from "./prompt-input";
 
 export type SelectionHoverAnchor = {
 	id: string;
@@ -47,6 +51,15 @@ export function ComposerAnnotations({
 	onHoverRelease: () => void;
 }) {
 	const selections = useMemo(() => extractSelectionTokens(value), [value]);
+	const { add } = usePromptInputAttachments();
+	useEffect(() => {
+		const files: File[] = [];
+		for (const selection of selections) {
+			const file = takeSelectionFile(selection.id);
+			if (file) files.push(file);
+		}
+		if (files.length) add(files);
+	}, [add, selections]);
 	const seenIdsRef = useRef<string[]>([]);
 	useEffect(() => {
 		const ids = selections.map((selection) => selection.id);

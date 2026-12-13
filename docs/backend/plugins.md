@@ -61,10 +61,10 @@ export async function deactivate(context) { /* 可选：尽力清理 */ }
 
 | 权限 | 操作 |
 |---|---|
-| `vault:read` | `vault.list`、`vault.search`、`paper.list`、`paper.get`、`paper.paths`、`paper.semantic.status`、`paper.semantic.query`、`paper.notes.get`、`paper.tag.list`、`file.list`、`file.read`、`layout.list`、`layout.get`、`page.read`、`table.query`、`describe`、`mark.list`、`mark.get`（含选中文字） |
+| `vault:read` | `vault.list`、`vault.search`、`paper.list`、`paper.get`、`paper.paths`、`paper.semantic.status`、`paper.semantic.query`、`paper.notes.get`、`paper.tag.list`、`file.list`、`file.read`、`layout.list`、`layout.get`、`page.read`、`table.query`、`describe`、`mark.list`、`mark.get`（含选中文字）、`lab.machines.list`、`lab.campaigns.list`、`lab.campaigns.get`、`lab.runs.list` |
 | `catalog:write` | `paper.set_read`、`paper.set_meta`、`paper.tag.add`、`paper.tag.rm`、`paper.tag.set`、`paper.semantic.rebuild` |
 | `vault:notes:write` | `paper.notes.write` |
-| `vault:write` | `file.write`、`paper.move`、`table.upsert`、`table.update_cells`、`mark.update` |
+| `vault:write` | `file.write`、`paper.move`、`table.upsert`、`table.update_cells`、`mark.update`、`lab.campaigns.create` |
 | `vault:delete` | `mark.delete` |
 | `system:read` | `feed.list`、`feed.items`（订阅是应用级数据，不属于某个 Vault） |
 | `system:write` | `feed.read`、`feed.remove` |

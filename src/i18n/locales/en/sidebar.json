@@ -815,5 +815,12 @@
 				}
 			}
 		}
+	},
+	"experiments": {
+		"title": "Experiments"
+	},
+	"terminal": {
+		"title": "Terminal",
+		"sshTitle": "Terminal · {{machine}}"
 	}
 }

@@ -8,6 +8,8 @@ export type DocTabKind =
 	| "plaza"
 	| "zen"
 	| "paper"
+	| "experiments"
+	| "terminal"
 	| "file";
 
 /** Extra view of a path. Absent means the canonical view. Not a filesystem path. */

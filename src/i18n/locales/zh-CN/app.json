@@ -91,7 +91,11 @@
 		"immersiveReading": "全屏阅读",
 		"pluginsLoadDevelopment": "加载开发插件…",
 		"pluginsUnloadDevelopment": "卸载开发插件",
-		"magicSource": "对 LaTeX 选区使用魔法笔"
+		"magicSource": "对 LaTeX 选区使用魔法笔",
+		"catLab": "实验",
+		"labBoard": "打开实验",
+		"labTerminal": "打开终端",
+		"labTerminalSsh": "打开远程终端"
 	},
 	"titlebar": {
 		"exitImmersive": "退出沉浸阅读",
@@ -444,5 +448,42 @@
 			"unsupported": "不支持的 Cookie 属性：{{count}}"
 		},
 		"desktopOnly": "桌面应用支持在右侧栏浏览网页。输入网址可在系统浏览器中打开。"
+	},
+	"lab": {
+		"title": "实验",
+		"needVault": "先打开一个知识库",
+		"campaign": {
+			"create": "新建实验",
+			"submit": "创建",
+			"titlePlaceholder": "实验名称",
+			"metricPlaceholder": "主指标，如 val_acc",
+			"empty": "还没有实验。用「新建实验」创建第一个。",
+			"pick": "选择一个实验查看运行"
+		},
+		"machine": {
+			"probe": "检测服务器"
+		},
+		"run": {
+			"start": "启动运行",
+			"status": "状态",
+			"metric": "指标",
+			"machine": "服务器",
+			"actions": "操作",
+			"titlePlaceholder": "运行标题",
+			"commandPlaceholder": "命令，如 python train.py --lr 3e-4",
+			"defaultTitle": "新运行",
+			"empty": "还没有运行。填命令后点「启动运行」。",
+			"loadingLogs": "读取日志…"
+		},
+		"metric": {
+			"higher": "越大越好",
+			"lower": "越小越好"
+		}
+	},
+	"terminal": {
+		"surface": "终端",
+		"readFailed": "终端读取失败",
+		"spawnFailed": "无法打开终端",
+		"sessionEnded": "会话结束"
 	}
 }

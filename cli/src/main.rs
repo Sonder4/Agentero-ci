@@ -263,6 +263,21 @@ enum Commands {
         #[command(subcommand)]
         cmd: commands::ui::UiCmd,
     },
+    /// Local and SSH compute machines for the Research Lab.
+    Machine {
+        #[command(subcommand)]
+        cmd: commands::lab::MachineCmd,
+    },
+    /// Research Lab experiments (campaigns) stored under `experiments/`.
+    Campaign {
+        #[command(subcommand)]
+        cmd: commands::lab::CampaignCmd,
+    },
+    /// Research Lab runs: propose, start, poll, review.
+    Run {
+        #[command(subcommand)]
+        cmd: commands::lab::RunCmd,
+    },
     /// Research table rows (`*.table.json`).
     Table {
         #[command(subcommand)]
@@ -505,6 +520,9 @@ fn command_label(cmd: &Commands) -> &'static str {
         Commands::Logs { .. } => "cli.logs",
         Commands::Ui { .. } => "cli.ui",
         Commands::Table { .. } => "cli.table",
+        Commands::Machine { .. } => "cli.machine",
+        Commands::Campaign { .. } => "cli.campaign",
+        Commands::Run { .. } => "cli.run",
         Commands::Translate { .. } => "cli.translate",
         Commands::Open { .. } => "cli.open",
     }
@@ -548,6 +566,9 @@ async fn run(command: Commands, globals: &GlobalOpts) -> Result<serde_json::Valu
         Commands::Logs { cmd } => commands::logs::run(cmd),
         Commands::Ui { cmd } => commands::ui::run(cmd, globals),
         Commands::Table { cmd } => commands::table::run(cmd, globals),
+        Commands::Machine { cmd } => commands::lab::run_machine(cmd, globals).await,
+        Commands::Campaign { cmd } => commands::lab::run_campaign(cmd, globals),
+        Commands::Run { cmd } => commands::lab::run_run(cmd, globals).await,
         Commands::Translate {
             text,
             to,

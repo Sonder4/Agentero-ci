@@ -64,6 +64,23 @@ impl AgenteroMcp {
         .map_err(|error| AppError::message(format!("blocking mark read failed: {error}")))?
     }
 
+    async fn read_lab(
+        &self,
+        requested: Option<String>,
+        op: &'static str,
+        args: serde_json::Value,
+    ) -> Result<Json<serde_json::Value>, AppError> {
+        let ctrl = Arc::clone(&self.ctrl);
+        tokio::task::spawn_blocking(move || {
+            let vault = ctrl.resolve_vault(requested.as_deref())?;
+            agentero_core::plugins::broker::read_lab(&vault, &args, op)
+                .map(Json)
+                .map_err(AppError::message)
+        })
+        .await
+        .map_err(|error| AppError::message(format!("blocking Lab read failed: {error}")))?
+    }
+
     pub fn new(ctrl: Arc<McpController>) -> Self {
         #[allow(unused_mut)]
         let mut tool_router = Self::tool_router();
@@ -793,6 +810,28 @@ struct VaultSearchArgs {
     vault: Option<String>,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct LabVaultArgs {
+    /// Optional authorized Vault from vault_list.
+    vault: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct LabCampaignArgs {
+    campaign: String,
+    /// Optional authorized Vault from vault_list.
+    vault: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct LabRunsArgs {
+    campaign: Option<String>,
+    /// Optional run status filter.
+    status: Option<String>,
+    /// Optional authorized Vault from vault_list.
+    vault: Option<String>,
+}
+
 #[tool_router]
 impl AgenteroMcp {
     #[tool(
@@ -1294,6 +1333,66 @@ impl AgenteroMcp {
             args.vault,
             "mark.get",
             serde_json::json!({"ref": args.r#ref, "id": args.id}),
+        )
+        .await
+        .map_err(tool_err)
+    }
+
+    #[tool(
+        description = "List Research Lab machine names and tags in an authorized vault.",
+        annotations(read_only_hint = true)
+    )]
+    async fn lab_machines_list(
+        &self,
+        Parameters(args): Parameters<LabVaultArgs>,
+    ) -> Result<Json<serde_json::Value>, CallToolResult> {
+        self.read_lab(args.vault, "lab.machines.list", serde_json::json!({}))
+            .await
+            .map_err(tool_err)
+    }
+
+    #[tool(
+        description = "List Research Lab campaigns in an authorized vault.",
+        annotations(read_only_hint = true)
+    )]
+    async fn lab_campaigns_list(
+        &self,
+        Parameters(args): Parameters<LabVaultArgs>,
+    ) -> Result<Json<serde_json::Value>, CallToolResult> {
+        self.read_lab(args.vault, "lab.campaigns.list", serde_json::json!({}))
+            .await
+            .map_err(tool_err)
+    }
+
+    #[tool(
+        description = "Read a Research Lab campaign, its runs, and the relative results table path.",
+        annotations(read_only_hint = true)
+    )]
+    async fn lab_campaigns_get(
+        &self,
+        Parameters(args): Parameters<LabCampaignArgs>,
+    ) -> Result<Json<serde_json::Value>, CallToolResult> {
+        self.read_lab(
+            args.vault,
+            "lab.campaigns.get",
+            serde_json::json!({ "campaign": args.campaign }),
+        )
+        .await
+        .map_err(tool_err)
+    }
+
+    #[tool(
+        description = "List Research Lab runs, optionally filtered by campaign and status.",
+        annotations(read_only_hint = true)
+    )]
+    async fn lab_runs_list(
+        &self,
+        Parameters(args): Parameters<LabRunsArgs>,
+    ) -> Result<Json<serde_json::Value>, CallToolResult> {
+        self.read_lab(
+            args.vault,
+            "lab.runs.list",
+            serde_json::json!({ "campaign": args.campaign, "status": args.status }),
         )
         .await
         .map_err(tool_err)

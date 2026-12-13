@@ -417,3 +417,11 @@ export const cli = {
 **宿主 OAuth 能力（A 阶段已实现，`features::oauth`）**：系统浏览器 + `127.0.0.1` loopback 回调 + PKCE S256 + `state` 校验；同一时间只允许一单授权，新单会取消旧单（取消令牌在任何 `await` 之前同步注册）；`state` 不匹配只给那次请求返回 400，不终止当前授权；监听失败重试 5 次（间隔 200 ms），支持 manifest 指定固定端口与回调路径；`extraAuthorizeParams` 不能覆盖 `response_type` / `client_id` / `redirect_uri` / `state` / `scope` / `code_challenge*`；token 记录 `expiresAt`（提前 60 秒）与 `grantedScope`；刷新区分 `invalid_grant`（标过期、提示重新授权）与临时失败（保留 token 重试）；账号状态 `connected` / `expired` 带原因（`grantRejected` / `clientChanged` / `missingToken`）；`scopeStale` 由声明权限与实际授予权限比对，加上 API 权限不足上报；每个账号的读写与刷新按账号加锁，并发刷新去重。对外（前端与未来的插件接口）只返回元数据 `id` / `label` / `status` / `expiredReason` / `scopeStale` / `nickname`，不含任何 token 字节。
 
 B 阶段 broker op 已按同一组语义落地，命名空间是 `oauth.*`：`oauth.accounts` / `oauth.connect` / `oauth.disconnect` / `oauth.setDefault` / `oauth.reportInsufficientScopes`（`crates/agentero-core/src/plugins/broker.rs` 的 `handler_for`）；`auth.*` 留在核心禁止名单（`ops/mod.rs` 的 `PLUGIN_FORBIDDEN_OPERATIONS`）。`oauth.connect` / `oauth.disconnect` 目前返回 `plugin_operation_unavailable`，见「实施状态」。客户端配置写在 manifest 的 `network.secrets[].oauth` 里。
+
+### Research Lab 尚未开放的 op
+
+`machine.probe`、`machine.exec`、`run.start`、`run.cancel`、`run.decide` 会发起
+远程 SSH 长任务或改变运行状态，需要 Host 的 JobCenter 与 UI 状态协作，暂时只有
+桌面与 CLI 入口；op 仍按「默认开放」授权模型保持可用登记，插件调用返回
+`plugin_operation_unavailable`。已开放的只读/建卡 op 见
+[`../backend/plugins.md`](../backend/plugins.md) 权限表。

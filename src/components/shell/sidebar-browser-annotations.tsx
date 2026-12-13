@@ -13,11 +13,13 @@ import { addSelectionToChat } from "@/components/selection/add-selection-to-chat
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
+import { promptImageToFile } from "@/lib/agent/prompt-image";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import {
 	type BrowserCapture,
+	cropBrowserAnnotation,
 	normalizeBrowserCapture,
 } from "@/lib/web-view/browser-annotation";
 
@@ -41,6 +43,7 @@ const elementTypes = [
 
 type AnnotationPreview = {
 	capture: BrowserCapture;
+	file: File;
 };
 
 export function SidebarBrowserAnnotations({
@@ -130,9 +133,12 @@ export function SidebarBrowserAnnotations({
 			const capture = normalizeBrowserCapture(response.data);
 			const backdrop = new Image();
 			backdrop.src = `data:${capture.image.mimeType};base64,${capture.image.data}`;
-			await backdrop.decode();
+			const [, crop] = await Promise.all([
+				backdrop.decode(),
+				cropBrowserAnnotation(capture.image, capture.viewport, capture.rect),
+			]);
 			if (id !== operation.current) return;
-			setPreview({ capture });
+			setPreview({ capture, file: promptImageToFile(crop) });
 			onPreviewChange(backdrop.src);
 		} catch (error) {
 			if (id === operation.current)
@@ -145,17 +151,20 @@ export function SidebarBrowserAnnotations({
 	};
 	const add = (comment: string) => {
 		if (!preview) return;
-		const { capture } = preview;
+		const { capture, file } = preview;
 		close();
-		addSelectionToChat({
-			text: capture.text || capture.title || capture.url,
-			sourcePath: capture.url,
-			sourceUrl: capture.url,
-			sourceTitle: capture.title,
-			origin: "markdown",
-			surface: "web",
-			comment,
-		});
+		addSelectionToChat(
+			{
+				text: capture.text || capture.title || capture.url,
+				sourcePath: capture.url,
+				sourceUrl: capture.url,
+				sourceTitle: capture.title,
+				origin: "markdown",
+				surface: "web",
+				comment,
+			},
+			file,
+		);
 	};
 	return (
 		<>

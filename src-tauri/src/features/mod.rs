@@ -16,9 +16,17 @@ pub mod compile;
 #[cfg(feature = "desktop")]
 pub mod decision;
 #[cfg(feature = "desktop")]
+pub mod experiments;
+#[cfg(feature = "desktop")]
 pub mod host_hooks;
+// PTY-backed terminal; the desktop Host owns the shell side (xterm.js is in the webview).
 #[cfg(feature = "desktop")]
 pub mod jobs;
+#[cfg(all(
+    feature = "desktop",
+    not(any(target_os = "ios", target_os = "android"))
+))]
+pub mod terminal_session;
 
 pub mod lifecycle;
 

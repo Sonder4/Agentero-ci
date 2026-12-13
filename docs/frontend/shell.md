@@ -23,7 +23,7 @@ PDF 和写作项目面板可从布局菜单、命令面板或 Shift+F11 进入�
   - 最后模式存入现有 shell layout 偏好的 `aiModes[windowLabel]`，新窗口缺省 Codex。标题栏 `ai.sidebar.toggle` 按最后模式开关侧栏，图标随模式改变；打开 Chat 或切换模式不改布局预设。
   - `chatgpt.open`、原有 ChatGPT CLI、划词提问、引用、deep link 和 open-in-chat 都通过同一 Chat 入口；ChatGPT 仍由主窗口持有，其他窗口的请求沿原通道交回主窗。`ai.sidebar.mode.toggle` 同时注册为命令面板命令和快捷键。
   - Linux 的原生聊天 WebView 由主窗口的 GTK Overlay 承载，跟随右栏内容区的位置与尺寸，打开时不参与论文工作区的高度分配。
-  - **浏览器**：右栏地球图标（`browser.open`）打开隔离的原生 WebView。浏览器按窗口最多保留两个活动 WebView，隐藏十分钟会回收，选中后重新加载标签页保留的地址。站点 Cookie 存在加密快照中，密钥由系统凭据库管理。网页选区可预览并带评论加入 Agent 上下文。
+  - **浏览器**：右栏地球图标（`browser.open`）打开隔离的原生 WebView。浏览器按窗口最多保留两个活动 WebView，隐藏十分钟会回收，选中后重新加载标签页保留的地址。站点 Cookie 存在加密快照中，密钥由系统凭据库管理。网页选区可预览，并将文字、来源、评论及裁剪图一并加入 Agent。
   - **ChatGPT 侧栏回收**：离开 ChatGPT 十分钟后，仅在能确认当前对话已完成、编辑框为空且无附件时回收该 WebView。回来使用原登录会话及对话地址重建页面。页面状态无法确认时继续保留视图。
   - **Agent 窗口置顶**：独立 Agent 窗口的图钉（`agent.window.pin`）切换当前窗口置顶，窗口关闭后本次置顶结束。
   - 参考文献与版面解析已移入 PDF 阅读器左侧浮层面板（见 [pdf.md](pdf.md)），不再占用右栏。

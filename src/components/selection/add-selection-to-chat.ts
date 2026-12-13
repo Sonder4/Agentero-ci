@@ -12,8 +12,11 @@ import {
 	publishSelection,
 } from "@/lib/agent/selection-store";
 
-export function addSelectionToChat(payload: PublishSelectionInput): void {
+export function addSelectionToChat(
+	payload: PublishSelectionInput,
+	file?: File,
+): void {
 	publishSelection(payload);
-	pinActiveSelection();
+	pinActiveSelection(file);
 	presentAgentComposer({ preserveCaret: true });
 }

@@ -91,7 +91,11 @@
 		"immersiveReading": "Immersive reading",
 		"pluginsLoadDevelopment": "Load development plugin…",
 		"pluginsUnloadDevelopment": "Unload development plugins",
-		"magicSource": "Magic pen on the LaTeX selection"
+		"magicSource": "Magic pen on the LaTeX selection",
+		"catLab": "Lab",
+		"labBoard": "Open Experiments",
+		"labTerminal": "Open Terminal",
+		"labTerminalSsh": "Open Remote Terminal"
 	},
 	"titlebar": {
 		"exitImmersive": "Exit immersive reading",
@@ -444,5 +448,42 @@
 			"unsupported": "Unsupported cookie attributes: {{count}}"
 		},
 		"desktopOnly": "Embedded browsing is available on desktop. Enter an address to open it in your system browser."
+	},
+	"lab": {
+		"title": "Experiments",
+		"needVault": "Open a vault first.",
+		"campaign": {
+			"create": "New experiment",
+			"submit": "Create",
+			"titlePlaceholder": "Experiment name",
+			"metricPlaceholder": "Primary metric, e.g. val_acc",
+			"empty": "No experiments yet. Create the first one.",
+			"pick": "Pick an experiment to see its runs."
+		},
+		"machine": {
+			"probe": "Probe servers"
+		},
+		"run": {
+			"start": "Start run",
+			"status": "Status",
+			"metric": "Metrics",
+			"machine": "Server",
+			"actions": "Actions",
+			"titlePlaceholder": "Run title",
+			"commandPlaceholder": "Command, e.g. python train.py --lr 3e-4",
+			"defaultTitle": "New run",
+			"empty": "No runs yet. Fill a command and start one.",
+			"loadingLogs": "Reading logs…"
+		},
+		"metric": {
+			"higher": "higher is better",
+			"lower": "lower is better"
+		}
+	},
+	"terminal": {
+		"surface": "Terminal",
+		"readFailed": "Could not read the terminal.",
+		"spawnFailed": "Could not open the terminal.",
+		"sessionEnded": "session ended"
 	}
 }

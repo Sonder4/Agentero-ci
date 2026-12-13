@@ -1,0 +1,219 @@
+//! Lab service: poller loop, Delta Briefing builder, and vault helpers.
+
+use agentero_core::error::AppError;
+use agentero_core::features::lab::machines::resolve_machine;
+use agentero_core::features::lab::model::{
+    AutonomyMode, CampaignRecord, MetricDirection, RunRecord, RunStatus,
+};
+use agentero_core::features::lab::runner::poll_run;
+use agentero_core::features::lab::store::LabStore;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use tauri::Emitter;
+
+pub const LAB_RUN_UPDATED_EVENT: &str = "lab:run-updated";
+pub const LAB_WAKEUP_EVENT: &str = "lab:wakeup";
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LabRunUpdatedPayload {
+    pub vault: String,
+    pub run: RunRecord,
+    pub new_metrics_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LabWakeupPayload {
+    pub vault: String,
+    pub campaign_id: String,
+    pub campaign_title: String,
+    pub run_id: String,
+    pub autonomy: AutonomyMode,
+    pub status: RunStatus,
+    #[serde(default)]
+    pub agent_session_id: Option<String>,
+    pub briefing: String,
+}
+
+fn active_pollers() -> &'static Mutex<HashSet<String>> {
+    static POLLERS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    POLLERS.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// Start one background poller per local vault root (idempotent).
+pub fn start_poller(app: tauri::AppHandle, vault: String) {
+    let key = vault.trim().to_string();
+    if key.is_empty() {
+        return;
+    }
+    {
+        let mut guard = active_pollers().lock().expect("poller set poisoned");
+        if !guard.insert(key.clone()) {
+            return;
+        }
+    }
+
+    tauri::async_runtime::spawn(async move {
+        let vault_path = PathBuf::from(&key);
+        loop {
+            let had_running = poll_vault_once(&app, &key, &vault_path).await;
+            let delay = if had_running {
+                std::time::Duration::from_secs(4)
+            } else {
+                std::time::Duration::from_secs(15)
+            };
+            tokio::time::sleep(delay).await;
+        }
+    });
+}
+
+async fn poll_vault_once(app: &tauri::AppHandle, vault_str: &str, vault_path: &Path) -> bool {
+    if !vault_path.is_dir() {
+        return false;
+    }
+    let store = LabStore::new(vault_path.to_path_buf());
+    let Ok(campaigns) = store.list_campaigns() else {
+        return false;
+    };
+
+    let mut had_running = false;
+    for campaign in campaigns {
+        let Ok(runs) = store.list_runs(&campaign.id) else {
+            continue;
+        };
+        for run in runs {
+            if run.status != RunStatus::Running {
+                continue;
+            }
+            had_running = true;
+            let Ok(machine) = resolve_machine(Some(vault_path), Some(&run.machine_id)) else {
+                continue;
+            };
+            match poll_run(vault_path, &machine, &campaign, run).await {
+                Ok(delta) => {
+                    if delta.new_metrics_count > 0 || delta.became_terminal {
+                        let _ = app.emit(
+                            "lab:run-updated",
+                            LabRunUpdatedPayload {
+                                vault: vault_str.to_string(),
+                                run: delta.run.clone(),
+                                new_metrics_count: delta.new_metrics_count,
+                            },
+                        );
+                    }
+                    if delta.became_terminal {
+                        let briefing = build_wakeup_briefing(&store, &campaign, &delta.run);
+                        let _ = app.emit(
+                            "lab:wakeup",
+                            LabWakeupPayload {
+                                vault: vault_str.to_string(),
+                                campaign_id: campaign.id.clone(),
+                                campaign_title: campaign.title.clone(),
+                                run_id: delta.run.id.clone(),
+                                autonomy: campaign.autonomy,
+                                status: delta.run.status,
+                                agent_session_id: campaign.agent_session_id.clone(),
+                                briefing,
+                            },
+                        );
+                    }
+                }
+                Err(err) => {
+                    log::debug!(target: "agentero::lab", "poll error: {err}");
+                }
+            }
+        }
+    }
+    had_running
+}
+
+pub fn build_wakeup_briefing(
+    store: &LabStore,
+    campaign: &CampaignRecord,
+    run: &RunRecord,
+) -> String {
+    let mut lines = Vec::new();
+    lines.push(format!(
+        "[Lab Wakeup] Campaign \"{}\" ({}) — Run `{}` finished with status `{}`.",
+        campaign.title,
+        campaign.id,
+        run.id,
+        run.status.as_str()
+    ));
+    if let Some(goal) = &campaign.goal {
+        lines.push(format!("Goal: {goal}"));
+    }
+    if let Some(h) = &run.hypothesis {
+        lines.push(format!("Hypothesis: {h}"));
+    }
+    if let Some(rc) = run.exit_code {
+        lines.push(format!("Exit code: {rc}"));
+    }
+    if !run.latest_metrics.is_empty() {
+        let mut keys: Vec<_> = run.latest_metrics.keys().collect();
+        keys.sort();
+        let pairs: Vec<String> = keys
+            .into_iter()
+            .map(|k| format!("{k}={:.4}", run.latest_metrics[k]))
+            .collect();
+        lines.push(format!("Latest metrics: {}", pairs.join(", ")));
+    }
+    if let Some(pm) = &campaign.primary_metric {
+        if let Some(val) = run.latest_metrics.get(&pm.name) {
+            let dir = match pm.direction {
+                MetricDirection::Higher => "higher is better",
+                MetricDirection::Lower => "lower is better",
+            };
+            let vs_base = pm
+                .baseline
+                .map(|b| format!(" (delta vs baseline {b:.4}: {:+.4})", val - b))
+                .unwrap_or_default();
+            lines.push(format!(
+                "Primary metric `{}` ({dir}): {val:.4}{vs_base}",
+                pm.name
+            ));
+        }
+    }
+    if let Ok(Some(md)) = store.read_run_markdown(&campaign.id, &run.id) {
+        let excerpt: String = md.chars().take(1200).collect();
+        lines.push(format!("\nRun summary (RUN.md):\n{excerpt}"));
+    }
+    if let Ok(all_runs) = store.list_runs(&campaign.id) {
+        if let Some(max_runs) = campaign.budget.max_runs {
+            let finished = all_runs.iter().filter(|r| r.status.is_terminal()).count();
+            lines.push(format!(
+                "\nBudget used: {finished}/{max_runs} completed runs."
+            ));
+        }
+    }
+    match campaign.autonomy {
+        AutonomyMode::Copilot => {
+            lines.push(format!(
+                "\nNext step (Copilot mode): Review `experiments/{}/results.table.json` and linked papers/notes, decide `keep` or `discard` via `agentero run decide {} --decision ...`, update `experiments/{}/STUDY.md` if insightful, and use `agentero run propose` to queue the next hypothesis for user approval.",
+                campaign.id, run.id, campaign.id
+            ));
+        }
+        AutonomyMode::AutoResearch => {
+            lines.push(format!(
+                "\nNext step (AutoResearch mode): Evaluate the run against the primary metric and budget, record `agentero run decide {} --decision keep|discard`, update `experiments/{}/STUDY.md`, and if budget remains and target is not yet reached, launch the next experiment with `agentero run start`.",
+                run.id, campaign.id
+            ));
+        }
+        AutonomyMode::Eln => {}
+    }
+    lines.join("\n")
+}
+
+pub fn load_campaign_and_run(
+    vault: &str,
+    campaign_id: &str,
+    run_id: &str,
+) -> Result<(LabStore, CampaignRecord, RunRecord), AppError> {
+    let store = LabStore::new(PathBuf::from(vault));
+    let campaign = store.load_campaign(campaign_id)?;
+    let run = store.load_run(campaign_id, run_id)?;
+    Ok((store, campaign, run))
+}

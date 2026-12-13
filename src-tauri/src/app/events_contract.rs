@@ -560,6 +560,10 @@ fn registered_event_names() -> BTreeSet<String> {
         crate::features::compile::types::LatexCompileResult::NAME,
     ];
     names.push(RtexEventEvt::NAME);
+    // Research Lab poller events: emitted with literals from
+    // `features::experiments::service` (payloads are serde-only).
+    names.push("lab:run-updated");
+    names.push("lab:wakeup");
     let set: BTreeSet<String> = names.iter().map(|n| n.to_string()).collect();
     assert_eq!(set.len(), names.len(), "duplicate NAME in registered list");
     set
