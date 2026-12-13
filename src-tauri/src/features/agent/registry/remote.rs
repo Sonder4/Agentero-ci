@@ -147,6 +147,7 @@ pub async fn probe_remote_template(
             return Ok(ProbeResult {
                 agent_id: desc.id,
                 available: false,
+                steering_supported: false,
                 agent_name: None,
                 protocol_version: None,
                 error: Some(format!("`{detect_bin}` not found on remote PATH")),
@@ -165,6 +166,7 @@ pub async fn probe_remote_template(
             return Ok(ProbeResult {
                 agent_id: desc.id,
                 available: false,
+                steering_supported: false,
                 agent_name: None,
                 protocol_version: None,
                 error: Some(format!(
@@ -177,6 +179,7 @@ pub async fn probe_remote_template(
         return Ok(ProbeResult {
             agent_id: desc.id,
             available: false,
+            steering_supported: false,
             agent_name: None,
             protocol_version: None,
             error: Some(format!("`{detect_bin}` not found on PATH")),
@@ -217,6 +220,7 @@ fn descriptor_from_template(
     args: &[String],
 ) -> AgentDescriptor {
     AgentDescriptor {
+        supports_steering: false,
         id: format!("remote-catalog-{template_id}"),
         name: name.to_string(),
         template: template_from_id(template_id),
@@ -247,6 +251,7 @@ mod tests {
 
     fn descriptor() -> crate::features::agent::models::AgentDescriptor {
         crate::features::agent::models::AgentDescriptor {
+            supports_steering: false,
             id: "remote-catalog-opencode".into(),
             name: "OpenCode".into(),
             template: AgentTemplate::Opencode,

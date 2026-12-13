@@ -7,9 +7,43 @@ use crate::features::agent::doctor::{diagnose_claude_auth, diagnose_codex_auth, 
 use crate::features::agent::models::{
     AcpSessionCapabilities, AgentDescriptor, AgentTemplate, ProbeResult,
 };
-use agent_client_protocol::v1::schema::RequestPermissionRequest;
+use agent_client_protocol::v1::schema::{Meta, RequestPermissionRequest};
 use agent_client_protocol::{v1::ConnectionTo, Agent};
 use std::sync::{Arc, Mutex};
+use tauri::Manager;
+
+#[derive(Clone)]
+struct ProbeCapabilities {
+    name: String,
+    version: String,
+    session: AcpSessionCapabilities,
+    steering_supported: bool,
+}
+
+pub(crate) fn steering_supported_from_meta(meta: Option<&Meta>) -> bool {
+    meta.and_then(|meta| meta.get("steering"))
+        .and_then(|steering| steering.get("supported"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// Parse `_meta.steering.supported` from `initialize` and sync the registry if it changed.
+pub(crate) fn sync_steering_capability(
+    app: &tauri::AppHandle,
+    agent_id: &str,
+    meta: Option<&Meta>,
+) -> bool {
+    let supported = steering_supported_from_meta(meta);
+    if let Some(reg) = app.try_state::<crate::features::agent::AgentRegistry>() {
+        if reg
+            .set_supports_steering(agent_id, supported)
+            .unwrap_or(false)
+        {
+            crate::features::agent::service::emit_registry_changed(app);
+        }
+    }
+    supported
+}
 
 /// Spawn agent, initialize ACP, report agent info. Does not send a user prompt.
 /// When `remote` is set, the agent process is launched on the remote host (SSH).
@@ -25,6 +59,7 @@ pub async fn probe_agent(
                 return ProbeResult {
                     agent_id,
                     available: false,
+                    steering_supported: false,
                     agent_name: None,
                     protocol_version: None,
                     error: Some(error),
@@ -50,6 +85,7 @@ pub async fn probe_agent(
             return ProbeResult {
                 agent_id,
                 available: false,
+                steering_supported: false,
                 agent_name: None,
                 protocol_version: None,
                 error: Some(e.to_string()),
@@ -58,8 +94,7 @@ pub async fn probe_agent(
         }
     };
 
-    let captured: Arc<Mutex<Option<(String, String, AcpSessionCapabilities)>>> =
-        Arc::new(Mutex::new(None));
+    let captured: Arc<Mutex<Option<ProbeCapabilities>>> = Arc::new(Mutex::new(None));
     let captured_clone = captured.clone();
     let terminals = acp_terminals(None);
 
@@ -97,7 +132,12 @@ pub async fn probe_agent(
                     }
                 };
                 if let Ok(mut g) = captured.lock() {
-                    *g = Some((name, version, session_caps));
+                    *g = Some(ProbeCapabilities {
+                        name,
+                        version,
+                        session: session_caps,
+                        steering_supported: steering_supported_from_meta(init.meta.as_ref()),
+                    });
                 }
                 Ok(())
             }
@@ -109,6 +149,7 @@ pub async fn probe_agent(
             return ProbeResult {
                 agent_id,
                 available: false,
+                steering_supported: false,
                 agent_name: None,
                 protocol_version: None,
                 error: Some(format!(
@@ -124,7 +165,7 @@ pub async fn probe_agent(
         Ok(()) => {
             let info = captured.lock().ok().and_then(|g| g.clone());
             match info {
-                Some((name, version, session_caps)) => {
+                Some(capabilities) => {
                     // ACP adapters initialize fine without host-CLI auth, so OAuth-gated
                     // templates get an explicit login-status probe of their own.
                     if remote.is_none() {
@@ -147,25 +188,28 @@ pub async fn probe_agent(
                             return ProbeResult {
                                 agent_id,
                                 available: false,
-                                agent_name: Some(name),
-                                protocol_version: Some(version),
+                                steering_supported: capabilities.steering_supported,
+                                agent_name: Some(capabilities.name),
+                                protocol_version: Some(capabilities.version),
                                 error: Some(format!("{host} is not logged in")),
-                                session_capabilities: Some(session_caps),
+                                session_capabilities: Some(capabilities.session),
                             };
                         }
                     }
                     ProbeResult {
                         agent_id,
                         available: true,
-                        agent_name: Some(name),
-                        protocol_version: Some(version),
+                        steering_supported: capabilities.steering_supported,
+                        agent_name: Some(capabilities.name),
+                        protocol_version: Some(capabilities.version),
                         error: None,
-                        session_capabilities: Some(session_caps),
+                        session_capabilities: Some(capabilities.session),
                     }
                 }
                 None => ProbeResult {
                     agent_id,
                     available: false,
+                    steering_supported: false,
                     agent_name: None,
                     protocol_version: None,
                     error: Some("no initialize response".into()),
@@ -176,6 +220,7 @@ pub async fn probe_agent(
         Err(e) => ProbeResult {
             agent_id,
             available: false,
+            steering_supported: false,
             agent_name: None,
             protocol_version: None,
             error: Some(e.to_string()),

@@ -20,6 +20,7 @@ mod acp_live {
         args: Vec<String>,
     ) -> AgentDescriptor {
         AgentDescriptor {
+            supports_steering: false,
             id: id.into(),
             name: name.into(),
             template,

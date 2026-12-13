@@ -65,6 +65,7 @@ const CAPABILITIES: &[&str] = &[
     "agent_run_once",
     "agent_warm",
     "agent_cancel_run",
+    "agent_steer_run",
     "agent_respond_permission",
     "agent_respond_elicitation",
     "agent_respond_ask_user",

@@ -2088,6 +2088,18 @@ async fn dispatch_agent_rpc(
                 &session_id,
             ))
         }
+        "agent_steer_run" => {
+            let session_id = required_string(&params, "sessionId")?;
+            let prompt = required_string(&params, "prompt")?;
+            api_service_data(
+                agent_service::steer_run(
+                    app.state::<AgentRunController>().inner(),
+                    &session_id,
+                    prompt,
+                )
+                .await,
+            )
+        }
         "agent_respond_permission" => {
             let request: PermissionResponseRequest = serde_json::from_value(params)?;
             to_value(agent_service::respond_permission_from(

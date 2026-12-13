@@ -79,6 +79,7 @@ pub fn settings() -> Result<PiSettings, AppError> {
 pub fn descriptor() -> AgentDescriptor {
     let enabled = settings().is_ok_and(|config| config.enabled);
     AgentDescriptor {
+        supports_steering: false,
         id: ID.into(),
         name: "Pi (Agentero)".into(),
         template: AgentTemplate::BuiltinPi,

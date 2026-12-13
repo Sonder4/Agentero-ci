@@ -11,6 +11,7 @@ use crate::features::agent::acp::client::{
     acp_terminals, agent_spawn_cwd, client_initialize_request, timed_acp_initialize,
     timed_acp_new_session, timed_acp_request, to_ready_acp_agent,
 };
+use crate::features::agent::acp::probe::sync_steering_capability;
 use crate::features::agent::acp::updates::{
     emit_session_config_options, models_from_config_options, models_from_session_models_value,
     richer_models_event, store_richer_models,
@@ -436,6 +437,8 @@ impl WarmSetupCtx {
         let can_resume = session_caps.resume.is_some();
         let can_load = init.agent_capabilities.load_session;
         let supports_delete = session_caps.delete.is_some();
+        let supports_steering =
+            sync_steering_capability(self.app.app_handle(), &self.agent_id, init.meta.as_ref());
 
         let request =
             NewSessionRequest::new(self.cwd.clone()).mcp_servers(self.mcp_servers.clone());
@@ -490,6 +493,7 @@ impl WarmSetupCtx {
             activity: activity_tx,
             used: used.clone(),
             supports_delete,
+            supports_steering,
             models: self.models_out.clone(),
             usage: self.usage_out.clone(),
         });

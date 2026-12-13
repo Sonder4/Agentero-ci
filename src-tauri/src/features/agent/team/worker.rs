@@ -82,6 +82,7 @@ pub(super) async fn run(
         response_language: None,
         personal_prompt: None,
         cancellation: run.cancellation.clone(),
+        run_controller: None,
         remote: None,
         resume_session_id: run.provider_session_id.clone(),
         warm_pool: Some(app.state::<Arc<AgentWarmPool>>().inner().clone()),

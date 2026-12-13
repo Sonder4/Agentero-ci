@@ -323,6 +323,7 @@ impl AgentRegistry {
         });
 
         let descriptor = AgentDescriptor {
+            supports_steering: preserve_probe && prev.as_ref().is_some_and(|p| p.supports_steering),
             id: id.clone(),
             name: req.name.trim().to_string(),
             template,
@@ -557,8 +558,28 @@ impl AgentRegistry {
             agent.available = true;
             agent.last_error = None;
         }
+        if result.available || result.protocol_version.is_some() {
+            agent.supports_steering = result.steering_supported;
+        }
         self.persist_state(&mut guard)?;
         Ok(())
+    }
+
+    /// Update `supports_steering` when an active initialize response reports a change.
+    pub fn set_supports_steering(&self, id: &str, supported: bool) -> Result<bool, AppError> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| AppError::message("agent registry lock poisoned"))?;
+        let Some(agent) = guard.agents.iter_mut().find(|a| a.id == id) else {
+            return Ok(false);
+        };
+        if agent.supports_steering == supported {
+            return Ok(false);
+        }
+        agent.supports_steering = supported;
+        self.persist_state(&mut guard)?;
+        Ok(true)
     }
 
     pub fn scan_catalog(&self) -> Result<CatalogScanResponse, AppError> {
@@ -838,6 +859,7 @@ fn migrate_catalog_env_defaults(state: &mut AgentRegistryState) -> bool {
 /// 内置「知乎」Agent 的 descriptor：Host 内建，无外部命令，始终可用。
 fn builtin_agent_descriptor() -> AgentDescriptor {
     AgentDescriptor {
+        supports_steering: false,
         id: ZHIHU_AGENT_ID.to_string(),
         name: "知乎".to_string(),
         template: AgentTemplate::Zhihu,
@@ -911,6 +933,7 @@ mod enabled_agent_tests {
 
     fn agent(id: &str, template: AgentTemplate, available: bool) -> AgentDescriptor {
         AgentDescriptor {
+            supports_steering: false,
             id: id.into(),
             name: id.into(),
             template,
@@ -1509,6 +1532,7 @@ mod tests {
         let mut env = HashMap::new();
         env.insert("CODEX_PATH".to_string(), "/usr/local/bin/codex".to_string());
         AgentDescriptor {
+            supports_steering: false,
             id: "catalog-codex-acp".to_string(),
             name: "Codex".to_string(),
             template: AgentTemplate::CodexAcp,
@@ -1543,6 +1567,7 @@ mod tests {
     fn migrates_legacy_grok_npx_launcher_to_native_cli() {
         let mut state = AgentRegistryState {
             agents: vec![AgentDescriptor {
+                supports_steering: false,
                 id: "catalog-grok-build".to_string(),
                 name: "Grok Build".to_string(),
                 template: AgentTemplate::GrokBuild,
@@ -1578,6 +1603,7 @@ mod tests {
     fn migrates_legacy_zcode_bare_launcher_to_acp_server() {
         let mut state = AgentRegistryState {
             agents: vec![AgentDescriptor {
+                supports_steering: false,
                 id: "catalog-zcode".to_string(),
                 name: "ZCode".to_string(),
                 template: AgentTemplate::Zcode,
@@ -1701,6 +1727,7 @@ mod tests {
     #[test]
     fn apply_user_agent_sets_env_for_codex() {
         let mut agent = AgentDescriptor {
+            supports_steering: false,
             id: "c".into(),
             name: "Codex".into(),
             template: AgentTemplate::CodexAcp,
@@ -1733,6 +1760,7 @@ mod tests {
     #[test]
     fn proxy_injection_adds_loopback_no_proxy() {
         let mut agent = AgentDescriptor {
+            supports_steering: false,
             id: "oc".into(),
             name: "OpenCode".into(),
             template: AgentTemplate::Opencode,
@@ -1773,6 +1801,7 @@ mod tests {
     #[test]
     fn proxy_disabled_clears_injected_vars_but_keeps_user_no_proxy() {
         let mut agent = AgentDescriptor {
+            supports_steering: false,
             id: "oc2".into(),
             name: "OpenCode".into(),
             template: AgentTemplate::Opencode,
@@ -1868,6 +1897,7 @@ mod tests {
 
         fn desc(name: &str, template: AgentTemplate) -> AgentDescriptor {
             AgentDescriptor {
+                supports_steering: false,
                 id: name.to_string(),
                 name: name.to_string(),
                 template,
@@ -1905,6 +1935,7 @@ mod tests {
     #[test]
     fn apply_user_agent_sets_anthropic_headers_for_claude() {
         let mut agent = AgentDescriptor {
+            supports_steering: false,
             id: "cc".into(),
             name: "Claude".into(),
             template: AgentTemplate::ClaudeAcp,

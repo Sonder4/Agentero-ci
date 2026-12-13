@@ -132,6 +132,9 @@ impl AgentTemplate {
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentDescriptor {
+    /// Agent advertised ACP `_meta.steering = { supported: true }` on initialize.
+    #[serde(default)]
+    pub supports_steering: bool,
     pub id: String,
     pub name: String,
     pub template: AgentTemplate,

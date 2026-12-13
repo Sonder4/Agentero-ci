@@ -96,6 +96,7 @@ offer 不带 token。`from_pair_url` 会校验以下几项：scheme/host 必须�
 | `agent_probe_catalog` | `templateId` | 探测模板 Agent 是否可用 |
 | `agent_run_once` | `RunOnceRequest` | 在桌面主窗口（没有主窗口时取任一窗口）发起一轮 Agent 运行。`vaultPath` 强制为 Host Vault，`hideFromChatHistory = false` |
 | `agent_cancel_run` | `sessionId` | 取消运行 |
+| `agent_steer_run` | `sessionId`, `prompt` | 向正在运行的 turn 发送 ACP 中途 steer（`injected` / `promptRequired` / `failed`） |
 | `agent_respond_permission` / `agent_respond_elicitation` / `agent_respond_ask_user` | 对应 Request | 回复权限请求、elicitation 和 ask-user |
 | `agent_list_sessions` | `agentId?`, `cursor?` | 分页列出该 Vault 的历史会话 |
 | `agent_load_session` / `agent_delete_session` | `sessionId`, `agentId?` | 恢复会话 / 删除会话 |

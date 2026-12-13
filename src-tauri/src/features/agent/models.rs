@@ -190,6 +190,8 @@ pub struct UpsertAgentRequest {
 pub struct ProbeResult {
     pub agent_id: String,
     pub available: bool,
+    #[serde(default)]
+    pub steering_supported: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -198,6 +200,15 @@ pub struct ProbeResult {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_capabilities: Option<AcpSessionCapabilities>,
+}
+
+/// Outcome of sending ACP `_session/steering` to a running turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentSteerOutcome {
+    Injected,
+    PromptRequired,
+    Failed,
 }
 
 /// Base64 image payload for multimodal ACP prompts (PDF region crops, etc.).
@@ -633,6 +644,7 @@ pub struct AgentStatusEvent {
     pub session_id: String,
     /// `starting` (spawn/connect) | `waiting-model` (prompt sent, no output
     /// yet) | `reconnecting` (upstream connection lost, agent retries) |
+    /// `steering` (`ready` / `closed` mid-turn steering gate) |
     /// `notice-info`, `notice-warning`, `notice-error` (live ACP notices) or
     /// `codex-instruction-budget` (legacy Codex text fallback; the UI shows a
     /// dismissible notice and does not treat it as a loading phase).
@@ -664,6 +676,16 @@ impl AgentStatusEvent {
             session_id: session_id.into(),
             phase: "reconnecting".to_string(),
             detail,
+        }
+    }
+
+    /// Live turn steering readiness (`ready` while prompt is active on a
+    /// steering-capable connection; `closed` once the turn leaves prompt phase).
+    pub fn steering(session_id: impl Into<String>, ready: bool) -> Self {
+        Self {
+            session_id: session_id.into(),
+            phase: "steering".to_string(),
+            detail: Some(if ready { "ready" } else { "closed" }.to_string()),
         }
     }
 

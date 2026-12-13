@@ -31,6 +31,20 @@ Claude 对应使用 `default`（Manual）和 `bypassPermissions`（Auto）；其
   cancelled 表示宿主请求 future 被丢弃，不保证适配器已终止内部恢复工作。
   Host 无法区分 Pi RPC 启动至就绪、读取历史、回放历史的内部阶段；这些耗时需在
   使用的 `pi-acp` 适配器中输出（stderr，避免污染 ACP stdout）。
+- **中途 steering（`_session/steering`）**：`initialize` 响应里
+  `_meta.steering.supported === true` 的 Agent 会在 run / warm 两处被解析并持久化到
+  注册项 `supportsSteering`（`probe` 结果同样带 `steeringSupported`）。一轮 turn 进入
+  prompt 阶段后，`AgentRunController` 为该 session 绑定 steer 通道，并通过
+  `agent:status`（`phase = steering`，`detail = ready|closed`）告知前端当前 turn 是否
+  还能接收 steer；prompt 结束、取消或失败时解绑并补发 `closed`。
+  `agent_steer_run`（`sessionId`、`prompt`）只发送纯文本 steer：Host 用
+  `_session/steering` 请求携带 `{sessionId, prompt: [{type:"text",text}], _meta.steering.idleBehavior:"promptRequired"}`
+  投递，并把 Agent 的 `outcome` 映射为 `injected` / `promptRequired` / `failed`。
+  未绑定、已结束、通道已关闭或回复丢失一律返回 `promptRequired`，由前端退回普通队列；
+  空 prompt 直接报错。steer 不会新建 turn，也不携带 envelope、skill、mention、
+  selection 或图片；`/fork` 与 ACP slash command 不参与 steer。
+  窗口迁移/rebind 不影响该通道：它挂在 `AgentRunController`（进程内按 session id），
+  事件仍按既有窗口订阅规则广播。
 - 会话 `cwd` = 当前 Vault 根（远程则为远端 Vault 根）。run / warm / list / load
   统一由 `agent_spawn_cwd()` 选择路径，并在内部调用 `core::process::windows_shell_path` 归一；history
   会将 ACP 返回的 URL 编码 Windows cwd（例如 `/C:/...`）解码并还原为本地路径，再进行 Vault
@@ -449,6 +463,7 @@ cursor 不再推进（`next == prev`）时视为走完，避免死循环。
 | `agent_list_sessions` / `agent_load_session` | 会话历史 |
 | `agent_list_skills` | Vault skill 列表 |
 | `agent_pi_project_trust_status` / `agent_pi_project_trust_grant` | 读取 / 写入 Pi 的项目信任状态；grant 合并 `trust.json` 并丢弃该 agent 的 warm 连接，见上文「Pi 项目信任」 |
+| `agent_steer_run` | 对正在运行的 session 发送 ACP `_session/steering`（纯文本），返回 `injected` / `promptRequired` / `failed` |
 | `agent_respond_permission` | 回答权限请求 |
 | `agent_respond_elicitation` | 回答 form elicitation（Codex `request_user_input`） |
 | `agent_respond_ask_user` | 回答 Grok `_x.ai/ask_user_question` |

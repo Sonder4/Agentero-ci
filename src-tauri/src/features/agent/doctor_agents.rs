@@ -137,6 +137,7 @@ async fn probe_one(registry: &AgentRegistry, desc: &AgentDescriptor) -> ProbeRes
         ProbeResult {
             agent_id: desc.id.clone(),
             available: false,
+            steering_supported: false,
             agent_name: None,
             protocol_version: None,
             error: desc

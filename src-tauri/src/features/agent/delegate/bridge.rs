@@ -535,6 +535,7 @@ async fn base_params(
         response_language: None,
         personal_prompt: None,
         cancellation: cancel_rx,
+        run_controller: None,
         remote: Some(remote),
         resume_session_id: None,
         warm_pool: None,
