@@ -201,6 +201,8 @@ export type ChatLine =
 			parts: AgentPart[];
 			sources?: string[];
 			streaming?: boolean;
+			/** True for the continuation assistant bubble opened after mid-turn steering. */
+			steeredContinuation?: boolean;
 			startedAtMs?: number;
 			finishedAtMs?: number;
 			/** Turn-level token, cost, and speed telemetry for a completed turn. */

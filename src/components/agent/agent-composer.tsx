@@ -19,6 +19,7 @@ import {
 } from "@/components/agent/composer/composer-annotations";
 import {
 	ComposerImageAttachments,
+	ComposerSteerControl,
 	ComposerSubmitControl,
 } from "@/components/agent/composer/composer-attachments";
 import {
@@ -200,6 +201,11 @@ export type AgentComposerProps = {
 	onDismissComposerMenu: () => void;
 	messageQueue: QueuedPrompt[];
 	onRemoveQueuedMessage: (id: string) => void;
+	onUpdateQueuedMessage?: (id: string, text: string) => void;
+	canSteerCurrentRun?: boolean;
+	steering?: boolean;
+	onSteer?: () => void;
+	onSteerQueued?: (id: string) => void;
 	currentFilePath: string | null;
 	currentFileLabel: string;
 	mentionChipPaths: string[];
@@ -405,6 +411,11 @@ export function AgentComposer(props: AgentComposerProps) {
 					compact={compact}
 					messageQueue={props.messageQueue}
 					onRemoveQueuedMessage={props.onRemoveQueuedMessage}
+					onUpdateQueuedMessage={props.onUpdateQueuedMessage}
+					canSteer={props.canSteerCurrentRun}
+					steering={props.steering}
+					onSteerQueued={props.onSteerQueued}
+					passiveFilePath={props.currentFilePath}
 				/>
 			) : null}
 			{props.permissionRequest ? (
@@ -716,14 +727,29 @@ export function AgentComposer(props: AgentComposerProps) {
 									<ComposerToolbar activeUsage={props.activeUsage} />
 								) : null}
 							</PromptInputTools>
-							<ComposerSubmitControl
-								canSubmitBase={canSubmitBase}
-								switching={switching}
-								unavailable={unavailable}
-								submitting={submitting}
-								activeTabIsRunning={activeTabIsRunning}
-								onCancelRun={onCancelRun}
-							/>
+							<div className="ml-auto flex shrink-0 items-center gap-1">
+								{props.onSteer ? (
+									<ComposerSteerControl
+										canSteerRun={Boolean(props.canSteerCurrentRun)}
+										composerText={composerText}
+										hasMentionedPaths={props.mentionChipPaths.length > 0}
+										hasSelectedSkills={props.selectedSkills.length > 0}
+										hasVisualDrafts={hasVisualDrafts}
+										isAcpCommand={false}
+										steering={Boolean(props.steering)}
+										onSteer={props.onSteer}
+									/>
+								) : null}
+								<ComposerSubmitControl
+									canSubmitBase={canSubmitBase}
+									switching={switching}
+									unavailable={unavailable}
+									submitting={submitting}
+									activeTabIsRunning={activeTabIsRunning}
+									className="ml-0 self-auto"
+									onCancelRun={onCancelRun}
+								/>
+							</div>
 						</PromptInputFooter>
 					</PromptInput>
 					{isFileDragOver ? (

@@ -289,6 +289,11 @@ export const AgentPanel = memo(function AgentPanel({
 		submitComposer,
 		messageQueue,
 		removeQueuedMessage,
+		updateQueuedMessage,
+		canSteerCurrentRun,
+		steering,
+		steerComposer,
+		steerQueued,
 		historyOpen,
 		setHistoryOpen,
 		newConversation,
@@ -741,6 +746,10 @@ export const AgentPanel = memo(function AgentPanel({
 								onDismissComposerMenu={() => setComposerMenuDismissed(true)}
 								messageQueue={messageQueue}
 								onRemoveQueuedMessage={removeQueuedMessage}
+								onUpdateQueuedMessage={updateQueuedMessage}
+								canSteerCurrentRun={canSteerCurrentRun}
+								steering={steering}
+								onSteerQueued={(id) => void steerQueued(id)}
 								currentFilePath={currentFilePath}
 								currentFileLabel={currentFileLabel}
 								mentionChipPaths={mentionChipPaths}
@@ -776,6 +785,7 @@ export const AgentPanel = memo(function AgentPanel({
 								activeUsage={activeUsage}
 								composerInputRef={composerInputRef}
 								onCancelRun={() => void cancelCurrentRun()}
+								onSteer={() => void steerComposer(composerText)}
 							/>
 						</>
 					) : null}

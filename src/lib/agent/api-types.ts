@@ -64,6 +64,7 @@ export type AcpSessionCapabilities = {
 export type ProbeResult = {
 	agentId: string;
 	available: boolean;
+	steeringSupported?: boolean;
 	agentName?: string | null;
 	protocolVersion?: string | null;
 	error?: string | null;

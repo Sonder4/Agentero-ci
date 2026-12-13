@@ -415,6 +415,7 @@ export function useAgentPanel({
 		setToolAskUserRequest,
 		isChatOwnedSession,
 		phaseBySession,
+		steeringReady,
 	} = runtime;
 
 	const {
@@ -449,9 +450,14 @@ export function useAgentPanel({
 		submitComposer,
 		messageQueue,
 		removeQueuedMessage,
+		updateQueuedMessage,
 		clearMessageQueue,
 		replaceMessageQueue,
 		cancelCurrentRun,
+		canSteerCurrentRun,
+		steering,
+		steerComposer,
+		steerQueued,
 		answerToolAskUser,
 		recordAskUserAnswers,
 	} = useAgentSend({
@@ -463,6 +469,7 @@ export function useAgentPanel({
 		lines,
 		submitting,
 		switching,
+		steeringReady,
 		setSubmittingFlag,
 		setHistoryOpen,
 		setSelectedAgentId,
@@ -841,6 +848,11 @@ export function useAgentPanel({
 		submitComposer,
 		messageQueue,
 		removeQueuedMessage,
+		updateQueuedMessage,
+		canSteerCurrentRun,
+		steering,
+		steerComposer,
+		steerQueued,
 		// History
 		historyOpen,
 		setHistoryOpen,
