@@ -684,7 +684,7 @@ List marks: per-id files under `{paper}/marks/` plus highlights
 `agentero mark list <REF>`
 
 - `<REF>` — Vault-relative paper path or id
-- `--kind <KIND>` — Filter by kind (highlight\|ask\|translate\|agent-trace) [possible values: highlight, ask, translate, agent-trace]
+- `--kind <KIND>` — Filter by kind (highlight\|ask\|translate\|agent-trace) [possible values: highlight, ask, translate, agent-trace, visual]
 
 ### `agentero mark get`
 
@@ -963,6 +963,216 @@ Split the workspace: open a path beside a reference panel, or split the active p
 - `[PATH]` — Vault-relative path to open beside the reference (omit to split the active pane)
 - `--direction <DIR>` — Split direction: right (default) \| left \| above \| below \| within. `up`/`down` are accepted as aliases for above/below
 - `--reference <PATH>` — Reference panel path (default: the active pane)
+
+## `agentero machine`
+
+Local and SSH compute machines for the Research Lab
+
+### `agentero machine list`
+
+List the registered local and SSH servers
+
+`agentero machine list`
+
+### `agentero machine probe`
+
+Probe GPU / CPU / memory / disk over SSH (or locally)
+
+`agentero machine probe [MACHINE]`
+
+- `[MACHINE]` — Machine id. Omit to probe every registered machine
+
+### `agentero machine exec`
+
+Run a command on a server (directory and env activate are applied)
+
+`agentero machine exec <COMMAND>`
+
+- `<COMMAND>` — Command to run
+- `--machine <MACHINE>` — Machine id (default `local`, or `$AGENTERO_MACHINE`)
+- `--workdir <WORKDIR>` — Override the machine's default working directory
+- `--env <ENV>` — Override the machine's env command, e.g. `conda activate pt`
+- `--timeout <TIMEOUT>` — Timeout in seconds (default 120, clamped to 5..=3600) [default: 120]
+
+### `agentero machine add`
+
+Add or update an SSH machine in the global registry
+
+`agentero machine add --host <HOST> <ID>`
+
+- `<ID>` — 1..=32 chars, `[a-z0-9_-]`, starts with a letter or digit
+- `--host <HOST>` — SSH host or `~/.ssh/config` alias
+- `--port <PORT>`
+- `--identity-file <IDENTITY_FILE>`
+- `--proxy-jump <PROXY_JUMP>`
+- `--label <LABEL>`
+- `--workdir <DEFAULT_WORKDIR>`
+- `--env <ENV_CMD>`
+- `--tags <TAGS>` — Comma separated tags, e.g. `a100,lab`
+- `--datasets <DATASETS>`
+- `--note <NOTE>`
+
+### `agentero machine remove`
+
+Remove an SSH machine (the built-in `local` machine cannot be removed)
+
+`agentero machine remove <ID>`
+
+- `<ID>`
+
+## `agentero campaign`
+
+Research Lab experiments (campaigns) stored under `experiments/`
+
+### `agentero campaign list`
+
+List experiments in this Vault
+
+`agentero campaign list`
+
+### `agentero campaign get`
+
+Show one experiment with its runs
+
+`agentero campaign get <CAMPAIGN>`
+
+- `<CAMPAIGN>`
+
+### `agentero campaign create`
+
+Create a campaign and initialise `results.table.json` + `STUDY.md`
+
+`agentero campaign create <TITLE>`
+
+- `<TITLE>`
+- `--id <ID>` — Explicit campaign id instead of the title slug
+- `--goal <GOAL>`
+- `--kind <KIND>` — Possible values: [default: ml]
+- `--autonomy <AUTONOMY>` — Possible values: [default: copilot]
+- `--metric <METRIC>` — Primary metric name
+- `--direction <DIRECTION>` —  [default: higher] [possible values: higher, lower]
+- `--baseline <BASELINE>`
+- `--target <TARGET>`
+- `--machine <MACHINE>` — Default machine id
+- `--allowed-machine <ALLOWED_MACHINES>` — Allowed machine ids (repeatable)
+- `--repo <REPO>` — Repo path on the server used for Git worktrees
+- `--branch <BRANCH>`
+- `--env <ENV_CMD>` — Env command run before the experiment command
+- `--max-runs <MAX_RUNS>`
+
+### `agentero campaign update`
+
+Update campaign settings (any omitted flag keeps its value)
+
+`agentero campaign update <CAMPAIGN>`
+
+- `<CAMPAIGN>`
+- `--title <TITLE>`
+- `--goal <GOAL>`
+- `--autonomy <AUTONOMY>` — Possible values:
+- `--machine <MACHINE>`
+- `--repo <REPO>`
+- `--branch <BRANCH>`
+- `--env <ENV_CMD>`
+- `--max-runs <MAX_RUNS>`
+- `--agent-session <AGENT_SESSION_ID>`
+
+## `agentero run`
+
+Research Lab runs: propose, start, poll, review
+
+### `agentero run list`
+
+List runs, optionally filtered by campaign or status
+
+`agentero run list`
+
+- `--campaign <CAMPAIGN>`
+- `--status <STATUS>` — `proposed` \| `queued` \| `running` \| `succeeded` \| `failed` \| `cancelled`
+
+### `agentero run propose`
+
+Queue a new run for review
+
+`agentero run propose --campaign <CAMPAIGN> --title <TITLE>`
+
+- `--campaign <CAMPAIGN>`
+- `--title <TITLE>`
+- `--hypothesis <HYPOTHESIS>`
+- `--machine <MACHINE>`
+- `--workdir <WORKDIR>`
+- `--command <COMMAND>`
+- `--gpus <GPUS>` — [default: 0]
+- `--worktree <WORKTREE>` — Run inside a Git worktree (default true; `--worktree false` disables) [possible values: true, false]
+- `--params <PARAMS>` — Extra params as a JSON object
+
+### `agentero run start`
+
+Start a proposed run, or create and start one directly
+
+`agentero run start`
+
+- `--campaign <CAMPAIGN>`
+- `--run <RUN>` — Start this existing run instead of creating a new one
+- `--title <TITLE>`
+- `--hypothesis <HYPOTHESIS>`
+- `--machine <MACHINE>`
+- `--workdir <WORKDIR>`
+- `--command <COMMAND>`
+- `--gpus <GPUS>` — [default: 0]
+- `--worktree <WORKTREE>` — [possible values: true, false]
+- `--params <PARAMS>`
+
+### `agentero run status`
+
+Show run status and the latest metrics (`--refresh` polls the server once)
+
+`agentero run status <RUN>`
+
+- `<RUN>`
+- `--campaign <CAMPAIGN>`
+- `--refresh`
+
+### `agentero run logs`
+
+Read the tail of the remote stdout log
+
+`agentero run logs <RUN>`
+
+- `<RUN>`
+- `--campaign <CAMPAIGN>`
+- `--lines <LINES>` — [default: 100]
+
+### `agentero run cancel`
+
+Cancel a running experiment
+
+`agentero run cancel <RUN>`
+
+- `<RUN>`
+- `--campaign <CAMPAIGN>`
+
+### `agentero run decide`
+
+Record the review decision; `keep` advances the frontier branch
+
+`agentero run decide --decision <DECISION> <RUN>`
+
+- `<RUN>`
+- `--campaign <CAMPAIGN>`
+- `--decision <DECISION>` — [possible values: keep, discard, pending]
+- `--summary <SUMMARY>`
+
+### `agentero run metric`
+
+Append metric points to a run by hand (or after parsing a CSV)
+
+`agentero run metric --campaign <CAMPAIGN> --step <STEP> --values <VALUES> <RUN>`
+
+- `<RUN>`
+- `--campaign <CAMPAIGN>`
+- `--step <STEP>`
+- `--values <VALUES>` — JSON object of metric name → number
 
 ## `agentero table`
 
