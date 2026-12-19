@@ -52,6 +52,8 @@ describe("background task download progress", () => {
 	});
 
 	it("dismisses a finished task after its visible window", () => {
+		// Both rows must finish at the same instant to share the expiry boundary.
+		vi.useFakeTimers({ toFake: ["Date"] });
 		const done = startBackgroundTask({
 			kind: "layoutAnalyze",
 			title: "parse",
