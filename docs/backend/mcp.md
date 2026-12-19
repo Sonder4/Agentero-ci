@@ -108,8 +108,8 @@ CLI flags 更新后运行 `pnpm cli:skill-ref`，并提高技能入口的整数 
 | `paper_text_get` | **opt-in**（#676，默认关闭）：读取论文 PDF 的分页文本。`ref` + `pages?`（1-based，缺省全篇）+ `max_chars?`（每页字符预算，默认 20000、上限 50000）。需在设置中开启 `mcpExposePaperText`，未开启时调用直接报错；开启即意味着正文文本将发送给隧道另一端的外部客户端 |
 | `layout_list` | 侧栏版面索引（需 `{paper}/source/layout-index.json`）。`kind[]?`、`minScore?` |
 | `layout_get` | 按 region id 取一条（如 `figure-3`） |
-| `annotation_list` | 按论文 `ref` 读取批注及引用文本，可用 `kind` 筛选。桌面平台及其 headless CLI 可用 |
-| `annotation_get` | 按论文 `ref` 和批注 `id` 读取一条批注及引用文本。桌面平台及其 headless CLI 可用 |
+| `annotation_list` | 按论文 `ref` 读取批注及引用文本，可用 `kind` 筛选。桌面平台及其 headless CLI 可用，Android 和 iOS 不注册此工具 |
+| `annotation_get` | 按论文 `ref` 和批注 `id` 读取一条批注及引用文本。桌面平台及其 headless CLI 可用，Android 和 iOS 不注册此工具 |
 | `lab_machines_list` | 查询 Research Lab 机器的 ID、名称、类型和标签 |
 | `lab_campaigns_list` | 列出 Research Lab 实验 |
 | `lab_campaigns_get` | 按 `campaign` 读取实验、运行记录和结果表相对路径 |

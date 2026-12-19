@@ -81,6 +81,13 @@ impl AgenteroMcp {
         .map_err(|error| AppError::message(format!("blocking Lab read failed: {error}")))?
     }
 
+    fn tool_router() -> ToolRouter<Self> {
+        let router = Self::shared_router();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let router = router + Self::annotation_router();
+        router
+    }
+
     pub fn new(ctrl: Arc<McpController>) -> Self {
         #[allow(unused_mut)]
         let mut tool_router = Self::tool_router();
@@ -832,7 +839,46 @@ struct LabRunsArgs {
     vault: Option<String>,
 }
 
-#[tool_router]
+// rmcp collects every #[tool] before method-level cfg attributes are evaluated.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tool_router(router = annotation_router)]
+impl AgenteroMcp {
+    #[tool(
+        description = "List a paper's reading marks and the text they reference.",
+        annotations(read_only_hint = true)
+    )]
+    async fn annotation_list(
+        &self,
+        Parameters(args): Parameters<AnnotationListArgs>,
+    ) -> Result<Json<serde_json::Value>, CallToolResult> {
+        let mut params = serde_json::json!({"ref": args.r#ref});
+        if let Some(kind) = args.kind {
+            params["kind"] = kind.into();
+        }
+        self.read_marks(args.vault, "mark.list", params)
+            .await
+            .map_err(tool_err)
+    }
+
+    #[tool(
+        description = "Get a reading mark and its quoted text by paper reference and mark id.",
+        annotations(read_only_hint = true)
+    )]
+    async fn annotation_get(
+        &self,
+        Parameters(args): Parameters<AnnotationGetArgs>,
+    ) -> Result<Json<serde_json::Value>, CallToolResult> {
+        self.read_marks(
+            args.vault,
+            "mark.get",
+            serde_json::json!({"ref": args.r#ref, "id": args.id}),
+        )
+        .await
+        .map_err(tool_err)
+    }
+}
+
+#[tool_router(router = shared_router)]
 impl AgenteroMcp {
     #[tool(
         description = "Search Markdown and research tables (*.table.json) in the selected local vault using case-insensitive keyword AND (not semantic search). A hit path may be *.table.json; read those rows with table_query, and other hits with file_read. Catalog filters (year, publication, doi, isRead) drop table hits. Returns ranked relative paths, snippets, 1-based lines and truncated. limit defaults to 60, clamped to 1..200. Set vault to target a vault from vault_list.",
@@ -1300,42 +1346,6 @@ impl AgenteroMcp {
             Ok(out) => Ok(Json(out)),
             Err(e) => Err(tool_err(e)),
         }
-    }
-
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[tool(
-        description = "List a paper's reading marks and the text they reference.",
-        annotations(read_only_hint = true)
-    )]
-    async fn annotation_list(
-        &self,
-        Parameters(args): Parameters<AnnotationListArgs>,
-    ) -> Result<Json<serde_json::Value>, CallToolResult> {
-        let mut params = serde_json::json!({"ref": args.r#ref});
-        if let Some(kind) = args.kind {
-            params["kind"] = kind.into();
-        }
-        self.read_marks(args.vault, "mark.list", params)
-            .await
-            .map_err(tool_err)
-    }
-
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[tool(
-        description = "Get a reading mark and its quoted text by paper reference and mark id.",
-        annotations(read_only_hint = true)
-    )]
-    async fn annotation_get(
-        &self,
-        Parameters(args): Parameters<AnnotationGetArgs>,
-    ) -> Result<Json<serde_json::Value>, CallToolResult> {
-        self.read_marks(
-            args.vault,
-            "mark.get",
-            serde_json::json!({"ref": args.r#ref, "id": args.id}),
-        )
-        .await
-        .map_err(tool_err)
     }
 
     #[tool(
