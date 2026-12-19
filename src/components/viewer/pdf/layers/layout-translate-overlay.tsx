@@ -132,6 +132,25 @@ type LayoutTranslateOverlayProps = {
 	) => void;
 };
 
+/** Only a matching display document or a full-page preview covers the source. */
+export function resolveReflowRaster(
+	items: LayoutTranslateOverlayProps["items"],
+	reflowDocumentId: LayoutTranslateOverlayProps["reflowDocumentId"],
+	reflowDocumentVersion: LayoutTranslateOverlayProps["reflowDocumentVersion"],
+) {
+	const preview = items.find((item) => item.reflowPreview)?.reflowPreview;
+	const previewSources = items.find(
+		(item) => item.reflowPreviewSources,
+	)?.reflowPreviewSources;
+	const displayMatchesPreview =
+		!previewSources ||
+		(reflowDocumentVersion && previewSources.has(reflowDocumentVersion));
+	const renderDocumentId = displayMatchesPreview ? reflowDocumentId : null;
+	return preview || renderDocumentId
+		? { preview: preview ?? "", renderDocumentId }
+		: null;
+}
+
 const LINE_HEIGHT = 1.25;
 /**
  * Heuristic floor. A DOM-measured second pass below may go lower only when the
@@ -1040,13 +1059,11 @@ export const LayoutTranslateOverlay = memo(function LayoutTranslateOverlay({
 		() => claimTranslateLinks(onPage, links ?? []),
 		[links, onPage],
 	);
-	const preview = items.find((item) => item.reflowPreview)?.reflowPreview;
-	const previewSources = items.find(
-		(item) => item.reflowPreviewSources,
-	)?.reflowPreviewSources;
-	const displayMatchesPreview =
-		!previewSources ||
-		(reflowDocumentVersion && previewSources.has(reflowDocumentVersion));
+	const raster = resolveReflowRaster(
+		items,
+		reflowDocumentId,
+		reflowDocumentVersion,
+	);
 	const spinnerItems = translationSpinnerItems(
 		items,
 		layoutRegions,
@@ -1085,7 +1102,7 @@ export const LayoutTranslateOverlay = memo(function LayoutTranslateOverlay({
 				/>
 			))
 		: [];
-	if (preview || (reflowDocumentId && displayMatchesPreview))
+	if (raster)
 		return (
 			<>
 				<ReflowPageOverlay
@@ -1096,9 +1113,9 @@ export const LayoutTranslateOverlay = memo(function LayoutTranslateOverlay({
 					onHoverLink={onHoverLink}
 					tone={tone}
 					items={items}
-					preview={preview ?? ""}
+					preview={raster.preview}
 					pageIndex={pageIndex}
-					renderDocumentId={displayMatchesPreview ? reflowDocumentId : null}
+					renderDocumentId={raster.renderDocumentId}
 					zoom={zoom}
 					width={pageWidthPx}
 					height={pageHeightPx}

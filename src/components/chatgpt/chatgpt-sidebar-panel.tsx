@@ -33,6 +33,7 @@ import { commands } from "@/lib/core/bindings";
 import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { getPlatformOS } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
@@ -306,7 +307,7 @@ export function ChatGptSidebarPanel({ active }: { active: boolean }) {
 						notifyError(errorText(error));
 					});
 			},
-			10 * 60 * 1000,
+			(getPlatformOS() === "linux" ? 2 : 10) * 60 * 1000,
 		);
 		return () => {
 			cancelled = true;

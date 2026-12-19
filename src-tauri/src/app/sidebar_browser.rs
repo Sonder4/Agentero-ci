@@ -58,9 +58,13 @@ const MAX_TITLE_CHARS: usize = 256;
 // One hidden session anchor preserves private site data while tab views are recycled.
 #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
 const MAX_LIVE_VIEWS_PER_WINDOW: usize = 2;
-/// A hidden tab idle this long drops its WebView at the next registry command;
-/// its URL and title stay for the reload.
-#[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
+/// Linux also schedules a sweep when the last visible page is hidden.
+#[cfg(target_os = "linux")]
+const HIDDEN_VIEW_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+#[cfg(all(
+    not(target_os = "linux"),
+    any(test, target_os = "macos", target_os = "windows")
+))]
 const HIDDEN_VIEW_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -611,7 +615,39 @@ mod native {
 
     thread_local! {
         static REGISTRY: RefCell<BrowserRegistry<BrowserView>> = RefCell::default();
+        #[cfg(target_os = "linux")]
+        static SWEEP_PENDING: Cell<bool> = const { Cell::new(false) };
         static SESSIONS: RefCell<std::collections::HashMap<String, BrowserSession>> = RefCell::default();
+    }
+
+    // A hidden rail stops sending commands. Keep one timer on the GTK thread,
+    // never a strong reference to a view. Re-check visibility at expiry so a
+    // reopened tab or a newly hidden page cannot inherit an old deadline.
+    #[cfg(target_os = "linux")]
+    fn schedule_sweep(delay: std::time::Duration) {
+        if SWEEP_PENDING.with(|pending| pending.replace(true)) {
+            return;
+        }
+        gtk::glib::timeout_add_local_once(delay.max(std::time::Duration::from_millis(1)), || {
+            SWEEP_PENDING.with(|pending| pending.set(false));
+            let now = std::time::Instant::now();
+            let next = REGISTRY.with(|registry| {
+                let mut registry = registry.borrow_mut();
+                let windows: Vec<_> = registry.windows.keys().cloned().collect();
+                for label in windows {
+                    registry.sweep(&label, now);
+                }
+                registry
+                    .windows
+                    .values()
+                    .flat_map(|tabs| tabs.values())
+                    .filter_map(|entry| entry.hidden_since)
+                    .min()
+            });
+            if let Some(hidden) = next {
+                schedule_sweep(HIDDEN_VIEW_TTL.saturating_sub(hidden.elapsed()));
+            }
+        });
     }
 
     fn to_wry_rect(rect: ValidatedBounds) -> Rect {
@@ -660,6 +696,10 @@ mod native {
             }
             platform::set_visible(&self.webview, visible)?;
             self.visible.set(visible);
+            #[cfg(target_os = "linux")]
+            if !visible {
+                schedule_sweep(HIDDEN_VIEW_TTL);
+            }
             Ok(())
         }
 
@@ -1415,6 +1455,7 @@ mod native {
             let staging = gtk::Box::new(gtk::Orientation::Vertical, 0);
             let webview = builder.build_gtk(&staging).map_err(format_error)?;
             let webkit_view = webview.webview();
+            crate::app::window::linux::configure_sidebar_webview(&webkit_view);
             staging.remove(&webkit_view);
             // `no_show_all` prevents any parent `show_all()` from revealing a
             // hidden sidebar tab behind the registry's back.

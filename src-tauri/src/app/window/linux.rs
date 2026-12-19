@@ -1,6 +1,15 @@
 use gtk::prelude::*;
 use tauri::{LogicalPosition, LogicalSize, Webview};
 
+/// Wry enables WebKit's back/forward page cache. Keep navigation history but
+/// don't retain entire previous documents in each sidebar's WebProcess.
+pub(in crate::app) fn configure_sidebar_webview(view: &webkit2gtk::WebView) {
+    use webkit2gtk::{SettingsExt, WebViewExt};
+    if let Some(settings) = WebViewExt::settings(view) {
+        settings.set_enable_page_cache(false);
+    }
+}
+
 pub(in crate::app) fn configure_main_webview(webview: &Webview) -> tauri::Result<()> {
     webview.with_webview(|platform| {
         let view = platform.inner();
@@ -53,6 +62,7 @@ fn place_chat_view(view: &webkit2gtk::WebView) -> Result<(), &'static str> {
         .into_iter()
         .find_map(|widget| widget.downcast::<gtk::Overlay>().ok())
         .ok_or("chat_webview_overlay_missing")?;
+    configure_sidebar_webview(view);
     container.remove(view);
     overlay.add_overlay(view);
     Ok(())

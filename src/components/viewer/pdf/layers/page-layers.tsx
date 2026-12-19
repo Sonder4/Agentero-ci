@@ -39,6 +39,7 @@ import {
 	type PointerEvent as ReactPointerEvent,
 	type RefObject,
 	useCallback,
+	useContext,
 	useEffect,
 	useMemo,
 	useRef,
@@ -76,7 +77,10 @@ import {
 import { CommentCardsLayer } from "@/components/viewer/pdf/layers/comment-cards-layer";
 import { HighlightAnnotationMenu } from "@/components/viewer/pdf/layers/highlight-annotation-menu";
 import { LayoutElementSelectionLayer } from "@/components/viewer/pdf/layers/layout-element-selection-layer";
-import { LayoutTranslateOverlay } from "@/components/viewer/pdf/layers/layout-translate-overlay";
+import {
+	LayoutTranslateOverlay,
+	resolveReflowRaster,
+} from "@/components/viewer/pdf/layers/layout-translate-overlay";
 import { PASSIVE_LINK_RENDERER } from "@/components/viewer/pdf/layers/link-annotation";
 import { PdfTextSelectionLayer } from "@/components/viewer/pdf/layers/pdf-text-selection-layer";
 import {
@@ -98,6 +102,10 @@ import type {
 	ScreenPoint,
 	SelectionCommentDraft,
 } from "@/components/viewer/pdf/types";
+import {
+	FastPdfScroll,
+	linuxPdf,
+} from "@/components/viewer/pdf/viewport/pdf-scroll-motion";
 import { useSettings, useUiStore } from "@/hooks/use-app-stores";
 import { cn } from "@/lib/core/utils";
 import type { PdfVisualSessionTrace } from "@/lib/pdf/agent-trace";
@@ -719,6 +727,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 	 * page selectable the moment the user reaches for it while leaving
 	 * off-screen buffer pages unloaded.
 	 */
+	const fastScroll = useContext(FastPdfScroll);
 	const [selectionArmed, setSelectionArmed] = useState(false);
 	/** Show the in-page translate/hide tab only while the pointer is on this page. */
 	const [pageHovered, setPageHovered] = useState(false);
@@ -732,7 +741,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 	 * raster. Pointer entry still arms immediately.
 	 */
 	useEffect(() => {
-		if (selectionArmed) return;
+		if (selectionArmed || mode.translationOnly || fastScroll) return;
 		const el = pageShellRef.current;
 		if (!el) return;
 		if (typeof IntersectionObserver === "undefined") {
@@ -758,7 +767,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 			window.clearTimeout(timer);
 			observer.disconnect();
 		};
-	}, [selectionArmed]);
+	}, [selectionArmed, mode.translationOnly, fastScroll]);
 	const pageNumber = pageIndex + 1;
 	const selectableOnPage =
 		mode.elementSelecting && !mode.plainViewer
@@ -1087,9 +1096,35 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 		annotationCap?.forDocument(docId).selectAnnotation(pageIndex, highlight.id);
 	};
 
+	const pageRegions = layout.rawRegionsByPage.get(pageIndex);
+	const bodyTranslations = useMemo(
+		() =>
+			layoutTranslateOnPage && pageRegions
+				? excludeFigureText(layoutTranslateOnPage, pageRegions, false)
+				: layoutTranslateOnPage,
+		[layoutTranslateOnPage, pageRegions],
+	);
+	const overlayItems =
+		bodyTranslations?.length &&
+		(translationVisible ||
+			pageTranslateState.status === "error" ||
+			bodyTranslations.some((item) => item.status === "running"))
+			? bodyTranslations
+			: null;
+	// Keep the source preview while the translated image loads. Avoid
+	// rasterizing a second set of source tiles behind a full-page overlay.
+	const previewOnly =
+		linuxPdf &&
+		mode.translationOnly &&
+		overlayItems &&
+		resolveReflowRaster(
+			overlayItems,
+			reflowDocumentId,
+			reflowDocumentVersion,
+		) !== null;
 	const paperRaster = (
 		<div className="absolute inset-0 isolate">
-			{mode.translationOnly ? null : (
+			{mode.translationOnly && !previewOnly ? null : (
 				<AgenteroRenderLayer
 					pageRef={pageShellRef}
 					documentId={docId}
@@ -1099,13 +1134,15 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 					style={PAGE_LAYER_STYLE}
 				/>
 			)}
-			<TilingLayer
-				documentId={docId}
-				pageIndex={pageIndex}
-				dpr={pdfTileDpr()}
-				className={pdfDark ? PDF_PAGE_RASTER_DARK_CLASS : undefined}
-				style={PAGE_LAYER_STYLE}
-			/>
+			{previewOnly ? null : (
+				<TilingLayer
+					documentId={docId}
+					pageIndex={pageIndex}
+					dpr={pdfTileDpr()}
+					className={pdfDark ? PDF_PAGE_RASTER_DARK_CLASS : undefined}
+					style={PAGE_LAYER_STYLE}
+				/>
+			)}
 			{/*
 			 * Tinted paper: multiply over the rasters only, so white paper lands on
 			 * the tone while text stays black and figures keep their saturation.
@@ -1224,14 +1261,6 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 		},
 		[citationById, handlers],
 	);
-	const pageRegions = layout.rawRegionsByPage.get(pageIndex);
-	const bodyTranslations = useMemo(
-		() =>
-			layoutTranslateOnPage && pageRegions
-				? excludeFigureText(layoutTranslateOnPage, pageRegions, false)
-				: layoutTranslateOnPage,
-		[layoutTranslateOnPage, pageRegions],
-	);
 	const figureTranslations = useMemo(() => {
 		if (!layoutTranslateOnPage || bodyTranslations === layoutTranslateOnPage)
 			return [];
@@ -1280,36 +1309,32 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 				</PopoverContent>
 			</Popover>
 		) : null;
-	const translateOverlay =
-		bodyTranslations?.length &&
-		(translationVisible ||
-			pageTranslateState.status === "error" ||
-			bodyTranslations.some((item) => item.status === "running")) ? (
-			<LayoutTranslateOverlay
-				items={bodyTranslations}
-				docId={docId}
-				pageIndex={pageIndex}
-				reflowDocumentId={reflowDocumentId}
-				reflowDocumentVersion={reflowDocumentVersion}
-				zoom={
-					pageSize?.width && pageSize.width > 0
-						? width / pageSize.width
-						: (zoomRef.current ?? 1)
-				}
-				pageWidthPx={width}
-				pageHeightPx={height}
-				tone={tone}
-				layoutRegions={pageRegions}
-				highlightQuotes={highlightQuotes}
-				sentenceRectsByItemId={layout.sentenceRectsByItemId}
-				links={translateLinkBoxes}
-				glyphRuns={layout.glyphRunsByPage?.get(pageIndex)}
-				awaitingPreview={pageTranslateState.previewPending}
-				onRetryTranslation={handlers.onRetryPageLayoutTranslate}
-				onOpenLink={openTranslatedLink}
-				onHoverLink={hoverTranslatedLink}
-			/>
-		) : null;
+	const translateOverlay = overlayItems ? (
+		<LayoutTranslateOverlay
+			items={overlayItems}
+			docId={docId}
+			pageIndex={pageIndex}
+			reflowDocumentId={reflowDocumentId}
+			reflowDocumentVersion={reflowDocumentVersion}
+			zoom={
+				pageSize?.width && pageSize.width > 0
+					? width / pageSize.width
+					: (zoomRef.current ?? 1)
+			}
+			pageWidthPx={width}
+			pageHeightPx={height}
+			tone={tone}
+			layoutRegions={pageRegions}
+			highlightQuotes={highlightQuotes}
+			sentenceRectsByItemId={layout.sentenceRectsByItemId}
+			links={translateLinkBoxes}
+			glyphRuns={layout.glyphRunsByPage?.get(pageIndex)}
+			awaitingPreview={pageTranslateState.previewPending}
+			onRetryTranslation={handlers.onRetryPageLayoutTranslate}
+			onOpenLink={openTranslatedLink}
+			onHoverLink={hoverTranslatedLink}
+		/>
+	) : null;
 
 	const pageTranslateTab =
 		!mode.plainViewer &&
@@ -1334,6 +1359,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 	if (mode.translationOnly) {
 		return (
 			<div
+				ref={pageShellRef}
 				className={cn(
 					"relative overflow-visible rounded-sm ring-1",
 					PDF_PAPER_SHELL_CLASS[tone],

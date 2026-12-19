@@ -16,6 +16,11 @@ import {
 	useState,
 } from "react";
 import { PageTurnHandler } from "@/components/viewer/pdf/viewport/page-turn-handler";
+import {
+	FastPdfScroll,
+	linuxPdf,
+	trackPdfMotion,
+} from "@/components/viewer/pdf/viewport/pdf-scroll-motion";
 import { useSettings } from "@/hooks/use-app-stores";
 import { createPdfViewportResizeGate } from "@/lib/pdf/dockview-resize";
 import { clampPageScroll } from "@/lib/pdf/page-turn";
@@ -62,6 +67,7 @@ export function DockviewViewport({
 	const readingRef = useRef({ scrollCapability, zoomCapability });
 	readingRef.current = { scrollCapability, zoomCapability };
 	const [viewportGap, setViewportGap] = useState(0);
+	const [fastScroll, setFastScroll] = useState(false);
 	const viewportRef = useRef<HTMLDivElement>(null);
 	const { plugin: viewportPlugin } = useViewportPlugin();
 	const { provides: viewportCapability } = useViewportCapability();
@@ -177,11 +183,17 @@ export function DockviewViewport({
 			else resizeGate.endDockResize();
 		});
 
+		const motion = linuxPdf ? trackPdfMotion(setFastScroll) : null;
 		const metricsScheduler = createPdfViewportMetricsScheduler({
 			apply: () => {
 				// Follow first: the partner then moves on this frame's leader
 				// position, before this pane's own commit can queue plugin work.
 				followScrollSyncFrom(documentId);
+				motion?.sample(
+					viewport.scrollLeft,
+					viewport.scrollTop,
+					performance.now(),
+				);
 				viewportPlugin.setViewportScrollMetrics(documentId, {
 					scrollTop: viewport.scrollTop,
 					scrollLeft: viewport.scrollLeft,
@@ -245,6 +257,7 @@ export function DockviewViewport({
 			resizeGate.dispose();
 			resizeObserver.disconnect();
 			metricsScheduler.dispose();
+			motion?.stop();
 			scrollScheduler.dispose();
 			viewport.removeEventListener("scroll", handleScroll);
 			viewport.removeEventListener("scrollend", handleScrollEnd);
@@ -289,7 +302,9 @@ export function DockviewViewport({
 					padding: `${viewportGap}px`,
 				}}
 			>
-				{!isGated && children}
+				<FastPdfScroll.Provider value={fastScroll}>
+					{!isGated && children}
+				</FastPdfScroll.Provider>
 				{!isGated && <PageTurnHandler documentId={documentId} />}
 				{paginated && (
 					<div

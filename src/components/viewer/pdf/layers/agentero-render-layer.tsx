@@ -5,6 +5,7 @@ import { useRenderCapability } from "@embedpdf/plugin-render/react";
 import {
 	type CSSProperties,
 	type RefObject,
+	useContext,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
@@ -17,6 +18,10 @@ import {
 	pageBitmapCache,
 	pagePreviewCache,
 } from "@/components/viewer/pdf/layers/page-bitmap-cache";
+import {
+	FastPdfScroll,
+	linuxPdf,
+} from "@/components/viewer/pdf/viewport/pdf-scroll-motion";
 
 type AgenteroRenderLayerProps = {
 	pageRef: RefObject<HTMLDivElement | null>;
@@ -72,6 +77,7 @@ export function AgenteroRenderLayer({
 }: AgenteroRenderLayerProps) {
 	const { provides: renderProvides } = useRenderCapability();
 	const { provides: documents } = useDocumentManagerCapability();
+	const fast = useContext(FastPdfScroll);
 	const bitmapCache = preview ? pagePreviewCache : pageBitmapCache;
 	const documentState = useDocumentState(documentId);
 	const [image, setImage] = useState<{
@@ -87,7 +93,7 @@ export function AgenteroRenderLayer({
 		return documentState.pageRefreshVersions[pageIndex] || 0;
 	}, [documentState, pageIndex]);
 	const actualScale = useMemo(() => {
-		if (preview) return 0.5;
+		if (preview) return linuxPdf ? 0.625 : 0.5;
 		if (scaleOverride !== undefined) return scaleOverride;
 		return documentState?.scale ?? 1;
 	}, [preview, scaleOverride, documentState?.scale]);
@@ -130,6 +136,9 @@ export function AgenteroRenderLayer({
 		return release;
 	}, [displayedBitmap]);
 
+	// On Linux, keep the first screen ahead of offscreen PDFium work.
+	// Widen the preview window only during rapid motion.
+	const previewMargin = linuxPdf && !fast ? "15%" : "175%";
 	const [shouldRender, setShouldRender] = useState(false);
 	useEffect(() => {
 		const page = pageRef.current;
@@ -139,12 +148,13 @@ export function AgenteroRenderLayer({
 			return;
 		}
 		const viewport = page.closest("[data-pdf-viewport]");
-		const rootMargin = preview && viewport ? "175%" : "0px";
+		const rootMargin = preview && viewport ? previewMargin : "0px";
 		let timer: number | undefined;
+		const waitForIdle = !linuxPdf && settleMs > 0;
 		let intersects = false;
 		const update = () => {
 			window.clearTimeout(timer);
-			if (intersects && settleMs) {
+			if (intersects && waitForIdle) {
 				setShouldRender(false);
 				timer = window.setTimeout(() => setShouldRender(true), settleMs);
 			} else {
@@ -159,22 +169,23 @@ export function AgenteroRenderLayer({
 			{ root: viewport, rootMargin },
 		);
 		observer.observe(page);
-		if (settleMs)
+		if (waitForIdle)
 			viewport?.addEventListener("scroll", update, { passive: true });
 		return () => {
-			if (settleMs) viewport?.removeEventListener("scroll", update);
+			if (waitForIdle) viewport?.removeEventListener("scroll", update);
 			window.clearTimeout(timer);
 			observer.disconnect();
 		};
-	}, [pageRef, preview, settleMs]);
+	}, [pageRef, preview, previewMargin, settleMs]);
 
+	const renderNow = shouldRender && (preview || !fast);
 	const displayedKey = displayedBitmap ? image?.key : undefined;
 
 	useEffect(() => {
 		if (
 			!renderProvides ||
 			!documents ||
-			!shouldRender ||
+			!renderNow ||
 			!loadedDocument ||
 			displayedKey === renderKey
 		)
@@ -221,7 +232,7 @@ export function AgenteroRenderLayer({
 		documents,
 		renderKey,
 		displayedKey,
-		shouldRender,
+		renderNow,
 		loadedDocument,
 		bitmapCache,
 	]);
