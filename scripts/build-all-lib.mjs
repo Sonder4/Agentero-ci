@@ -241,9 +241,9 @@ function inCleanRoots(target, root = ROOT) {
 	});
 }
 
-/** Comparison key for a path: resolved, and lowercased on Windows. */
+/** Compare retained paths with either separator, folding case only on Windows. */
 function pathKey(target) {
-	const resolved = path.resolve(target);
+	const resolved = path.resolve(target.replaceAll("\\", path.sep));
 	return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
@@ -1076,14 +1076,31 @@ async function buildAndroid(ctx) {
 		},
 	);
 	if (!result.ok) throw buildError("android", result);
-	const apk = path.join(
-		PHONE_BUILD,
-		"outputs/apk/universal/release/app-universal-release.apk",
+	return stageAndroidApk(
+		ctx,
+		path.join(PHONE_BUILD, "outputs/apk/universal/release"),
 	);
-	if (!exists(apk)) throw new Error("android: APK not found");
+}
+
+export async function stageAndroidApk(ctx, releaseDir) {
+	// Signed and unsigned APKs can coexist after switching signing settings.
+	const names = [
+		"app-universal-release.apk",
+		"app-universal-release-unsigned.apk",
+	];
+	const metadata = path.join(releaseDir, "output-metadata.json");
+	let candidates = names.filter((name) => exists(path.join(releaseDir, name)));
+	if (exists(metadata)) {
+		const { elements } = JSON.parse(fs.readFileSync(metadata, "utf8"));
+		if (elements?.length !== 1 || elements[0]?.versionName !== ctx.version)
+			throw new Error("android: unexpected APK version or output count");
+		candidates = candidates.filter((name) => name === elements[0].outputFile);
+	}
+	if (candidates.length !== 1)
+		throw new Error("android: expected one universal release APK");
 	const dest = stage(
 		ctx,
-		apk,
+		path.join(releaseDir, candidates[0]),
 		`Agentero_${ctx.tag}_android-arm64.apk`,
 		"android",
 	);
@@ -1244,7 +1261,7 @@ export async function promote(
 		if (
 			typeof item.file !== "string" ||
 			!item.file ||
-			path.basename(item.file) !== item.file ||
+			path.win32.basename(item.file) !== item.file ||
 			item.file === "." ||
 			item.file === ".."
 		) {

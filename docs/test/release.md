@@ -80,6 +80,12 @@ CLI 压缩包内部包含名为 `agentero`（Windows 为 `agentero.exe`）的可
 
 桌面安装包 **不** 嵌入真实 CLI（[#285](https://github.com/poco-ai/Agentero/issues/285)）：`externalBin` 只有插件宿主 sidecar `binaries/agentero-plugin-host`，安装目录不含任何 `agentero-cli` 文件（历史上 Windows 随包附带的批处理占位 `.exe` 会触发“不支持的 16 位应用程序”系统弹窗，已根除）。用户从 **设置 → 关于 → 安装 CLI** 下载与 App 同版本的上述归档（Host 校验 sibling `.sha256`）。独立 CLI 归档仍须随 Release 上传，供 headless 与应用内安装共用。
 
+### 本地 Android 打包
+
+运行 `node scripts/build-all.mjs --platforms android` 时，脚本按 Gradle 的 `output-metadata.json` 核对版本和 APK 文件名，兼容已签名和未签名的通用 release 包。缺少元数据时，目录中只能有一个候选包。未配置签名的 APK 需要先签名才能安装。发布前用 `apksigner verify --print-certs` 核对签名证书。
+
+在 Windows 和 Linux 间共用打包目录时，清理脚本会识别两种路径分隔符以保护保留目录。旧产物清单中的 `file` 只能是文件名，带路径的条目会跳过并记录警告。
+
 ### Android 预发布与 Obtainium
 
 每次推送 `main` 且 CI 通过后，`.github/workflows/android-prerelease.yml` 会自动构建签名 APK，并在 Sonder4/Agentero-ci 发一个 GitHub 预发布版。需要手动重跑时，在 Actions 页对 `main` 运行 `workflow_dispatch`。
