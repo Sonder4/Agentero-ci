@@ -138,6 +138,8 @@ LayoutAnalysisPluginPackage: {
 
 实现：`src-tauri/src/features/paper/analyze/layout/model_assets/`、`src/lib/pdf/layout/model.ts`、`ai-runtime.ts`。
 
+Linux 桌面由同一窗口的查看器与后台任务共享版面检测 Worker。Worker 内复用 EmbedPDF 的 PP-DocLayoutV3 预处理、ONNX 推理和后处理，继续从 Host 读取本地模型。以 Worker 实际回复为准，所有请求结束且空闲 15 秒后终止 Worker，释放模型和 WebAssembly 内存。关页、取消单项任务和销毁插件均不会提前中断其他请求。连续 180 秒无响应或 Worker 崩溃时，未完成请求收到错误，下次请求重新创建实例。再次使用时需要重新从磁盘加载模型。
+
 ### 后端选择（本地 ONNX / 远程 Provider）
 
 设置 →「版面解析」可选择检测后端（`settings.layout.backend`），选项由前端注册表 `LAYOUT_PROVIDERS`（`src/lib/pdf/layout/providers.ts`）驱动；下拉列出本地、当前选中项及已配置（apiKey 非空）的 provider，可选项 ≤1 时保留 Select 外观但 disabled、不弹出菜单（正文解析引擎 `parserBackend` 同理，避免换成纯文本导致布局抖动）。当前设置页不再提供内置正文解析 provider（`agentero`）；旧设置若仍选中它，会在加载设置页后回退到 `local`。底层内置 provider 实现和状态查询仍保留，设置页不再使用独立的可用性 hook。凭证卡片一侧由 `isProviderCardConfigurable` 过滤掉没有任何可编辑字段的卡片，所以内置 parser 不会渲染出空卡或只有一个 Confirm 的卡。配置卡里清空 API Key 会立即清除已存密钥（无需点确认）；若当前后端指向该 provider 则回退本地：

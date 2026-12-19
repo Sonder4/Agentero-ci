@@ -57,6 +57,7 @@ import {
 	EMPTY_CITATION_LINKS,
 	EMPTY_COMMENTS,
 	EMPTY_PINS,
+	fitsOpeningBitmap,
 	PAGE_LAYER_STYLE,
 	PDF_WORKER_SETTLE_MS,
 	pdfTileDpr,
@@ -1122,6 +1123,15 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 			reflowDocumentId,
 			reflowDocumentVersion,
 		) !== null;
+	const dpr = pdfTileDpr();
+	const [openingFailed, setOpeningFailed] = useState(false);
+	const fallbackToTiles = useCallback(() => setOpeningFailed(true), []);
+	const direct =
+		linuxPdf &&
+		!mode.translationOnly &&
+		pageIndex === 0 &&
+		!openingFailed &&
+		fitsOpeningBitmap(width, height, dpr);
 	const paperRaster = (
 		<div className="absolute inset-0 isolate">
 			{mode.translationOnly && !previewOnly ? null : (
@@ -1129,16 +1139,18 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 					pageRef={pageShellRef}
 					documentId={docId}
 					pageIndex={pageIndex}
-					preview
+					preview={!direct}
+					dpr={direct ? dpr : undefined}
+					onRenderError={direct ? fallbackToTiles : undefined}
 					className={pdfDark ? PDF_PAGE_RASTER_DARK_CLASS : undefined}
 					style={PAGE_LAYER_STYLE}
 				/>
 			)}
-			{previewOnly ? null : (
+			{previewOnly || direct ? null : (
 				<TilingLayer
 					documentId={docId}
 					pageIndex={pageIndex}
-					dpr={pdfTileDpr()}
+					dpr={dpr}
 					className={pdfDark ? PDF_PAGE_RASTER_DARK_CLASS : undefined}
 					style={PAGE_LAYER_STYLE}
 				/>

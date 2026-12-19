@@ -1,5 +1,5 @@
 import { useDocumentState } from "@embedpdf/core/react";
-import { ignore, PdfErrorCode, type Rotation } from "@embedpdf/models";
+import { PdfErrorCode, type Rotation } from "@embedpdf/models";
 import { useDocumentManagerCapability } from "@embedpdf/plugin-document-manager/react";
 import { useRenderCapability } from "@embedpdf/plugin-render/react";
 import {
@@ -31,6 +31,7 @@ type AgenteroRenderLayerProps = {
 	dpr?: number;
 	preview?: boolean;
 	settleMs?: number;
+	onRenderError?: () => void;
 	className?: string;
 	style?: CSSProperties;
 };
@@ -72,6 +73,7 @@ export function AgenteroRenderLayer({
 	dpr: dprOverride,
 	preview = false,
 	settleMs = 0,
+	onRenderError,
 	className,
 	style,
 }: AgenteroRenderLayerProps) {
@@ -201,19 +203,25 @@ export function AgenteroRenderLayer({
 		});
 		let settled = false;
 		let cancelled = false;
-		task.wait((blob) => {
-			settled = true;
-			if (cancelled || documents.getDocument(documentId) !== loadedDocument)
-				return;
-			const next = {
-				scope: documents,
-				documentId,
-				key: renderKey,
-				bitmap: createPageBitmap(blob),
-			};
-			bitmapCache.store(next, pageIndex);
-			setImage({ ...next, pageIndex });
-		}, ignore);
+		task.wait(
+			(blob) => {
+				settled = true;
+				if (cancelled || documents.getDocument(documentId) !== loadedDocument)
+					return;
+				const next = {
+					scope: documents,
+					documentId,
+					key: renderKey,
+					bitmap: createPageBitmap(blob),
+				};
+				bitmapCache.store(next, pageIndex);
+				setImage({ ...next, pageIndex });
+			},
+			() => {
+				settled = true;
+				if (!cancelled) onRenderError?.();
+			},
+		);
 		return () => {
 			cancelled = true;
 			if (settled) return;
@@ -235,6 +243,7 @@ export function AgenteroRenderLayer({
 		renderNow,
 		loadedDocument,
 		bitmapCache,
+		onRenderError,
 	]);
 
 	if (!displayedBitmap) return null;
@@ -244,6 +253,7 @@ export function AgenteroRenderLayer({
 			alt=""
 			aria-hidden="true"
 			draggable={false}
+			onError={onRenderError}
 			className={className}
 			style={{ width: "100%", height: "100%", ...style }}
 		/>

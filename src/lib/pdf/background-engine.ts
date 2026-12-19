@@ -3,7 +3,7 @@ import { logger } from "@/lib/core/logger";
 import { createPdfEngine, destroyPdfEngine, disposePdfEngine } from "./engine";
 
 /**
- * One shared PDF engine for work that is not a viewer: library cover
+ * Shared PDF engines for work that is not a viewer: library cover
  * thumbnails, citation scanning, layout analysis. The viewer keeps its own
  * engine so a background render can never delay a page the reader is waiting
  * for.
@@ -12,18 +12,30 @@ import { createPdfEngine, destroyPdfEngine, disposePdfEngine } from "./engine";
  * a short idle gap, so browsing a library does not leave a worker running.
  */
 const IDLE_MS = 15_000;
-let instance:
-	| {
-			pending: Promise<PdfEngine>;
-			holders: number;
-			idle?: ReturnType<typeof setTimeout>;
-	  }
-	| undefined;
+type EngineSlot = {
+	instance?: {
+		pending: Promise<PdfEngine>;
+		holders: number;
+		idle?: ReturnType<typeof setTimeout>;
+	};
+};
+const background: EngineSlot = {};
+// A stalled reflow build may discard its engine. Layout must keep its own
+// document alive until the registry has closed it, including on cancellation.
+const layout: EngineSlot = {};
 
-export async function acquireBackgroundPdfEngine(signal?: AbortSignal) {
+export function acquireBackgroundPdfEngine(signal?: AbortSignal) {
+	return acquireEngine(background, signal);
+}
+
+export function acquireLayoutPdfEngine(signal?: AbortSignal) {
+	return acquireEngine(layout, signal);
+}
+
+async function acquireEngine(slot: EngineSlot, signal?: AbortSignal) {
 	signal?.throwIfAborted();
-	instance ??= { pending: createPdfEngine(), holders: 0 };
-	const current = instance;
+	slot.instance ??= { pending: createPdfEngine(), holders: 0 };
+	const current = slot.instance;
 	clearTimeout(current.idle);
 	current.holders += 1;
 	let released = false;
@@ -31,10 +43,10 @@ export async function acquireBackgroundPdfEngine(signal?: AbortSignal) {
 		if (released) return;
 		released = true;
 		current.holders -= 1;
-		if (current.holders || instance !== current) return;
+		if (current.holders || slot.instance !== current) return;
 		current.idle = setTimeout(() => {
-			if (current.holders || instance !== current) return;
-			instance = undefined;
+			if (current.holders || slot.instance !== current) return;
+			slot.instance = undefined;
 			void current.pending.then((engine) => {
 				disposePdfEngine(engine);
 				logger.debug("pdf.background.engine released");
@@ -43,18 +55,18 @@ export async function acquireBackgroundPdfEngine(signal?: AbortSignal) {
 	};
 	try {
 		const engine = await current.pending.catch((error: unknown) => {
-			if (instance === current) instance = undefined;
+			if (slot.instance === current) slot.instance = undefined;
 			throw error;
 		});
 		signal?.throwIfAborted();
 		return {
 			engine,
 			release,
-			isCurrent: () => instance === current,
+			isCurrent: () => slot.instance === current,
 			discard: () => {
-				if (instance !== current) return;
+				if (slot.instance !== current) return;
 				clearTimeout(current.idle);
-				instance = undefined;
+				slot.instance = undefined;
 				destroyPdfEngine(engine);
 			},
 		};

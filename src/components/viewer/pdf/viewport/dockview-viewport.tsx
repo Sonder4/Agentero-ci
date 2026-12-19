@@ -166,6 +166,21 @@ export function DockviewViewport({
 				clientLeft: viewport.clientLeft,
 				clientTop: viewport.clientTop,
 			});
+			// The initial FitWidth has no previous layout to preserve. Only the
+			// first non-empty measurement should bypass the resize debounce.
+			if (
+				linuxPdf &&
+				viewport.clientWidth &&
+				viewport.clientHeight &&
+				viewportPlugin.provides().hasGate("zoom", documentId)
+			) {
+				const zoom = readingRef.current.zoomCapability?.forDocument(documentId);
+				if (zoom)
+					zoom.requestZoom(zoom.getState().zoomLevel, {
+						vx: viewport.clientWidth / 2,
+						vy: 0,
+					});
+			}
 		};
 		const resizeGate = createPdfViewportResizeGate({
 			commitResize,

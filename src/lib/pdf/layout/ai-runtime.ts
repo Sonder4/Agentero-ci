@@ -1,8 +1,13 @@
-import type { AiRuntime } from "@embedpdf/ai";
+import {
+	type AiRuntime,
+	type LayoutDetectionInput,
+	LayoutDetectionPipeline,
+} from "@embedpdf/ai";
 import { createAiRuntime } from "@embedpdf/ai/web";
 
-import { isTauri } from "@/lib/core/tauri";
+import { getPlatformOS, isMobileApp, isTauri } from "@/lib/core/tauri";
 import { layoutModelLocalUrl } from "@/lib/pdf/layout/model";
+import { createDetectionClient } from "./detection-client";
 
 /**
  * Shared browser AI runtime for EmbedPDF layout analysis.
@@ -31,6 +36,13 @@ export function getPdfAiRuntime(): AiRuntime {
 			cache: !isTauri(),
 			models,
 		});
+		const detection =
+			models &&
+			getPlatformOS() === "linux" &&
+			!isMobileApp() &&
+			typeof Worker !== "undefined"
+				? createDetectionClient(models["layout-detection"].url)
+				: null;
 		// Viewer unmount and the headless registry both call `runtime.destroy()`,
 		// which releases the ONNX session. A second in-flight layout job then
 		// fails with "cannot run inference. invalid session id". This runtime
@@ -38,6 +50,22 @@ export function getPdfAiRuntime(): AiRuntime {
 		runtime = new Proxy(shared, {
 			get(target, prop, receiver) {
 				if (prop === "destroy") return () => Promise.resolve();
+				if (detection) {
+					if (prop === "run")
+						return (
+							pipeline: Parameters<AiRuntime["run"]>[0],
+							input: unknown,
+						) =>
+							pipeline instanceof LayoutDetectionPipeline
+								? detection.run(input as LayoutDetectionInput)
+								: target.run(pipeline, input);
+					if (prop === "isModelLoaded")
+						return (id: string) =>
+							(id === "layout-detection" && detection.isLoaded()) ||
+							target.isModelLoaded(id);
+					if (prop === "getBackend")
+						return () => (detection.isLoaded() ? "wasm" : target.getBackend());
+				}
 				const value = Reflect.get(target, prop, receiver);
 				return typeof value === "function" ? value.bind(target) : value;
 			},

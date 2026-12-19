@@ -15,8 +15,9 @@ import {
 } from "@embedpdf/plugin-layout-analysis";
 import { RenderPluginPackage } from "@embedpdf/plugin-render";
 import { errorText } from "@/lib/core/error";
-
+import { getPlatformOS, isMobileApp } from "@/lib/core/tauri";
 import { findCanonicalPaperPdfPath, localFileToArrayBuffer } from "@/lib/paper";
+import { acquireLayoutPdfEngine } from "@/lib/pdf/background-engine";
 import { createPdfEngine } from "@/lib/pdf/engine";
 import { getPdfAiRuntime } from "@/lib/pdf/layout/ai-runtime";
 import {
@@ -118,7 +119,25 @@ export async function analyzePaperLayoutHeadless(opts: {
 	}
 	if (opts.signal?.aborted) throw new Error("cancelled");
 
-	const engine = await getHeadlessPdfEngine();
+	const lease =
+		getPlatformOS() === "linux" && !isMobileApp()
+			? await acquireLayoutPdfEngine(opts.signal)
+			: null;
+	try {
+		const engine = lease?.engine ?? (await getHeadlessPdfEngine());
+		return await analyzeDocument(engine, buffer, paperAbsPath, opts, existing);
+	} finally {
+		lease?.release();
+	}
+}
+
+async function analyzeDocument(
+	engine: PdfEngine,
+	buffer: ArrayBuffer,
+	paperAbsPath: string,
+	opts: Parameters<typeof analyzePaperLayoutHeadless>[0],
+	existing: Awaited<ReturnType<typeof readLayoutSidecar>>,
+): Promise<HeadlessLayoutResult> {
 	const documentId =
 		opts.documentId ?? `headless-layout-${Date.now().toString(36)}`;
 	const registry = new PluginRegistry(engine);

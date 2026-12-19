@@ -56,14 +56,14 @@ export async function createPdfEngine(
 	signal?: AbortSignal,
 ): Promise<PdfEngine> {
 	signal?.throwIfAborted();
-	const fontFallback = await loadSystemCjkFontFallback();
-	signal?.throwIfAborted();
+	const fonts = loadSystemCjkFontFallback();
 	if (workerEngineUsable) {
 		let worker: PdfEngine | undefined;
 		try {
-			const { createPdfiumEngine } = await import(
-				"@embedpdf/engines/pdfium-worker-engine"
-			);
+			const [{ createPdfiumEngine }, fontFallback] = await Promise.all([
+				import("@embedpdf/engines/pdfium-worker-engine"),
+				fonts,
+			]);
 			signal?.throwIfAborted();
 			const wasmUrl =
 				typeof document === "undefined"
@@ -82,9 +82,10 @@ export async function createPdfEngine(
 			});
 		}
 	}
-	const { createPdfiumEngine } = await import(
-		"@embedpdf/engines/pdfium-direct-engine"
-	);
+	const [{ createPdfiumEngine }, fontFallback] = await Promise.all([
+		import("@embedpdf/engines/pdfium-direct-engine"),
+		fonts,
+	]);
 	signal?.throwIfAborted();
 	const engine = await createPdfiumEngine(pdfiumWasmUrl, { fontFallback });
 	if (signal?.aborted) {

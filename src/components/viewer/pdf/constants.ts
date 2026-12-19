@@ -26,6 +26,18 @@ export function pdfTileDpr(): number {
 	return Math.min(dpr, PDF_TILE_DPR_CAP);
 }
 
+/** One bounded, full-density bitmap avoids queuing the first text behind
+ * both panes' previews. Large sheets and high zoom still need tiling. */
+export function fitsOpeningBitmap(
+	width: number,
+	height: number,
+	dpr: number,
+): boolean {
+	const w = Math.ceil(width * dpr);
+	const h = Math.ceil(height * dpr);
+	return w > 0 && h > 0 && w <= 4096 && h <= 4096 && w * h <= 3_200_000;
+}
+
 /**
  * A page must stay in view this long before glyph extraction is queued.
  * The raster, the tile, `getPageGeometry`, and `getPageTextRects` share one
