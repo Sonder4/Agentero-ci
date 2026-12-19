@@ -577,7 +577,7 @@ fn first_summary_line(md: &str, run: &RunRecord) -> String {
         .to_string()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::features::lab::machines::default_local_machine;
@@ -587,7 +587,6 @@ mod tests {
     // This exercises the POSIX tmux/nohup runner script. Windows CI only has
     // Git Bash's compatibility shell, which can terminate intermittently with
     // STATUS_SINGLE_STEP while the rest of the suite spawns processes.
-    #[cfg(unix)]
     #[tokio::test]
     async fn local_run_executes_logs_metrics_and_syncs_table() {
         let dir = tempfile::tempdir().unwrap();

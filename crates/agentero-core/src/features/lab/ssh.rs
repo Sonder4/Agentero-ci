@@ -4,7 +4,6 @@ use super::machines::{GpuInfo, MachineConfig, MachineKind, MachineProbe};
 use crate::error::AppError;
 use crate::time::now_rfc3339_millis;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
@@ -65,6 +64,8 @@ fn expand_local_home(path: &str) -> String {
 
 #[cfg(unix)]
 fn control_socket_path(machine: &MachineConfig) -> Option<PathBuf> {
+    use sha2::{Digest, Sha256};
+
     let dest = machine.ssh_host.as_deref()?;
     let dir = std::env::temp_dir().join("agentero-ssh");
     let _ = std::fs::create_dir_all(&dir);
