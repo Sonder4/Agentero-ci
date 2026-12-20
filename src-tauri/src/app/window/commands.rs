@@ -40,7 +40,8 @@ const GEMINI_URL: &str = "https://gemini.google.com/app";
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 const CHATGPT_QUERY_MAX_BYTES: usize = 32 * 1024;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-static CHATGPT_WEBVIEW_OPEN_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(super) static CHATGPT_WEBVIEW_OPEN_LOCK: tokio::sync::Mutex<()> =
+    tokio::sync::Mutex::const_new(());
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 static CHATGPT_RESUME_URL: std::sync::Mutex<Option<Url>> = std::sync::Mutex::new(None);
 
@@ -54,8 +55,8 @@ pub struct ChatGptSidebarBounds {
     height: f64,
 }
 
-/// Web chat site shown in the right rail. All sites share Agentero's WebView2
-/// profile and proxy snapshot; each keeps its own child WebView so switching
+/// Web chat site shown in the right rail. All sites share Agentero's persistent WebView
+/// environment and proxy snapshot; each keeps its own child WebView so switching
 /// sites preserves the other pages. None of the labels is in a Tauri
 /// capability, so the remote pages have no Agentero IPC.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -71,7 +72,7 @@ pub enum ChatSidebarSite {
 impl ChatSidebarSite {
     const ALL: [Self; 3] = [Self::Chatgpt, Self::Claude, Self::Gemini];
 
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Self::Chatgpt => CHATGPT_SIDEBAR_WEBVIEW_LABEL,
             Self::Claude => "claude-sidebar",
@@ -284,7 +285,7 @@ pub async fn window_new(app: AppHandle) -> Result<(), String> {
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 /// Open, position, and focus a web chat child WebView (ChatGPT by default,
 /// Claude or Gemini by `site`) embedded in Agentero's right rail; the other
-/// sites are hidden but keep their pages. The child reuses the main window's persistent WebView2
+/// sites are hidden but keep their pages. The child reuses the main window's persistent WebView
 /// environment and proxy snapshot. Its webview label is absent from Tauri
 /// capabilities, so the remote origin has no Agentero IPC, Vault, or document
 /// access. A query navigates the child through ChatGPT Web's `?q=` entry point.
@@ -315,13 +316,19 @@ pub async fn chatgpt_sidebar_open(
             return Err(error);
         }
     };
+    // Cancel a probe as soon as the foreground request arrives. Repeat
+    // under the lock in case an intervening site switch hid this view.
+    #[cfg(target_os = "linux")]
+    super::chat_sidebar_lifecycle::show(site);
     let _guard = CHATGPT_WEBVIEW_OPEN_LOCK.lock().await;
+    #[cfg(target_os = "linux")]
+    super::chat_sidebar_lifecycle::show(site);
 
-    // One site is visible at a time; the others stay mounted with their pages.
+    // Each hidden site keeps its own page until it can be reclaimed.
     for other in ChatSidebarSite::ALL {
         if other != site {
             if let Some(webview) = app.get_webview(other.label()) {
-                let _ = webview.hide();
+                let _ = hide_chat_sidebar(&webview, other);
             }
         }
     }
@@ -351,6 +358,16 @@ pub async fn chatgpt_sidebar_open(
     let window = app
         .get_window("main")
         .ok_or_else(|| "main_window_missing".to_string())?;
+    #[cfg(target_os = "linux")]
+    let (instance, resume_url) = super::chat_sidebar_lifecycle::start_instance(site);
+    #[cfg(target_os = "linux")]
+    let restoring = !has_query && resume_url.is_some();
+    #[cfg(target_os = "linux")]
+    let url = if has_query {
+        url
+    } else {
+        resume_url.unwrap_or(url)
+    };
     let builder = app
         .state::<crate::core::webview::WebviewProxyConfig>()
         .apply_webview(WebviewBuilder::new(site.label(), WebviewUrl::External(url)))
@@ -365,6 +382,10 @@ pub async fn chatgpt_sidebar_open(
                 NewWindowResponse::Deny
             }
         });
+    #[cfg(target_os = "linux")]
+    let builder = builder
+        .initialization_script(super::chat_sidebar_lifecycle::initialization_script(site))
+        .on_page_load(move |_, _| super::chat_sidebar_lifecycle::navigated(site, instance));
     let webview = match window.add_child(builder, position, size) {
         Ok(webview) => webview,
         Err(error) => {
@@ -385,6 +406,14 @@ pub async fn chatgpt_sidebar_open(
     if site == ChatSidebarSite::Chatgpt {
         if let Ok(mut saved) = CHATGPT_RESUME_URL.lock() {
             *saved = None;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        super::chat_sidebar_lifecycle::watch_file_chooser(&webview, site, instance);
+        super::chat_sidebar_lifecycle::opened(site);
+        if restoring {
+            log::info!(target: "agentero::window", "chat sidebar restored site={}", site.label());
         }
     }
     op.finish_ok_extra(format!("site={} existing=false", site.label()));
@@ -424,6 +453,8 @@ pub async fn chatgpt_sidebar_attach_quote(
     if preview.len() > 1024 || quote.trim().is_empty() || quote.len() > 128 * 1024 {
         return Err("invalid_chatgpt_quote".into());
     }
+    #[cfg(target_os = "linux")]
+    let _pending = super::chat_sidebar_lifecycle::PendingAction::chatgpt().await;
     let webview = app
         .get_webview(CHATGPT_SIDEBAR_WEBVIEW_LABEL)
         .ok_or_else(|| "chatgpt_sidebar_unavailable".to_string())?;
@@ -550,7 +581,7 @@ pub(super) async fn eval_chatgpt_script<R: tauri::Runtime, T: serde::de::Deseria
 pub fn chatgpt_sidebar_hide(app: AppHandle) -> Result<(), String> {
     for site in ChatSidebarSite::ALL {
         if let Some(webview) = app.get_webview(site.label()) {
-            webview.hide().map_err(|error| error.to_string())?;
+            hide_chat_sidebar(&webview, site)?;
         }
     }
     Ok(())
@@ -560,37 +591,56 @@ pub fn chatgpt_sidebar_hide(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 #[specta::specta]
 pub async fn chatgpt_sidebar_suspend(app: AppHandle, caller: tauri::Webview) -> Result<(), String> {
-    if caller.label() != "main" {
-        return Err("chatgpt_sidebar_suspend_requires_main_window".into());
-    }
-    let _guard = CHATGPT_WEBVIEW_OPEN_LOCK.lock().await;
-    let Some(webview) = app.get_webview(CHATGPT_SIDEBAR_WEBVIEW_LABEL) else {
-        return Ok(());
-    };
-    let Ok(url) = webview.url() else {
-        return Ok(());
-    };
-    let Some(resume) = chatgpt_resume_url(&url) else {
-        return Ok(());
-    };
-    let Some(_page_action) = super::chatgpt_cli::try_lock_page() else {
-        return Ok(());
-    };
-    let script = include_str!("chatgpt-idle.js");
-    if eval_chatgpt_script::<_, bool>(&webview, script.into()).await != Some(true)
-        || webview.url().ok().as_ref() != Some(&url)
+    #[cfg(target_os = "linux")]
     {
-        return Ok(());
+        let _ = (app, caller);
+        Ok(())
     }
-    webview.close().map_err(|error| error.to_string())?;
-    *CHATGPT_RESUME_URL
-        .lock()
-        .map_err(|error| error.to_string())? = Some(resume);
-    log::info!(target: "agentero::window", "chatgpt sidebar suspended after idle timeout");
-    Ok(())
+    #[cfg(not(target_os = "linux"))]
+    {
+        if caller.label() != "main" {
+            return Err("chatgpt_sidebar_suspend_requires_main_window".into());
+        }
+        let _guard = CHATGPT_WEBVIEW_OPEN_LOCK.lock().await;
+        let Some(webview) = app.get_webview(CHATGPT_SIDEBAR_WEBVIEW_LABEL) else {
+            return Ok(());
+        };
+        let Ok(url) = webview.url() else {
+            return Ok(());
+        };
+        let Some(resume) = chatgpt_resume_url(&url) else {
+            return Ok(());
+        };
+        let Some(_page_action) = super::chatgpt_cli::try_lock_page() else {
+            return Ok(());
+        };
+        let script = include_str!("chatgpt-idle.js");
+        if eval_chatgpt_script::<_, bool>(&webview, script.into()).await != Some(true)
+            || webview.url().ok().as_ref() != Some(&url)
+        {
+            return Ok(());
+        }
+        webview.close().map_err(|error| error.to_string())?;
+        *CHATGPT_RESUME_URL
+            .lock()
+            .map_err(|error| error.to_string())? = Some(resume);
+        log::info!(target: "agentero::window", "chatgpt sidebar suspended after idle timeout");
+        Ok(())
+    }
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn hide_chat_sidebar(webview: &tauri::Webview, site: ChatSidebarSite) -> Result<(), String> {
+    webview.hide().map_err(|error| error.to_string())?;
+    #[cfg(target_os = "linux")]
+    super::chat_sidebar_lifecycle::hide(webview, site);
+    Ok(())
+}
+
+#[cfg(all(
+    not(any(target_os = "ios", target_os = "android")),
+    not(target_os = "linux")
+))]
 fn chatgpt_resume_url(url: &Url) -> Option<Url> {
     if url.origin().ascii_serialization() != "https://chatgpt.com" {
         return None;
@@ -612,6 +662,8 @@ fn chatgpt_resume_url(url: &Url) -> Option<Url> {
 #[specta::specta]
 pub fn chatgpt_sidebar_close(app: AppHandle) -> Result<(), String> {
     for site in ChatSidebarSite::ALL {
+        #[cfg(target_os = "linux")]
+        super::chat_sidebar_lifecycle::close(site);
         if let Some(webview) = app.get_webview(site.label()) {
             webview.close().map_err(|error| error.to_string())?;
         }

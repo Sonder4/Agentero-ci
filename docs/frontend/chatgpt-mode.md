@@ -1,6 +1,6 @@
 # ChatGPT Web 侧栏
 
-Agentero 在主窗口右侧栏内嵌一个 ChatGPT 子 WebView，加载 `https://chatgpt.com/`。它与 Agentero 使用同一个持久 WebView2 环境和 profile，账号登录、聊天历史和回复都由 ChatGPT Web 自身管理。Codex 面板继续服务 ACP Agent，ChatGPT 模式使用 ChatGPT 网页端。
+Agentero 在主窗口右侧栏内嵌一个 ChatGPT 子 WebView，加载 `https://chatgpt.com/`。它使用 Agentero 的持久网页配置，账号登录、聊天历史和回复都由 ChatGPT Web 自身管理。Codex 面板继续服务 ACP Agent，ChatGPT 模式使用 ChatGPT 网页端。
 
 ## 入口
 
@@ -14,16 +14,22 @@ Agentero 在主窗口右侧栏内嵌一个 ChatGPT 子 WebView，加载 `https:/
 
 ## Claude 与 Gemini
 
-右侧栏 Chat 面板顶部的图标切换 ChatGPT、Claude（`https://claude.ai/new`）和 Gemini（`https://gemini.google.com/app`），控件 ID 为 `chat.site.chatgpt` / `chat.site.claude` / `chat.site.gemini`，选择保存在 `agentero.chatSite.v1`。每个站点各有一个子 WebView（`chatgpt-sidebar`、`claude-sidebar`、`gemini-sidebar`），同一时间只显示一个，切换不丢失其他站点的页面。三者与 Agentero 共用同一个 WebView2 profile 和进程级代理快照，不单独配置代理；网络代理沿用「设置 → 网络」的全局设置，修改后仍需重启。
+右侧栏 Chat 面板顶部的图标切换 ChatGPT、Claude（`https://claude.ai/new`）和 Gemini（`https://gemini.google.com/app`），控件 ID 为 `chat.site.chatgpt` / `chat.site.claude` / `chat.site.gemini`，选择保存在 `agentero.chatSite.v1`。每个站点各有一个子 WebView（`chatgpt-sidebar`、`claude-sidebar`、`gemini-sidebar`），同一时间只显示一个。三者与 Agentero 共用持久网页配置和进程级代理快照，不单独配置代理；网络代理沿用「设置 → 网络」的全局设置，修改后仍需重启。
 
 PDF Ask 卡片的「在 Claude 中提问」「在 Gemini 中提问」改为在侧栏打开对应站点。Claude 通过 `?q=` 预填问题；Gemini 没有公开的预填参数，问题只复制到剪贴板。引用的「附加」按钮只在 ChatGPT 显示（上传脚本只适配 chatgpt.com），Claude 和 Gemini 用「复制引用」。三个子 WebView 都不在 Tauri capability 中，没有 Agentero IPC。
 
+## Linux 闲置回收
+
+切换站点、切到 Agent、收起侧栏或被模态窗口覆盖后，Linux 为每个隐藏站点独立计时。隐藏满两分钟且能确认页面安全时，Agentero 释放该站的 WebKitGTK 子 WebView。切回时在原有网页配置中重新打开已确认可恢复的对话或首页。站点的登录态由持久网页配置管理，新提问仍从原有提问入口打开。
+
+生成或等待回复、未发草稿、附件与上传、登录或弹窗、页面导航、以及 Agentero 正在处理的网页操作都会保留页面。状态未知时也会保留，并定期重查。需要核查实例是否实际释放或重建时，在 Host 日志查看对应站点的 `chat sidebar reclaimed` 和 `chat sidebar restored` 记录。
+
 ## 信任边界
 
-- 主窗口只创建一个 `chatgpt-sidebar` 子 WebView。切换到 Agent 或收起右栏时，前端保留 WebView 并隐藏它；再次打开 ChatGPT 时恢复原页面与当前对话。主窗口销毁时子 WebView 一并销毁。
+- 主窗口为每个站点最多创建一个子 WebView。主窗口销毁时子 WebView 一并销毁。
 - 从文档窗或 Agent / Annotations 功能窗触发的划词动作，会通过 Tauri 窗口事件交回主窗口，再在主窗口右侧栏打开。非主窗口不创建第二份 ChatGPT WebView，也不持有侧栏状态。
 - 前端用 `ResizeObserver` 和窗口 resize 事件测量右侧占位区，向 Host 发送 CSS 逻辑坐标。Host 用这些边界创建、定位和缩放子 WebView，页面本身仍然铺满整个侧栏。
-- 右侧栏切换使用 `agent` / `chatgpt` 两个 rail surface。Agent 面板与 ChatGPT 子 WebView 的状态都保留在各自 surface 中，切换不会重建 Agent 会话或丢失 ChatGPT 当前页面。
+- 右侧栏切换使用 `agent` / `chatgpt` 两个 rail surface。Agent 会话和网页各自管理状态，自动回收只处理上面列出的 Linux 网页子 WebView。
 - Tauri capability 以 `webviews` 精确匹配本地 Agentero WebView。`chatgpt-sidebar` 不在匹配列表中，因此远程页面没有 Agentero Tauri IPC、Vault 或文档访问能力。登录提供的 `https` / `about:blank` 弹窗由底层 WebView 原生创建，同样没有 Agentero capability。
 - 待附加引用保存在本次主窗口的内存。引用包含用户选中的文本或主动添加的网页摘录。本地文件使用文件名和可用的页码或行号，网页链接去除查询参数和片段。
 - 网页正文在用户点击时从当前 iframe 读取，排除隐藏区域、导航、表单和编辑区。Host 只在 `https://chatgpt.com` 当前输入区的通用文件选择器中加入内存生成的 Markdown，网页附件显示完成后才移除本地预览。摘录只通过纯文本写入卡片缩略图，卡片的上传、打开和移除都由 ChatGPT 管理。确认超时时保留引用，重试前可核对网页中的附件。

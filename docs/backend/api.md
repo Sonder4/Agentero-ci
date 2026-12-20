@@ -128,7 +128,7 @@ Host 通过 Tauri event 向前端推送事件。文件系统、任务和菜单�
 
 ### 2.7 调用方身份与子 WebView
 
-main 窗口会用 `Window::add_child` 挂载网页聊天侧栏（`chatgpt-sidebar` / `claude-sidebar` / `gemini-sidebar`）。挂载后（含隐藏状态，直到 `chatgpt_sidebar_close`）Tauri 不再把 main 视为 `WebviewWindow`：注入 `tauri::WebviewWindow` 的命令全部返回 `current webview is not a WebviewWindow`，`get_webview_window("main")` 返回 `None`，`webview_windows()` 不含 main。窗口与 WebView 按两种东西处理：
+main 窗口会用 `Window::add_child` 挂载网页聊天侧栏（`chatgpt-sidebar` / `claude-sidebar` / `gemini-sidebar`）。挂载期间（含隐藏状态，直到最后一个子 WebView 被关闭或在 Linux 闲置时回收）Tauri 不再把 main 视为 `WebviewWindow`：注入 `tauri::WebviewWindow` 的命令全部返回 `current webview is not a WebviewWindow`，`get_webview_window("main")` 返回 `None`，`webview_windows()` 不含 main。窗口与 WebView 按两种东西处理：
 
 | 用途 | 用法 |
 | --- | --- |

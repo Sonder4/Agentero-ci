@@ -1,6 +1,6 @@
 [package]
 name = "agentero-plugin-service"
-version = "0.16.25"
+version = "0.16.26"
 edition = "2021"
 publish = false
 

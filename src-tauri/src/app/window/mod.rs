@@ -1,5 +1,7 @@
 //! Desktop window helpers (new window, settings window).
 
+#[cfg(target_os = "linux")]
+mod chat_sidebar_lifecycle;
 #[cfg(all(
     feature = "desktop",
     not(any(target_os = "ios", target_os = "android"))

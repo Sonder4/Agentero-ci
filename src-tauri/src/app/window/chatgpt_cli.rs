@@ -11,6 +11,7 @@ const ORIGIN: &str = "https://chatgpt.com";
 const SCRIPT: &str = include_str!("chatgpt-cli.js");
 static PAGE_ACTION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+#[cfg(not(target_os = "linux"))]
 pub(super) fn try_lock_page() -> Option<tokio::sync::MutexGuard<'static, ()>> {
     PAGE_ACTION.try_lock().ok()
 }
@@ -97,6 +98,8 @@ async fn dispatch<R: Runtime>(
         .map_err(|_| "Another ChatGPT CLI action is running")?;
     let request: Value =
         serde_json::from_str(raw.ok_or("Missing ChatGPT action")?).map_err(|_| "Invalid action")?;
+    #[cfg(target_os = "linux")]
+    let _pending = super::chat_sidebar_lifecycle::PendingAction::chatgpt().await;
     let webview = app
         .get_webview(CHATGPT_SIDEBAR_WEBVIEW_LABEL)
         .ok_or("Open the ChatGPT sidebar first with agentero ui command chatgpt.open")?;
