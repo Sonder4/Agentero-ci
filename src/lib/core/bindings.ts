@@ -32,10 +32,16 @@ export const commands = {
 	zhihuAccessSecret?: string,
 	networkProxyEnabled?: boolean,
 	networkProxyUrl?: string,
+	/**
+	 *  Proxy used only by the embedded WebKitGTK/AI WebViews. It never
+	 *  changes the process HTTP client or the host system proxy.
+	 */
 	webkitProxyEnabled?: boolean,
 	webkitProxyUrl?: string,
+	/**  Optional per-site proxy for the Claude WebView profile. */
 	claudeProxyEnabled?: boolean,
 	claudeProxyUrl?: string,
+	/**  WebRTC policy for embedded AI WebViews. `disabled` is the safe default. */
 	webkitWebrtcPolicy?: string,
 	/**
 	 *  EZProxy/WebVPN prefix for paywalled PDF fallback, e.g.
@@ -919,7 +925,7 @@ export const commands = {
 	/**
 	 *  Open, position, and focus a web chat child WebView (ChatGPT by default,
 	 *  Claude or Gemini by `site`) embedded in Agentero's right rail; the other
-	 *  sites are hidden but keep their pages. The child reuses the main window's persistent WebView2
+	 *  sites are hidden but keep their pages. The child reuses the main window's persistent WebView
 	 *  environment and proxy snapshot. Its webview label is absent from Tauri
 	 *  capabilities, so the remote origin has no Agentero IPC, Vault, or document
 	 *  access. A query navigates the child through ChatGPT Web's `?q=` entry point.
@@ -2247,10 +2253,16 @@ export type AppSettings_Deserialize = {
 	zhihuAccessSecret?: string,
 	networkProxyEnabled?: boolean,
 	networkProxyUrl?: string,
+	/**
+	 *  Proxy used only by the embedded WebKitGTK/AI WebViews. It never
+	 *  changes the process HTTP client or the host system proxy.
+	 */
 	webkitProxyEnabled?: boolean,
 	webkitProxyUrl?: string,
+	/**  Optional per-site proxy for the Claude WebView profile. */
 	claudeProxyEnabled?: boolean,
 	claudeProxyUrl?: string,
+	/**  WebRTC policy for embedded AI WebViews. `disabled` is the safe default. */
 	webkitWebrtcPolicy?: string,
 	/**
 	 *  EZProxy/WebVPN prefix for paywalled PDF fallback, e.g.
@@ -2428,10 +2440,16 @@ export type AppSettings_Serialize = {
 	zhihuAccessSecret: string,
 	networkProxyEnabled: boolean,
 	networkProxyUrl: string,
+	/**
+	 *  Proxy used only by the embedded WebKitGTK/AI WebViews. It never
+	 *  changes the process HTTP client or the host system proxy.
+	 */
 	webkitProxyEnabled: boolean,
 	webkitProxyUrl: string,
+	/**  Optional per-site proxy for the Claude WebView profile. */
 	claudeProxyEnabled: boolean,
 	claudeProxyUrl: string,
+	/**  WebRTC policy for embedded AI WebViews. `disabled` is the safe default. */
 	webkitWebrtcPolicy: string,
 	/**
 	 *  EZProxy/WebVPN prefix for paywalled PDF fallback, e.g.
@@ -3205,9 +3223,9 @@ export type ChatImportExtractResult = {
 };
 
 /**
- *  Web chat site shown in the right rail. All sites share Agentero's WebView2
- *  profile and proxy snapshot; each keeps its own child WebView so switching
- *  sites preserves the other pages. None of the labels is in a Tauri
+ *  Web chat site shown in the right rail. Each site keeps its own child WebView
+ *  so switching sites preserves the other pages. When the Linux WebKit proxy is
+ *  enabled, each site receives an isolated persistent network profile. None of the labels is in a Tauri
  *  capability, so the remote pages have no Agentero IPC.
  */
 export type ChatSidebarSite = "chatgpt" | "claude" | "gemini";
