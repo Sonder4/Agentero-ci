@@ -105,7 +105,6 @@ function reflowSentenceGroups(
 export function ReflowPageOverlay({
 	items,
 	tints,
-	preview,
 	pageIndex,
 	renderDocumentId,
 	zoom,
@@ -119,7 +118,6 @@ export function ReflowPageOverlay({
 }: {
 	items: readonly LayoutTranslateItem[];
 	tints?: ReadonlyMap<string, ReadonlyMap<number, TranslateSentenceTint>>;
-	preview: string;
 	/** Source page index; the finished PDF keeps the same page order. */
 	pageIndex: number;
 	/** Finished translated PDF opened in the document manager. */
@@ -180,44 +178,14 @@ export function ReflowPageOverlay({
 	return (
 		<div className="pointer-events-none absolute inset-0">
 			<div className="absolute inset-0 isolate">
-				{/*
-				 * Static per-page raster stays as the streaming fallback. Once the
-				 * finished PDF is registered, the render layer sits on top and
-				 * re-rasterizes at the viewer zoom / device pixel ratio — the same
-				 * path the source page uses, instead of stretching a fixed image.
-				 */}
-				{preview ? (
-					<img
-						src={preview}
-						alt=""
-						draggable={false}
-						className={cn(
-							"absolute inset-0 h-full w-full",
-							tone === "dark" && PDF_PAGE_RASTER_DARK_CLASS,
-						)}
-					/>
-				) : null}
 				{renderDocumentId ? (
 					<div ref={renderRef} className="absolute inset-0">
-						{preview ? null : (
-							<AgenteroRenderLayer
-								pageRef={renderRef}
-								documentId={renderDocumentId}
-								pageIndex={pageIndex}
-								preview
-								className={cn(
-									"absolute inset-0",
-									tone === "dark" && PDF_PAGE_RASTER_DARK_CLASS,
-								)}
-							/>
-						)}
 						<AgenteroRenderLayer
 							key={renderDocumentId}
 							pageRef={renderRef}
 							documentId={renderDocumentId}
 							pageIndex={pageIndex}
 							scale={zoom}
-							settleMs={100}
 							className={cn(
 								"absolute inset-0",
 								tone === "dark" && PDF_PAGE_RASTER_DARK_CLASS,

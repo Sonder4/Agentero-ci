@@ -345,6 +345,26 @@ struct JobKey {
     fingerprint: String,
 }
 
+fn layout_translate_cache_key(params: Option<&serde_json::Value>) -> Option<&serde_json::Value> {
+    params.and_then(|value| value.get("cacheKey"))
+}
+
+/// A legacy translation job without a cache key remains joinable by a keyed
+/// request. Keyed jobs with different providers, languages or service keys are
+/// separate tasks and may be queued independently.
+fn same_layout_translate_task(
+    existing: Option<&serde_json::Value>,
+    requested: Option<&serde_json::Value>,
+) -> bool {
+    match (
+        layout_translate_cache_key(existing),
+        layout_translate_cache_key(requested),
+    ) {
+        (Some(existing), Some(requested)) => existing == requested,
+        _ => true,
+    }
+}
+
 #[derive(Debug, Default)]
 struct LaneQueues {
     focus: VecDeque<JobId>,
@@ -1126,6 +1146,7 @@ impl JobCenter {
                 job.kind == kind
                     && job.vault_path == vault_path
                     && job.paper_path.as_deref() == Some(paper_path.as_str())
+                    && same_layout_translate_task(job.params.as_ref(), params.as_ref())
                     && matches!(job.state, JobState::Queued | JobState::Running)
             }) {
                 return existing.snapshot();

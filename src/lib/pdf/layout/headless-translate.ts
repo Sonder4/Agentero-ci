@@ -98,6 +98,26 @@ function isCancelledError(error: unknown): boolean {
 	return errorText(error).toLowerCase().includes("cancel");
 }
 
+function cacheKeyFromJobParams(value: unknown): LayoutTranslateCacheKey | null {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+	const raw = (value as { cacheKey?: unknown }).cacheKey;
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+	const key = raw as Record<string, unknown>;
+	if (
+		typeof key.providerId !== "string" ||
+		typeof key.sourceLang !== "string" ||
+		typeof key.targetLang !== "string" ||
+		typeof key.serviceKey !== "string"
+	)
+		return null;
+	return {
+		providerId: key.providerId as LayoutTranslateCacheKey["providerId"],
+		sourceLang: key.sourceLang,
+		targetLang: key.targetLang,
+		serviceKey: key.serviceKey,
+	};
+}
+
 async function runLayoutTranslateExecutor(
 	ctx: TaskExecutorContext,
 ): Promise<void> {
@@ -159,6 +179,7 @@ async function runLayoutTranslateExecutor(
 			signal,
 			report: (args) => report(args),
 			force: ctx.force,
+			cacheKey: cacheKeyFromJobParams(ctx.params) ?? undefined,
 			isLive,
 			onItems: (key, items, layout) => publisher.publish(key, items, layout),
 		});
@@ -217,6 +238,7 @@ export async function translatePaperLayoutHeadless(opts: {
 	signal?: AbortSignal;
 	report: (args: TaskReportArgs) => Promise<void> | void;
 	force?: boolean;
+	cacheKey?: LayoutTranslateCacheKey;
 	/** Whether the Host still runs this job; checked before the final write. */
 	isLive?: () => Promise<boolean>;
 	onItems?: (
@@ -324,7 +346,7 @@ export async function translatePaperLayoutHeadless(opts: {
 		warnings: layout.source.completeness?.warnings ?? [],
 		pageCount: layout.source.completeness?.pageCount ?? null,
 	};
-	const cacheKey = currentLayoutTranslateCacheKey();
+	const cacheKey = opts.cacheKey ?? currentLayoutTranslateCacheKey();
 	logger.info("pdf.translate.executor.prepare", {
 		jobId: opts.jobId,
 		provider: cacheKey.providerId,

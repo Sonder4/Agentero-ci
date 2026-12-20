@@ -26,7 +26,7 @@ macro_rules! try_job_paper {
 
 /// Shared enqueue args for kinds that take no extra parameters
 /// (ParseRefs / LayoutAnalyze / DownloadAssets).
-#[derive(Debug, Deserialize, specta::Type)]
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct JobEnqueueArgs {
     pub vault_path: String,
@@ -35,6 +35,15 @@ pub struct JobEnqueueArgs {
     pub lane: Option<JobLane>,
     #[serde(default)]
     pub force: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct JobLayoutTranslateCacheKey {
+    pub provider_id: String,
+    pub source_lang: String,
+    pub target_lang: String,
+    pub service_key: String,
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -55,6 +64,9 @@ pub struct JobLayoutTranslateEnqueueArgs {
     /// keeps that job's name.
     #[serde(default)]
     pub purpose: Option<String>,
+    /// Stable translation identity shared by the viewer, JobCenter and sidecar.
+    #[serde(default)]
+    pub cache_key: Option<JobLayoutTranslateCacheKey>,
 }
 
 /// `layoutAnalyze` enqueue args. `auto_translate` asks the Host to queue a
@@ -480,8 +492,19 @@ pub async fn job_layout_translate_enqueue(
         Some("complete") => Some(serde_json::json!({ "purpose": "complete" })),
         _ => None,
     };
+    let params = match (purpose, args.cache_key) {
+        (Some(mut params), Some(cache_key)) => {
+            params["cacheKey"] = serde_json::to_value(cache_key).unwrap_or_default();
+            Some(params)
+        }
+        (Some(params), None) => Some(params),
+        (None, Some(cache_key)) => Some(serde_json::json!({
+            "cacheKey": cache_key,
+        })),
+        (None, None) => None,
+    };
     let (job, changed) =
-        enqueue_layout_translation(&center, vault, path, args.force, args.force_layout, purpose)
+        enqueue_layout_translation(&center, vault, path, args.force, args.force_layout, params)
             .await;
     for snapshot in changed {
         emit_job_changed(&app, snapshot);
@@ -520,6 +543,7 @@ async fn enqueue_layout_translation(
     } else if let Some(job) = active.into_iter().find(|job| {
         job.kind == JobKind::LayoutTranslate
             && matches!(job.state, JobState::Queued | JobState::Running)
+            && super::same_layout_translate_task(job.params.as_ref(), params.as_ref())
     }) {
         // Keep the active job's label. A later completion or full-document
         // request does not rename the translation that is already queued.

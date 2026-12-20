@@ -1134,18 +1134,15 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 		fitsOpeningBitmap(width, height, dpr);
 	const paperRaster = (
 		<div className="absolute inset-0 isolate">
-			{mode.translationOnly && !previewOnly ? null : (
-				<AgenteroRenderLayer
-					pageRef={pageShellRef}
-					documentId={docId}
-					pageIndex={pageIndex}
-					preview={!direct}
-					dpr={direct ? dpr : undefined}
-					onRenderError={direct ? fallbackToTiles : undefined}
-					className={pdfDark ? PDF_PAGE_RASTER_DARK_CLASS : undefined}
-					style={PAGE_LAYER_STYLE}
-				/>
-			)}
+			<AgenteroRenderLayer
+				pageRef={pageShellRef}
+				documentId={docId}
+				pageIndex={pageIndex}
+				dpr={direct ? dpr : undefined}
+				onRenderError={direct ? fallbackToTiles : undefined}
+				className={pdfDark ? PDF_PAGE_RASTER_DARK_CLASS : undefined}
+				style={PAGE_LAYER_STYLE}
+			/>
 			{previewOnly || direct ? null : (
 				<TilingLayer
 					documentId={docId}

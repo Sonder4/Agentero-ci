@@ -65,6 +65,7 @@ const options = (start = true) => {
 		vaultPath: "/vault",
 		paperPath: "papers/a",
 		start,
+		cacheKey,
 		signal: controller.signal,
 		onUpdate: vi.fn(),
 	};

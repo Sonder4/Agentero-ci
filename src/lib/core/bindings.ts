@@ -4588,6 +4588,13 @@ export type JobLayoutAnalyzeEnqueueArgs = {
 	autoTranslate?: boolean,
 };
 
+export type JobLayoutTranslateCacheKey = {
+	providerId: string,
+	sourceLang: string,
+	targetLang: string,
+	serviceKey: string,
+};
+
 export type JobLayoutTranslateClaimArgs = {
 	jobId: string,
 };
@@ -4608,6 +4615,8 @@ export type JobLayoutTranslateEnqueueArgs = {
 	 *  keeps that job's name.
 	 */
 	purpose?: string | null,
+	/**  Stable translation identity shared by the viewer, JobCenter and sidecar. */
+	cacheKey?: JobLayoutTranslateCacheKey | null,
 };
 
 export type JobListArgs = {

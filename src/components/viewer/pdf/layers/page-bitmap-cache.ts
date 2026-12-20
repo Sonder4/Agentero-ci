@@ -1,5 +1,5 @@
 const DEFAULT_PAGE_BITMAP_LIMIT = 24;
-const DEFAULT_PAGE_BITMAP_BYTES = 32 * 1024 * 1024;
+const DEFAULT_PAGE_BITMAP_BYTES = 64 * 1024 * 1024;
 
 export type PageBitmap = ReturnType<typeof createPageBitmap>;
 
@@ -94,4 +94,3 @@ export function createPageBitmapCache(
 }
 
 export const pageBitmapCache = createPageBitmapCache();
-export const pagePreviewCache = createPageBitmapCache(96, 48 * 1024 * 1024);

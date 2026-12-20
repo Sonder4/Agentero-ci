@@ -781,6 +781,7 @@ export function usePdfLayoutTranslate({
 					force,
 					forceLayout: reanalyzeLayout,
 					purpose: runScopeIds.length > 0 ? "complete" : undefined,
+					cacheKey: currentLayoutTranslateCacheKey(),
 					signal: ac.signal,
 					onJob(jobId) {
 						prepared = [];
@@ -1017,7 +1018,7 @@ export function usePdfLayoutTranslate({
 									// Paint first. A gesture may then queue only the missing
 									// blocks; this return still owns the no-request cache path.
 									if (
-										completePending &&
+										(completePending || restore) &&
 										hydration.pendingRequired > 0 &&
 										!ac.signal.aborted
 									) {

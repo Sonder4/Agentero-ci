@@ -341,9 +341,10 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 								: SpreadMode.None,
 			}),
 			createPluginRegistration(ScrollPluginPackage, {
-				// Manifest default (4) keeps ~8 off-screen pages mounted, and every
-				// mounted page re-renders whenever the scroller layout changes.
-				defaultBufferSize: translationOnly ? 1 : 2,
+				// Keep adjacent pages mounted so a fast scroll can paint their
+				// full-density raster immediately. The page bitmap cache bounds the
+				// retained image memory independently of the virtualized DOM.
+				defaultBufferSize: translationOnly ? 2 : 4,
 				defaultStrategy:
 					reading.pdfScrollStrategy === "horizontal"
 						? ScrollStrategy.Horizontal

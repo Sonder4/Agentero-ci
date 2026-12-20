@@ -44,6 +44,7 @@ import {
 	findCanonicalTab,
 	findNotesPaneForReplacement,
 	insertPlaceholderTab,
+	isReadingAuxiliaryPlacement,
 	loadPersistedTabs,
 	loadWindowVaultLayout,
 	panelPersistParams,
@@ -1104,6 +1105,20 @@ describe("flat workspace helpers", () => {
 			direction: "within",
 			referencePanelId: "notes-a",
 		});
+	});
+
+	it("keeps translation placement inside the NOTES column", () => {
+		const placement = {
+			direction: "within" as const,
+			referencePanelId: "notes-a",
+		};
+		expect(isReadingAuxiliaryPlacement(placement, "notes-a")).toBe(true);
+		expect(
+			isReadingAuxiliaryPlacement(
+				{ direction: "right", referencePanelId: "paper-a" },
+				"notes-a",
+			),
+		).toBe(false);
 	});
 
 	it("readingPairCloseIds pairs body→NOTES but not NOTES→body", () => {

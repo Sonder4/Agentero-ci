@@ -32,6 +32,31 @@ function isLive(job: JobSnapshot): boolean {
 	return job.state === "queued" || job.state === "running";
 }
 
+function jobCacheKey(
+	job: JobSnapshot,
+): Partial<LayoutTranslateCacheKey> | null {
+	const params = job.params;
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		return null;
+	const value = (params as { cacheKey?: unknown }).cacheKey;
+	if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+	return value as Partial<LayoutTranslateCacheKey>;
+}
+
+function sameJobCacheKey(
+	job: JobSnapshot,
+	expected: LayoutTranslateCacheKey,
+): boolean {
+	const actual = jobCacheKey(job);
+	return (
+		!actual ||
+		(actual.providerId === expected.providerId &&
+			actual.sourceLang === expected.sourceLang &&
+			actual.targetLang === expected.targetLang &&
+			actual.serviceKey === expected.serviceKey)
+	);
+}
+
 export function translationSnapshot(
 	job: JobSnapshot,
 ): TranslationSnapshot | null {
@@ -131,6 +156,7 @@ export async function observePaperTranslation(options: {
 	followFuture?: boolean;
 	force?: boolean;
 	forceLayout?: boolean;
+	cacheKey: LayoutTranslateCacheKey;
 	/** Gap-fill from the partial-translation action. Omitted for a full run. */
 	purpose?: "complete";
 	signal: AbortSignal;
@@ -147,6 +173,7 @@ export async function observePaperTranslation(options: {
 	const matches = (job: JobSnapshot) =>
 		job.kind === "layoutTranslate" &&
 		sameRelPaperPath(job.paperPath, options.paperPath) &&
+		sameJobCacheKey(job, options.cacheKey) &&
 		[job.vaultPath, job.vaultId].some(
 			(path) =>
 				path && normalizePath(path) === normalizePath(options.vaultPath),
@@ -200,6 +227,7 @@ export async function observePaperTranslation(options: {
 						force: options.force ?? false,
 						forceLayout: options.forceLayout ?? false,
 						purpose: options.purpose ?? null,
+						cacheKey: options.cacheKey,
 					}),
 				)
 			: (
