@@ -332,6 +332,16 @@
 			"label": "网络代理",
 			"systemDetected": "检测到系统代理（{{url}}）——开关关闭时将自动使用。"
 		},
+		"webkitProxy": {
+			"label": "内置 WebKit 代理",
+			"description": "只作用于 Agentero 内置 AI WebView，不会修改系统代理或其他应用。",
+			"claudeLabel": "Claude 专用代理",
+			"claudeDescription": "为 Claude 及其登录、上传等相关网站节点使用独立代理。",
+			"webrtcLabel": "WebRTC",
+			"webrtcDescription": "禁用内置 AI 页面中的 WebRTC，避免真实 UDP/IP 直接泄漏。",
+			"webrtcDisabled": "禁用（推荐）",
+			"webrtcAllow": "允许"
+		},
 		"institutionProxy": {
 			"label": "机构代理",
 			"cookieLabel": "代理 Cookie",

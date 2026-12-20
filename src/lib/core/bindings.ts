@@ -32,6 +32,11 @@ export const commands = {
 	zhihuAccessSecret?: string,
 	networkProxyEnabled?: boolean,
 	networkProxyUrl?: string,
+	webkitProxyEnabled?: boolean,
+	webkitProxyUrl?: string,
+	claudeProxyEnabled?: boolean,
+	claudeProxyUrl?: string,
+	webkitWebrtcPolicy?: string,
 	/**
 	 *  EZProxy/WebVPN prefix for paywalled PDF fallback, e.g.
 	 *  `https://webvpn.example.edu/login?url=`. Empty disables the layer.
@@ -2242,6 +2247,11 @@ export type AppSettings_Deserialize = {
 	zhihuAccessSecret?: string,
 	networkProxyEnabled?: boolean,
 	networkProxyUrl?: string,
+	webkitProxyEnabled?: boolean,
+	webkitProxyUrl?: string,
+	claudeProxyEnabled?: boolean,
+	claudeProxyUrl?: string,
+	webkitWebrtcPolicy?: string,
 	/**
 	 *  EZProxy/WebVPN prefix for paywalled PDF fallback, e.g.
 	 *  `https://webvpn.example.edu/login?url=`. Empty disables the layer.
@@ -2418,6 +2428,11 @@ export type AppSettings_Serialize = {
 	zhihuAccessSecret: string,
 	networkProxyEnabled: boolean,
 	networkProxyUrl: string,
+	webkitProxyEnabled: boolean,
+	webkitProxyUrl: string,
+	claudeProxyEnabled: boolean,
+	claudeProxyUrl: string,
+	webkitWebrtcPolicy: string,
 	/**
 	 *  EZProxy/WebVPN prefix for paywalled PDF fallback, e.g.
 	 *  `https://webvpn.example.edu/login?url=`. Empty disables the layer.

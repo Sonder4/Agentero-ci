@@ -112,6 +112,44 @@ fn webview_proxy_url(settings_store: &AppSettingsStore) -> Option<tauri::Url> {
     Some(url)
 }
 
+fn parse_webview_proxy_url(proxy: &str) -> Option<tauri::Url> {
+    let mut url = tauri::Url::parse(proxy.trim()).ok()?;
+    if url.scheme() == "socks5h" {
+        url.set_scheme("socks5").ok()?;
+    }
+    if !matches!(url.scheme(), "http" | "socks5")
+        || url.port().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    Some(url)
+}
+
+#[cfg(target_os = "linux")]
+fn update_webkit_proxy_config(
+    config: &crate::core::webview::WebviewProxyConfig,
+    settings: &agentero_core::settings_schema::AppSettings,
+) {
+    let webkit_proxy = settings
+        .webkit_proxy_enabled
+        .then(|| parse_webview_proxy_url(&settings.webkit_proxy_url))
+        .flatten();
+    let claude_proxy = settings
+        .claude_proxy_enabled
+        .then(|| parse_webview_proxy_url(&settings.claude_proxy_url))
+        .flatten();
+    let profile_dir = (webkit_proxy.is_some() || claude_proxy.is_some())
+        .then(|| crate::core::paths::agentero_data_dir().join("webkit-profiles"));
+    config.update_webkit(
+        webkit_proxy,
+        claude_proxy,
+        profile_dir,
+        settings.webkit_webrtc_policy == "allow",
+    );
+}
+
 fn migrate_legacy_agent_proxy(settings_store: &AppSettingsStore, agents: &AgentRegistry) {
     if settings_store.network_proxy_config().0 {
         return;
@@ -256,6 +294,10 @@ pub fn run() {
     #[cfg(not(windows))]
     let webview_proxy = None;
     let webview_proxy_config = crate::core::webview::WebviewProxyConfig::new(webview_proxy.clone());
+    #[cfg(target_os = "linux")]
+    if let Ok(snapshot) = settings_store.get() {
+        update_webkit_proxy_config(&webview_proxy_config, &snapshot.settings);
+    }
     #[cfg(not(target_os = "android"))]
     {
         builder = builder
@@ -460,6 +502,16 @@ pub fn run() {
                     .state::<AgentRegistry>()
                     .set_proxy(s.network_proxy_enabled, s.network_proxy_url.clone());
             });
+            #[cfg(target_os = "linux")]
+            {
+                let config = app
+                    .state::<crate::core::webview::WebviewProxyConfig>()
+                    .inner()
+                    .clone();
+                settings_store.subscribe(move |s| {
+                    update_webkit_proxy_config(&config, s);
+                });
+            }
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             {
                 let handle = app.handle().clone();

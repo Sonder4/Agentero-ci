@@ -405,6 +405,28 @@ function normalizePartial(
 	} else {
 		merged.networkProxyUrl = parsed.networkProxyUrl.trim();
 	}
+	if (typeof parsed.webkitProxyEnabled !== "boolean") {
+		merged.webkitProxyEnabled = DEFAULT_SETTINGS.webkitProxyEnabled;
+	}
+	if (typeof parsed.webkitProxyUrl !== "string") {
+		merged.webkitProxyUrl = DEFAULT_SETTINGS.webkitProxyUrl;
+	} else {
+		merged.webkitProxyUrl = parsed.webkitProxyUrl.trim();
+	}
+	if (typeof parsed.claudeProxyEnabled !== "boolean") {
+		merged.claudeProxyEnabled = DEFAULT_SETTINGS.claudeProxyEnabled;
+	}
+	if (typeof parsed.claudeProxyUrl !== "string") {
+		merged.claudeProxyUrl = DEFAULT_SETTINGS.claudeProxyUrl;
+	} else {
+		merged.claudeProxyUrl = parsed.claudeProxyUrl.trim();
+	}
+	if (
+		parsed.webkitWebrtcPolicy !== "disabled" &&
+		parsed.webkitWebrtcPolicy !== "allow"
+	) {
+		merged.webkitWebrtcPolicy = DEFAULT_SETTINGS.webkitWebrtcPolicy;
+	}
 	if (!isPaperTreeLabelMode(merged.paperTreeLabelMode)) {
 		merged.paperTreeLabelMode = DEFAULT_SETTINGS.paperTreeLabelMode;
 	}

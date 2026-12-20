@@ -333,6 +333,16 @@
 			"label": "Network proxy",
 			"systemDetected": "System proxy detected ({{url}}) — used automatically while this switch is off."
 		},
+		"webkitProxy": {
+			"label": "Embedded WebKit proxy",
+			"description": "Applies only to Agentero's embedded AI WebViews. It does not change the system proxy or other applications.",
+			"claudeLabel": "Claude proxy",
+			"claudeDescription": "Dedicated proxy for Claude and its related origins, including authentication and uploads.",
+			"webrtcLabel": "WebRTC",
+			"webrtcDescription": "Disable WebRTC in embedded AI pages to prevent direct UDP/IP leaks.",
+			"webrtcDisabled": "Disabled (recommended)",
+			"webrtcAllow": "Allow"
+		},
 		"institutionProxy": {
 			"label": "Institution proxy",
 			"cookieLabel": "Proxy cookie",

@@ -13,6 +13,7 @@ import {
 } from "@/components/settings/settings-layout";
 import type { SettingsHostContext } from "@/components/settings/types";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
 	Select,
 	SelectContent,
@@ -81,6 +82,12 @@ export function GeneralPane({
 	// login windows: paper import, integrations and MCP live on the computer.
 	const tablet = isTabletWorkspace();
 	const [proxyUrlDraft, setProxyUrlDraft] = useState(settings.networkProxyUrl);
+	const [webkitProxyUrlDraft, setWebkitProxyUrlDraft] = useState(
+		settings.webkitProxyUrl,
+	);
+	const [claudeProxyUrlDraft, setClaudeProxyUrlDraft] = useState(
+		settings.claudeProxyUrl,
+	);
 	const [easyScholarKeyDraft, setEasyScholarKeyDraft] = useState(
 		settings.easyScholarKey,
 	);
@@ -249,10 +256,14 @@ export function GeneralPane({
 
 	useEffect(() => {
 		setProxyUrlDraft(settings.networkProxyUrl);
+		setWebkitProxyUrlDraft(settings.webkitProxyUrl);
+		setClaudeProxyUrlDraft(settings.claudeProxyUrl);
 		setInstitutionProxyPrefixDraft(settings.institutionProxyPrefix);
 		setInstitutionProxyCookieDraft(settings.institutionProxyCookie);
 	}, [
 		settings.networkProxyUrl,
+		settings.webkitProxyUrl,
+		settings.claudeProxyUrl,
 		settings.institutionProxyPrefix,
 		settings.institutionProxyCookie,
 	]);
@@ -476,7 +487,6 @@ export function GeneralPane({
 					</>
 				)}
 			</SettingsGroup>
-
 			<SettingsSectionLabel className="mt-4">
 				{t("general.sections.keyboard")}
 			</SettingsSectionLabel>
@@ -693,6 +703,93 @@ export function GeneralPane({
 						patch({ networkProxyEnabled })
 					}
 				/>
+			</SettingsGroup>
+			<SettingsGroup>
+				<SettingsRow
+					label={t("general.webkitProxy.label")}
+					description={t("general.webkitProxy.description")}
+					htmlFor="webkit-proxy-enabled"
+				>
+					<div className="flex items-center gap-2">
+						<Input
+							value={webkitProxyUrlDraft}
+							onChange={(e) => setWebkitProxyUrlDraft(e.target.value)}
+							onBlur={() =>
+								patch({ webkitProxyUrl: webkitProxyUrlDraft.trim() })
+							}
+							placeholder="http://127.0.0.1:7890"
+							spellCheck={false}
+							autoComplete="off"
+							disabled={!settings.webkitProxyEnabled || !isTauri()}
+							className="h-8 w-48 text-xs"
+						/>
+						<Switch
+							id="webkit-proxy-enabled"
+							checked={settings.webkitProxyEnabled}
+							disabled={!isTauri()}
+							onCheckedChange={(webkitProxyEnabled) =>
+								patch({ webkitProxyEnabled })
+							}
+						/>
+					</div>
+				</SettingsRow>
+				<SettingsRow
+					label={t("general.webkitProxy.claudeLabel")}
+					description={t("general.webkitProxy.claudeDescription")}
+					htmlFor="claude-proxy-enabled"
+				>
+					<div className="flex items-center gap-2">
+						<Input
+							value={claudeProxyUrlDraft}
+							onChange={(e) => setClaudeProxyUrlDraft(e.target.value)}
+							onBlur={() =>
+								patch({ claudeProxyUrl: claudeProxyUrlDraft.trim() })
+							}
+							placeholder="http://127.0.0.1:7890"
+							spellCheck={false}
+							autoComplete="off"
+							disabled={!settings.claudeProxyEnabled || !isTauri()}
+							className="h-8 w-48 text-xs"
+						/>
+						<Switch
+							id="claude-proxy-enabled"
+							checked={settings.claudeProxyEnabled}
+							disabled={!isTauri()}
+							onCheckedChange={(claudeProxyEnabled) =>
+								patch({ claudeProxyEnabled })
+							}
+						/>
+					</div>
+				</SettingsRow>
+				<SettingsRow
+					label={t("general.webkitProxy.webrtcLabel")}
+					description={t("general.webkitProxy.webrtcDescription")}
+					htmlFor="webkit-webrtc-policy"
+				>
+					<Select
+						value={settings.webkitWebrtcPolicy}
+						onValueChange={(webkitWebrtcPolicy) =>
+							patch({
+								webkitWebrtcPolicy: webkitWebrtcPolicy as "disabled" | "allow",
+							})
+						}
+					>
+						<SelectTrigger
+							id="webkit-webrtc-policy"
+							className="h-8 w-48 text-xs"
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="disabled">
+								{t("general.webkitProxy.webrtcDisabled")}
+							</SelectItem>
+							<SelectItem value="allow">
+								{t("general.webkitProxy.webrtcAllow")}
+							</SelectItem>
+						</SelectContent>
+					</Select>
+				</SettingsRow>
 			</SettingsGroup>
 			{!tablet && (
 				<SettingsGroup>

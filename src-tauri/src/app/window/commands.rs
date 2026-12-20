@@ -55,9 +55,9 @@ pub struct ChatGptSidebarBounds {
     height: f64,
 }
 
-/// Web chat site shown in the right rail. All sites share Agentero's persistent WebView
-/// environment and proxy snapshot; each keeps its own child WebView so switching
-/// sites preserves the other pages. None of the labels is in a Tauri
+/// Web chat site shown in the right rail. Each site keeps its own child WebView
+/// so switching sites preserves the other pages. When the Linux WebKit proxy is
+/// enabled, each site receives an isolated persistent network profile. None of the labels is in a Tauri
 /// capability, so the remote pages have no Agentero IPC.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, specta::Type)]
@@ -335,6 +335,15 @@ pub async fn chatgpt_sidebar_open(
 
     if let Some(webview) = app.get_webview(site.label()) {
         position_chat_sidebar(&webview, position, size).await?;
+        #[cfg(target_os = "linux")]
+        {
+            let webrtc_enabled = app
+                .state::<crate::core::webview::WebviewProxyConfig>()
+                .webrtc_enabled();
+            let _ = webview.with_webview(move |platform| {
+                super::linux::configure_chat_sidebar_webview(&platform.inner(), webrtc_enabled);
+            });
+        }
         if has_query {
             webview.navigate(url).map_err(|error| error.to_string())?;
         }
@@ -370,7 +379,10 @@ pub async fn chatgpt_sidebar_open(
     };
     let builder = app
         .state::<crate::core::webview::WebviewProxyConfig>()
-        .apply_webview(WebviewBuilder::new(site.label(), WebviewUrl::External(url)))
+        .apply_chat_webview(
+            site.label(),
+            WebviewBuilder::new(site.label(), WebviewUrl::External(url)),
+        )
         // ChatGPT sign-in providers use window.open for OAuth. The default
         // popup path uses the same WebView environment and has no Agentero
         // capability. Restrict both paths to secure navigation.
@@ -393,6 +405,15 @@ pub async fn chatgpt_sidebar_open(
             return Err(error.to_string());
         }
     };
+    #[cfg(target_os = "linux")]
+    {
+        let webrtc_enabled = app
+            .state::<crate::core::webview::WebviewProxyConfig>()
+            .webrtc_enabled();
+        let _ = webview.with_webview(move |platform| {
+            super::linux::configure_chat_sidebar_webview(&platform.inner(), webrtc_enabled);
+        });
+    }
     #[cfg(target_os = "linux")]
     if let Err(error) = position_chat_sidebar(&webview, position, size).await {
         let _ = webview.close();

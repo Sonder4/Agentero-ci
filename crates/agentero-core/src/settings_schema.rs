@@ -105,6 +105,20 @@ pub struct AppSettings {
     pub network_proxy_enabled: bool,
     #[serde(default = "default_network_proxy_url")]
     pub network_proxy_url: String,
+    /// Proxy used only by the embedded WebKitGTK/AI WebViews. It never
+    /// changes the process HTTP client or the host system proxy.
+    #[serde(default)]
+    pub webkit_proxy_enabled: bool,
+    #[serde(default)]
+    pub webkit_proxy_url: String,
+    /// Optional per-site proxy for the Claude WebView profile.
+    #[serde(default)]
+    pub claude_proxy_enabled: bool,
+    #[serde(default)]
+    pub claude_proxy_url: String,
+    /// WebRTC policy for embedded AI WebViews. `disabled` is the safe default.
+    #[serde(default = "default_webkit_webrtc_policy")]
+    pub webkit_webrtc_policy: String,
     /// EZProxy/WebVPN prefix for paywalled PDF fallback, e.g.
     /// `https://webvpn.example.edu/login?url=`. Empty disables the layer.
     #[serde(default)]
@@ -615,6 +629,11 @@ impl Default for AppSettings {
             update_automatically: true,
             network_proxy_enabled: false,
             network_proxy_url: default_network_proxy_url(),
+            webkit_proxy_enabled: false,
+            webkit_proxy_url: String::new(),
+            claude_proxy_enabled: false,
+            claude_proxy_url: String::new(),
+            webkit_webrtc_policy: default_webkit_webrtc_policy(),
             institution_proxy_prefix: String::new(),
             institution_proxy_cookie: String::new(),
             institution_proxy_type: "auto".to_string(),
@@ -687,6 +706,10 @@ fn default_true() -> bool {
 #[doc(hidden)]
 pub fn default_network_proxy_url() -> String {
     DEFAULT_NETWORK_PROXY_URL.to_string()
+}
+#[doc(hidden)]
+pub fn default_webkit_webrtc_policy() -> String {
+    "disabled".to_string()
 }
 #[doc(hidden)]
 pub fn default_decision_provider() -> String {

@@ -10,6 +10,17 @@ pub(in crate::app) fn configure_sidebar_webview(view: &webkit2gtk::WebView) {
     }
 }
 
+pub(in crate::app) fn configure_chat_sidebar_webview(
+    view: &webkit2gtk::WebView,
+    enable_webrtc: bool,
+) {
+    use webkit2gtk::{SettingsExt, WebViewExt};
+    configure_sidebar_webview(view);
+    if let Some(settings) = WebViewExt::settings(view) {
+        settings.set_enable_webrtc(enable_webrtc);
+    }
+}
+
 pub(in crate::app) fn configure_main_webview(webview: &Webview) -> tauri::Result<()> {
     webview.with_webview(|platform| {
         let view = platform.inner();

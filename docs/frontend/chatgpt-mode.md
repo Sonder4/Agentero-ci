@@ -14,7 +14,7 @@ Agentero 在主窗口右侧栏内嵌一个 ChatGPT 子 WebView，加载 `https:/
 
 ## Claude 与 Gemini
 
-右侧栏 Chat 面板顶部的图标切换 ChatGPT、Claude（`https://claude.ai/new`）和 Gemini（`https://gemini.google.com/app`），控件 ID 为 `chat.site.chatgpt` / `chat.site.claude` / `chat.site.gemini`，选择保存在 `agentero.chatSite.v1`。每个站点各有一个子 WebView（`chatgpt-sidebar`、`claude-sidebar`、`gemini-sidebar`），同一时间只显示一个。三者与 Agentero 共用持久网页配置和进程级代理快照，不单独配置代理；网络代理沿用「设置 → 网络」的全局设置，修改后仍需重启。
+右侧栏 Chat 面板顶部的图标切换 ChatGPT、Claude（`https://claude.ai/new`）和 Gemini（`https://gemini.google.com/app`），控件 ID 为 `chat.site.chatgpt` / `chat.site.claude` / `chat.site.gemini`，选择保存在 `agentero.chatSite.v1`。每个站点各有一个子 WebView（`chatgpt-sidebar`、`claude-sidebar`、`gemini-sidebar`），同一时间只显示一个。Linux WebKitGTK 可在「设置 → 网络」配置独立的内置 WebKit 代理，Claude 还有单独代理覆盖项。启用后每个站点使用自己的持久 profile 和网络上下文，只影响 Agentero 内置页面，不改变系统代理或其他应用流量。
 
 PDF Ask 卡片的「在 Claude 中提问」「在 Gemini 中提问」改为在侧栏打开对应站点。Claude 通过 `?q=` 预填问题；Gemini 没有公开的预填参数，问题只复制到剪贴板。引用的「附加」按钮只在 ChatGPT 显示（上传脚本只适配 chatgpt.com），Claude 和 Gemini 用「复制引用」。三个子 WebView 都不在 Tauri capability 中，没有 Agentero IPC。
 

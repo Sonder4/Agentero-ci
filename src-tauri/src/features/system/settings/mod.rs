@@ -211,6 +211,16 @@ impl AppSettingsStore {
             settings.frontend_preferences = previous.frontend_preferences.clone();
         }
         normalize(&mut settings);
+        validate_webkit_proxy(
+            settings.webkit_proxy_enabled,
+            &settings.webkit_proxy_url,
+            "webkit_proxy_url",
+        )?;
+        validate_webkit_proxy(
+            settings.claude_proxy_enabled,
+            &settings.claude_proxy_url,
+            "claude_proxy_url",
+        )?;
         crate::core::http::configure_proxy(
             settings.network_proxy_enabled,
             &settings.network_proxy_url,
@@ -1050,6 +1060,13 @@ fn normalize(s: &mut AppSettings) {
     if s.network_proxy_url.is_empty() {
         s.network_proxy_url = default_network_proxy_url();
     }
+    s.webkit_proxy_url = s.webkit_proxy_url.trim().to_owned();
+    s.claude_proxy_url = s.claude_proxy_url.trim().to_owned();
+    s.webkit_webrtc_policy = if s.webkit_webrtc_policy.eq_ignore_ascii_case("allow") {
+        "allow".to_owned()
+    } else {
+        "disabled".to_owned()
+    };
     s.institution_proxy_prefix = s
         .institution_proxy_prefix
         .trim()
@@ -1268,6 +1285,28 @@ fn normalize(s: &mut AppSettings) {
     normalize_layout_provider_configs(&mut s.layout.provider_configs);
     s.dismissed_reminders =
         normalize_dismissed_reminders(std::mem::take(&mut s.dismissed_reminders));
+}
+
+fn validate_webkit_proxy(enabled: bool, raw: &str, field: &str) -> Result<(), AppError> {
+    if !enabled {
+        return Ok(());
+    }
+    let mut url = url::Url::parse(raw)
+        .map_err(|_| AppError::message(format!("{field} must be a valid proxy URL")))?;
+    if url.scheme() == "socks5h" {
+        url.set_scheme("socks5")
+            .map_err(|_| AppError::message(format!("{field} has an unsupported scheme")))?;
+    }
+    if !matches!(url.scheme(), "http" | "socks5")
+        || url.port().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(AppError::message(format!(
+            "{field} must be an unauthenticated http:// or socks5:// URL with a port"
+        )));
+    }
+    Ok(())
 }
 
 /// Known config-reminder ids; anything else is dropped so a hand-edited file

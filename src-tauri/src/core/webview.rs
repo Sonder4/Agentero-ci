@@ -9,6 +9,8 @@
 //! lookups. See `docs/backend/api.md`.
 
 use std::ops::Deref;
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
 
 use tauri::{
     ipc::{CommandArg, CommandItem, InvokeError},
@@ -89,19 +91,60 @@ impl<R: Runtime> specta::function::FunctionArg for AppWebview<R> {
 /// WebView, while retaining the existing persistent profile.
 #[derive(Clone, Default)]
 pub struct WebviewProxyConfig {
+    snapshot: Arc<RwLock<WebviewProxySnapshot>>,
+}
+
+#[derive(Clone, Default)]
+struct WebviewProxySnapshot {
     proxy_url: Option<Url>,
+    webkit_proxy_url: Option<Url>,
+    claude_proxy_url: Option<Url>,
+    webkit_profile_dir: Option<PathBuf>,
+    webrtc_enabled: bool,
 }
 
 impl WebviewProxyConfig {
     pub fn new(proxy_url: Option<Url>) -> Self {
-        Self { proxy_url }
+        Self {
+            snapshot: Arc::new(RwLock::new(WebviewProxySnapshot {
+                proxy_url,
+                ..WebviewProxySnapshot::default()
+            })),
+        }
+    }
+
+    pub fn update_webkit(
+        &self,
+        webkit_proxy_url: Option<Url>,
+        claude_proxy_url: Option<Url>,
+        profile_dir: Option<PathBuf>,
+        webrtc_enabled: bool,
+    ) {
+        if let Ok(mut snapshot) = self.snapshot.write() {
+            snapshot.webkit_proxy_url = webkit_proxy_url;
+            snapshot.claude_proxy_url = claude_proxy_url;
+            snapshot.webkit_profile_dir = profile_dir;
+            snapshot.webrtc_enabled = webrtc_enabled;
+        }
+    }
+
+    fn snapshot(&self) -> WebviewProxySnapshot {
+        self.snapshot
+            .read()
+            .map(|snapshot| snapshot.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn webrtc_enabled(&self) -> bool {
+        self.snapshot().webrtc_enabled
     }
 
     pub fn apply<'a, R: Runtime, M: Manager<R>>(
         &self,
         mut builder: WebviewWindowBuilder<'a, R, M>,
     ) -> WebviewWindowBuilder<'a, R, M> {
-        if let Some(proxy_url) = &self.proxy_url {
+        let snapshot = self.snapshot();
+        if let Some(proxy_url) = &snapshot.proxy_url {
             builder = builder.proxy_url(proxy_url.clone());
         }
         builder
@@ -109,8 +152,32 @@ impl WebviewProxyConfig {
 
     /// Apply the same snapshot to an embedded child WebView.
     pub fn apply_webview<R: Runtime>(&self, mut builder: WebviewBuilder<R>) -> WebviewBuilder<R> {
-        if let Some(proxy_url) = &self.proxy_url {
+        let snapshot = self.snapshot();
+        if let Some(proxy_url) = &snapshot.proxy_url {
             builder = builder.proxy_url(proxy_url.clone());
+        }
+        builder
+    }
+
+    /// Apply the Linux WebKitGTK-only profile for an embedded AI site. The
+    /// profile has its own WebKit network context, so its proxy cannot change
+    /// the main window, PDF viewer, system proxy or other applications.
+    pub fn apply_chat_webview<R: Runtime>(
+        &self,
+        label: &str,
+        mut builder: WebviewBuilder<R>,
+    ) -> WebviewBuilder<R> {
+        let snapshot = self.snapshot();
+        let proxy_url = if label == "claude-sidebar" {
+            snapshot.claude_proxy_url.or(snapshot.webkit_proxy_url)
+        } else {
+            snapshot.webkit_proxy_url
+        };
+        if let Some(proxy_url) = proxy_url {
+            builder = builder.proxy_url(proxy_url);
+        }
+        if let Some(profile_dir) = snapshot.webkit_profile_dir {
+            builder = builder.data_directory(profile_dir.join(label));
         }
         builder
     }

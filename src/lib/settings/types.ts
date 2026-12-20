@@ -211,6 +211,14 @@ export type AppSettings = {
 	/** Process-wide HTTP(S)/SOCKS proxy for Host requests and Agent traffic. */
 	networkProxyEnabled: boolean;
 	networkProxyUrl: string;
+	/** Proxy used only by embedded WebKitGTK/AI WebViews. */
+	webkitProxyEnabled: boolean;
+	webkitProxyUrl: string;
+	/** Per-profile proxy for the Claude WebView and its related origins. */
+	claudeProxyEnabled: boolean;
+	claudeProxyUrl: string;
+	/** `disabled` protects the real IP from WebRTC in embedded AI sites. */
+	webkitWebrtcPolicy: "disabled" | "allow";
 	updateChannel: "stable" | "beta";
 	updateAutomatically: boolean;
 	/**
