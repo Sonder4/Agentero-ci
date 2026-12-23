@@ -655,6 +655,8 @@ fn hide_chat_sidebar(webview: &tauri::Webview, site: ChatSidebarSite) -> Result<
     webview.hide().map_err(|error| error.to_string())?;
     #[cfg(target_os = "linux")]
     super::chat_sidebar_lifecycle::hide(webview, site);
+    #[cfg(not(target_os = "linux"))]
+    let _ = site;
     Ok(())
 }
 

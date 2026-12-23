@@ -112,6 +112,7 @@ fn webview_proxy_url(settings_store: &AppSettingsStore) -> Option<tauri::Url> {
     Some(url)
 }
 
+#[cfg(target_os = "linux")]
 fn parse_webview_proxy_url(proxy: &str) -> Option<tauri::Url> {
     let mut url = tauri::Url::parse(proxy.trim()).ok()?;
     if url.scheme() == "socks5h" {
