@@ -159,6 +159,8 @@ runs:
       env:
         TARGET: ${{ inputs.target }}
         CONFIG: ${{ steps.version.outputs.config }}
+        # The front-end build needs more than Node's default heap on the runner.
+        NODE_OPTIONS: --max-old-space-size=6144
       run: |
         set -euo pipefail
         pnpm tauri android build --apk --target "$TARGET" --config "$CONFIG"
