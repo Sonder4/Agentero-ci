@@ -203,8 +203,11 @@ runs:
           exit 1
         fi
         CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
-        DIGEST="$(printf '%s\n' "$CERTS" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+        # "Signer #1 certificate …" up to build-tools 36, "V2 Signer: certificate …"
+        # since 37. Two different certificates fail the check below.
+        DIGEST="$(printf '%s\n' "$CERTS" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)"
         if [[ ! "$DIGEST" =~ ^[0-9a-fA-F]{64}$ ]]; then
+          printf '%s\n' "$CERTS"
           echo "::error::Could not read the signing certificate digest"
           exit 1
         fi
