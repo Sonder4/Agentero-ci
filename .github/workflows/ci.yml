@@ -272,6 +272,12 @@ jobs:
   rust-windows:
     name: Rust windows (${{ matrix.task }})
     runs-on: windows-latest
+    env:
+      # The test tasks use the release profile only for its C library names (see
+      # below), not to test shipping settings. Whole-program LTO alone took 30
+      # minutes here and has run rustc out of memory.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     strategy:
       fail-fast: false
       matrix:
