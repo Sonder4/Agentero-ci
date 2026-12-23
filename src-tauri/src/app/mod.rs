@@ -456,7 +456,7 @@ pub fn run() {
         // Bundled ACP adapter tier (offline fallback): record the packaged
         // adapters root before any catalog scan / spawn path can consult it.
         crate::features::agent::registry::bundled::init(app.handle());
-        crate::features::agent::acp::launch::init_process_wrapper(app.handle());
+        crate::features::agent::acp::launch::init_process_wrapper();
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         app.state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
             .start(app.handle().clone());

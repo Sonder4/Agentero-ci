@@ -268,34 +268,27 @@ pub(crate) fn remove_managed_pdfium() {
 /// equality alone is not enough — the managed sidecar keeps its version while
 /// the app is rebuilt in place, which is how a same-version CLI that predates
 /// the mode survives — so every candidate must also answer the wrapper's probe.
-pub(crate) fn acp_wrap_exe<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+pub(crate) fn acp_wrap_exe() -> Option<PathBuf> {
     #[cfg(not(windows))]
     {
-        let _ = app;
         None
     }
     #[cfg(windows)]
     {
-        // Same order `turn_cli` prefers, but every candidate must actually be
-        // able to wrap. A sidecar can share this version and still be an older
-        // build: the managed copy is installed per version, and a dev
-        // `target/debug/cli` is staged by an earlier `tauri dev` run.
-        let mut candidates = Vec::new();
-        if let Some(path) = shipped_cli(app) {
-            candidates.push(path);
-        }
-        candidates.push(managed_cli_binary());
-        #[cfg(debug_assertions)]
-        if let Some(path) = std::env::current_exe()
+        // Desktop packages do not carry the CLI, so a release build only has
+        // the managed copy; a dev build may also have one beside the app.
+        let dev_build = std::env::current_exe()
             .ok()
-            .and_then(|exe| exe.parent().map(|dir| dir.join(BUNDLED_CLI_NAME)))
-        {
-            candidates.push(path);
-        }
-        candidates.into_iter().find(|path| {
-            probe_cli_version(path).is_some_and(|version| versions_equal(&version, &app_version()))
-                && probe_acp_wrap(path)
-        })
+            .filter(|_| cfg!(debug_assertions))
+            .and_then(|exe| exe.parent().map(|dir| dir.join(BUNDLED_CLI_NAME)));
+        [Some(managed_cli_binary()), dev_build]
+            .into_iter()
+            .flatten()
+            .find(|path| {
+                probe_cli_version(path)
+                    .is_some_and(|version| versions_equal(&version, &app_version()))
+                    && probe_acp_wrap(path)
+            })
     }
 }
 
