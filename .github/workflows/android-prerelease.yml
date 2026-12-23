@@ -17,7 +17,9 @@ permissions:
 
 concurrency:
   group: android-prerelease-${{ github.event.workflow_run.head_sha || github.sha }}
-  cancel-in-progress: true
+  # A build started by hand and the one after CI may meet. The later one waits,
+  # then finds the commit already published.
+  cancel-in-progress: false
 
 jobs:
   prerelease:
@@ -82,11 +84,12 @@ jobs:
         if: steps.freshness.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "Skipping ${TAG}: it has already been published."
+          PUBLISHED="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq "map(select((.tag_name | startswith(\"android-\")) and .target_commitish == \"${HEAD_SHA}\")) | .[0].tag_name // empty")"
+          if [[ -n "$PUBLISHED" ]]; then
+            echo "Skipping ${HEAD_SHA}: already published as ${PUBLISHED}."
             echo "released=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -124,7 +127,7 @@ jobs:
           fi
           NOTES="$RUNNER_TEMP/release-notes.md"
           cat > "$NOTES" <<EOF
-          Automatic Android prerelease built after CI passed on \`main\`.
+          Android prerelease built from \`main\`.
 
           - Commit: ${HEAD_SHA}
           - versionName: \`${VERSION_NAME}\`

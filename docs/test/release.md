@@ -88,9 +88,9 @@ CLI 压缩包内部包含名为 `agentero`（Windows 为 `agentero.exe`）的可
 
 ### Android 预发布与 Obtainium
 
-每次推送 `main` 且 CI 通过后，`.github/workflows/android-prerelease.yml` 会自动构建签名 APK，并在 Sonder4/Agentero-ci 发一个 GitHub 预发布版。需要手动重跑时，在 Actions 页对 `main` 运行 `workflow_dispatch`。
+每次推送 `main` 且 CI 通过后，`.github/workflows/android-prerelease.yml` 会自动构建签名 APK，并在 Sonder4/Agentero-ci 发一个 GitHub 预发布版。需要手动重跑时，在 Actions 页对 `main` 运行 `workflow_dispatch`；手动运行不等 CI，只用在代码已经测过的提交上。
 
-- **构建**：检出 CI 实际测过的提交（`workflow_run.head_sha`），用和 `release.yml` 相同的 composite action（`.github/actions/android-apk`）打 aarch64 APK。签名 secret 缺任何一个都会直接失败。keystore 只解码到 `$RUNNER_TEMP`。同一提交的运行可相互取消。构建前和发布前检查 `main`，发现分支已前进则跳过。已发布的同名预发布在重跑时跳过。
+- **构建**：检出 CI 实际测过的提交（`workflow_run.head_sha`），用和 `release.yml` 相同的 composite action（`.github/actions/android-apk`）打 aarch64 APK。签名 secret 缺任何一个都会直接失败。keystore 只解码到 `$RUNNER_TEMP`。同一提交的运行依次执行，这个提交已经发布过就跳过。构建前和发布前检查 `main`，发现分支已前进则跳过。
 - **版本号**：通过 `tauri android build --config` 传入，不修改 `tauri.conf.json`。
   - `versionCode` 使用生成构建配置时的 Unix 秒减去 `1767225600`（2026-01-01 UTC）。正式版和预发布版使用相同公式，结果必须大于首个手动 APK 的 `16002`，并低于 `2100000000`。版本码反映生成时间，同秒可能相同，发版草稿的发布时间也可能和构建顺序不同。需要覆盖更新时，使用签名一致且版本码更高的 APK。
   - 预发布的 `versionName = <version>-pre.<run_number>+<短提交号>`，正式版仍沿用 tag 上的版本号。
