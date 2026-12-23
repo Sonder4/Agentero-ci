@@ -147,12 +147,24 @@ CI 的 `agentero-tests` 任务运行 Host 与 `agentero-plugin-host` 测试，�
 
 `#[cfg(windows)]` 不会出现在 macOS job 里。`rust-windows`（`windows-latest`）跑同一组任务：quality（`cargo fmt --all --check` 与 `cargo clippy --workspace --all-targets -- -D warnings`）、`agentero-tests`、`cli-tests`。Windows 上 `tesseract-rs` 的 Debug `*d.lib` 和空 `eng.traineddata` 见 [CONTRIBUTING.md](https://github.com/poco-ai/agentero/blob/main/CONTRIBUTING.md)；测试任务因此使用 `--release`，让 CMake 产出并链接与 crate 匹配的库名。
 
-本地编译产物都在仓库根的 `target/`。根 `Cargo.toml` 的 dev profile 不给依赖生成调试信息，项目 crate 只保留行号（崩溃回溯仍有文件和行号）。全部依赖带完整调试信息时，Windows 上的 `target/debug` 曾涨到约 50GB。
+### 本地编译产物
+
+编译产物都在仓库根的 `target/`。根 `Cargo.toml` 的 dev profile 不生成调试信息：崩溃回溯仍有函数名，需要文件和行号时临时设 `CARGO_PROFILE_DEV_DEBUG=line-tables-only`。全部依赖带完整调试信息时，Windows 上的 `target/debug` 曾涨到约 50GB。
+
+Cargo 不会删除用不到的旧产物，下面几处改动是为了不让 `target/` 越积越大：
+
+- crate 版本固定为 `0.0.0`，应用版本由 `crates/app_version.rs` 在编译时从 `tauri.conf.json` 读入，代码里的 `env!("CARGO_PKG_VERSION")` 仍是应用版本。Cargo 会把 crate 版本算进产物文件名；以前每升一次版本，跑一遍构建、测试和 clippy 就多出约 7GB。新增要用版本号的 crate 时，在它的 `Cargo.toml` 写 `build = "../app_version.rs"`。
+- `Cargo.lock` 或编译器变化后，下一次 `pnpm tauri dev` / `build`（包括 `build-all.mjs`）先用 `cargo clean` 清掉项目 crate 的旧产物（`scripts/clean-stale-output.mjs`）；它们本来就要重编。只跑 cargo 命令时不会触发，需要时手动运行 `cargo clean --workspace`。
+- iOS 的静态库和 Android 的动态库只由 `crates/agentero-mobile` 生成，桌面构建不产出。手机一律用 `pnpm tauri android|ios` 构建；绕过它直接调用 Tauri CLI，会找不到原生库或用到上一次的旧库。
+- `agentero` 的 dev-dependencies 不启用正式依赖没有的 feature。`cargo build` 和 `cargo test` 的 feature 不同，Cargo 就会把依赖它的 crate 各存一份。
+- 构建脚本只在 `.env` 存在时监听它。监听一个不存在的文件，会让每条 cargo 命令都重编项目 crate。
+
+Linux 上从空目录跑完桌面构建、CLI、两组测试和 clippy，`target/debug` 约 12GB；rustc 给每个增量缓存保留最近两次，所以重编一轮后稳定在约 16GB。明显超过时先查是不是又有产物换了名字。想一次清空，运行 `pnpm clean`。
 
 想让后续编译都是增量编译：
 
 - 不要随手 `cargo clean` 或删除 `target/`，删掉后下一次是全量编译。
-- 尽量重复使用同一组命令。`pnpm tauri dev`、`cargo test -p <包>` 和提交钩子里的 `cargo clippy --workspace --all-targets` 选中的包和 feature 不同，依赖会按不同 feature 组合各编一份。每种组合第一次运行时编译，之后复用。
+- 尽量重复使用同一组命令。`pnpm tauri dev`、`cargo test -p <包>` 和提交钩子里的 `cargo clippy --workspace --all-targets` 选中的包和 feature 不同，依赖会按不同 feature 组合各编一份。每种组合第一次运行时编译，之后复用。把 `agentero` 和 `agentero-cli` 写进同一条 `cargo build` 也算新组合，会多存约 1.7GB，平时分开跑。
 - 本地不要用 `--release` 跑测试。release 是另一整套产物，只有 CI 的 Windows 测试任务需要它。
 - 暂存区含 `src-tauri/**/*.rs` 时，pre-commit 会运行 `cargo fmt --all` 与 workspace clippy。提交前先关闭 `pnpm tauri dev` 启动的应用：运行中的 sidecar 会被锁住（os error 32），钩子会因此失败。
 

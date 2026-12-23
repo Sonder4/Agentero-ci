@@ -61,6 +61,10 @@ PATH="$(dirname "$RUSTUP_CARGO"):$PATH" RUSTC="$RUSTUP_RUSTC" CARGO_TARGET_DIR=t
 The Rustup paths are intentional: this workstation also has a Homebrew Rust
 toolchain, and Cargo artifacts must not be shared across the two toolchains.
 
+`libagentero_lib.a` is linked by `crates/agentero-mobile`; the `agentero` crate
+itself is a plain Rust library. `pnpm tauri ios build|dev` selects the mobile
+crate through `scripts/tauri.mjs`, so always build with `pnpm tauri`.
+
 The mobile app requires iOS 15 or later and supports both iPhone and iPad. The
 camera permission is requested only after the user selects QR pairing. Pairing
 messages and Vault data are encrypted end to end; the Relay receives routing

@@ -115,7 +115,7 @@ jobs:
           export CXX_aarch64_linux_android="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang++"
           export AR_aarch64_linux_android="$TOOLCHAIN/bin/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang"
-          cargo check -p agentero --lib --target aarch64-linux-android
+          cargo check -p agentero -p agentero-mobile --lib --target aarch64-linux-android
 
   rust:
     name: Rust (${{ matrix.task }})

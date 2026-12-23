@@ -1,8 +1,7 @@
 [package]
 name = "agentero-core"
-# Keep in lockstep with the `agentero` / `agentero-cli` versions: `core::http`
-# bakes `CARGO_PKG_VERSION` into the product User-Agent string.
-version = "0.16.27"
+# The app version lives in src-tauri/tauri.conf.json; see crates/app_version.rs.
+version = "0.0.0"
 edition = "2021"
 description = "Tauri-independent foundations of Agentero (errors, fs, http, paths, sqlite, usage log)"
 authors = ["you"]

@@ -6,7 +6,11 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
+#[path = "../app_version.rs"]
+mod app_version;
+
 fn main() {
+    app_version::main();
     generate_onboarding_templates();
     generate_skill_templates();
     forward_oauth_client();
@@ -27,7 +31,12 @@ fn forward_oauth_client() {
     for key in KEYS {
         println!("cargo:rerun-if-env-changed={key}");
     }
-    println!("cargo:rerun-if-changed={}", dotenv.display());
+    // While a watched file is missing, cargo reruns this script and rebuilds the
+    // crate on every command. `scripts/clean-stale-output.mjs` handles a `.env`
+    // that is added later.
+    if dotenv.exists() {
+        println!("cargo:rerun-if-changed={}", dotenv.display());
+    }
     if KEYS.iter().all(|key| env::var(key).is_ok()) {
         return;
     }

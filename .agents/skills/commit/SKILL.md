@@ -16,7 +16,7 @@ description: >-
 3. 每组提交前检查相关文档：修改 UI、数据契约、发布流程或 Vault 语义时，把对应文档放入同一逻辑变更或单独的文档 commit。
 4. 每个 commit 只包含一个目的，使用符合 Conventional Commits 的标题，例如 `feat: ...`、`fix: ...`、`docs: ...`、`chore(release): bump version to ...`。
 5. 使用明确的文件路径或交互式 patch 精确暂存，避免把无关改动带入 commit；不要依赖 `git add .` 盲目提交。
-6. 每组提交前运行与该组风险匹配的最小验证；版本 bump 至少检查所有版本字段和 `Cargo.lock`，代码改动至少运行对应类型检查、测试或 lint。
+6. 每组提交前运行与该组风险匹配的最小验证；版本 bump 至少检查所有版本字段，代码改动至少运行对应类型检查、测试或 lint。
 7. 提交后检查 `git log` 和 `git status`，确认 commit 顺序、标题、内容归属和剩余未提交改动都正确。
 8. 默认只创建本地 commit，不 amend、rebase、创建 tag、push 或发布 Release；这些操作必须由用户明确要求。
 

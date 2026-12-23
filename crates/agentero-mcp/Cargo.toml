@@ -1,6 +1,8 @@
 [package]
 name = "agentero-mcp"
-version = "0.16.27"
+# The app version lives in src-tauri/tauri.conf.json; see crates/app_version.rs.
+version = "0.0.0"
+build = "../app_version.rs"
 edition = "2021"
 description = "Streamable HTTP MCP server shared by the Agentero desktop app and CLI"
 authors = ["you"]

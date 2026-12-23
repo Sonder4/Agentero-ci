@@ -20,22 +20,15 @@ description: >-
 3. 同步修改以下字段：
    - `package.json` 的 `version`。
    - `src-tauri/tauri.conf.json` 的 `version`。
-   - `src-tauri/Cargo.toml` 的 package `version`。
-   - `crates/agentero-core/Cargo.toml` 的 package `version`（`agentero_core::http` 用 `CARGO_PKG_VERSION` 拼 User-Agent，必须与主 crate 锁步）。
-   - `cli/Cargo.toml` 的 package `version`。
-   - `crates/agentero-mcp/Cargo.toml` 的 package `version`（MCP `Implementation` 用 `CARGO_PKG_VERSION` 对外报告服务版本，必须与主 crate 锁步）。
-   - `crates/agentero-bridge/Cargo.toml` 的 package `version`。
-   - `crates/agentero-plugin-service/Cargo.toml` 的 package `version`。
    - `src-tauri/ios-project.yml` 的 `CFBundleShortVersionString` 与 `CFBundleVersion`。
 
-   根 `Cargo.toml` 没有 `version` 或 `[workspace.package]`，每个 crate 各自写版本。以下 crate 版本独立，不跟着升：`crates/agentero-plugin-host`、`patches/`。`tablet/core` 随 Flutter 平板一起退役，不在 workspace 里，也不再单独 bump。
+   各 crate 的 `Cargo.toml` 固定为 `0.0.0`，由 `crates/app_version.rs` 在编译时读取 `tauri.conf.json`。`crates/agentero-plugin-host`、`patches/` 有独立版本，不跟着升。
 
    Android 不需要手动修改：`tauri android build` 会从 `tauri.conf.json` 的 `version` 重新生成 `src-tauri/gen/android/app/tauri.properties`（gitignored）中的 `versionName` 与 `versionCode`。
-4. 如果 Cargo manifest 版本变化，运行必要的 Cargo 元数据/检查命令并确认 `Cargo.lock` 没有保留旧的本地 package 版本。
-5. 检查版本字段全部等于目标版本，并检查 `agentero --version` 的来源仍然是 CLI package version。
-6. 检查 `AGENTS.md` 和 `docs/test/release.md` 中的发布规则仍与实现一致；只有规则变化时才修改文档，不要伪造版本说明或变更日志。
-7. 运行最小必要验证：`cargo metadata --no-deps --format-version 1`，以及适合当前环境的前端类型检查或构建检查。
-8. 输出修改文件、验证结果和下一步建议。除非用户明确要求，不创建 commit、tag、Release 或 push。
+4. 检查以上字段全部等于目标版本，并运行 `cargo run -p agentero-cli -- --version`，输出必须是目标版本。
+5. 检查 `AGENTS.md` 和 `docs/test/release.md` 中的发布规则仍与实现一致；只有规则变化时才修改文档，不要伪造版本说明或变更日志。
+6. 运行适合当前环境的前端类型检查或构建检查。
+7. 输出修改文件、验证结果和下一步建议。除非用户明确要求，不创建 commit、tag、Release 或 push。
 
 ## 发布前约束
 

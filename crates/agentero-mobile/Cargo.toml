@@ -1,0 +1,22 @@
+[package]
+name = "agentero-mobile"
+version = "0.0.0"
+edition = "2021"
+description = "Native library that the iOS and Android shells load"
+publish = false
+
+# iOS links the app as a static library and Android loads it as a shared one.
+# Declared on `agentero` itself, the two would also be built for every desktop
+# build: over 2 GB of unused output in target/debug, and every release
+# dependency compiled to both machine code and LTO bitcode.
+# `scripts/tauri.mjs` adds this crate to `tauri android|ios` builds.
+[lib]
+# Tauri looks for lib<name>.so / lib<name>.a under the `agentero` lib name.
+name = "agentero_lib"
+crate-type = ["staticlib", "cdylib"]
+test = false
+doctest = false
+doc = false
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+app = { package = "agentero", path = "../../src-tauri" }

@@ -6,11 +6,11 @@
 
 ## Agentero Desktop/CLI 版本发布
 
-桌面安装包由 Tauri 配置和 Rust package 版本决定，CLI 归档文件名由发布 tag 和 Rust target 决定。因此发布时不能只创建 `v*` tag，必须先同步版本并提交。
+应用版本以 `src-tauri/tauri.conf.json` 为准，桌面程序和 CLI 在编译时读取它（`crates/app_version.rs`）；CLI 归档文件名由发布 tag 和 Rust target 决定。因此发布时不能只创建 `v*` tag，必须先同步版本并提交。
 
 推荐流程：
 
-1. 执行 `/bump <version>`，同步检查 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`cli/Cargo.toml`、`crates/agentero-core/Cargo.toml`、`crates/agentero-mcp/Cargo.toml`、`crates/agentero-bridge/Cargo.toml`、`crates/agentero-plugin-service/Cargo.toml`、`src-tauri/ios-project.yml`（`CFBundleShortVersionString` 和 `CFBundleVersion`）和 `Cargo.lock`。`crates/agentero-plugin-host`、`patches/` 版本独立，不跟着升。`tablet/core` 随 Flutter 平板一起退役，不再单独 bump。
+1. 执行 `/bump <version>`，同步检查 `package.json`、`src-tauri/tauri.conf.json` 和 `src-tauri/ios-project.yml`（`CFBundleShortVersionString` 和 `CFBundleVersion`）。各 crate 的 `Cargo.toml` 固定为 `0.0.0`，不参与升级；`crates/agentero-plugin-host`、`patches/` 版本独立。`tablet/core` 随 Flutter 平板一起退役，不再单独 bump。
 2. 执行 `/commit`，将版本 bump 作为独立的 `chore(release): bump version to <version>` commit。
 3. 确认 tag `v<version>` 指向该版本 bump commit，且 tag 去掉 `v` 后与所有版本字段一致。
 4. 推送 tag，`.github/workflows/release.yml` 先复用 `ci.yml` 验证该 tag 对应的提交；所有检查通过后才创建 Draft Release 并构建 Tauri installers 和 CLI artifacts。验证失败时先修复并重新按版本流程发布，不会创建新的 Draft 或启动安装包构建。构建前确认 repository secret 已配齐：updater 签名（见下）与内置 provider 的 `AGENTERO_BUILTIN_API_KEY`（见 §内置 Provider 构建期注入）。
@@ -137,7 +137,7 @@ node scripts/build-all.mjs --platforms linux --dry-run
 node scripts/build-all.mjs --platforms linux
 ```
 
-首次打包需要联网下载依赖。脚本在当前 Linux 上调用 Tauri，使用独立的 `target/build-all-linux/`，并把 `.deb`、`.AppImage` 和包含 SHA-256 的 `manifest.json` 放入 `artifacts/latest/`。包的架构和系统库基线取决于打包环境。在较新的发行版上生成的安装包应优先在同一发行版或兼容环境使用。
+首次打包需要联网下载依赖。脚本在当前 Linux 上调用 Tauri，编译输出和 `pnpm tauri build` 共用 `target/release/`，并把 `.deb`、`.AppImage` 和包含 SHA-256 的 `manifest.json` 放入 `artifacts/latest/`。包的架构和系统库基线取决于打包环境。在较新的发行版上生成的安装包应优先在同一发行版或兼容环境使用。
 
 在同一架构的 Ubuntu 或 Debian 上安装 `.deb`：
 
@@ -188,7 +188,7 @@ pnpm tauri signer generate --password '<strong password>' --write-keys /secure/p
 
 - **key 绝不入库**：发布构建的 key 只以 GitHub Actions repository secret 形式存在，注入方式与 `POSTHOG_KEY` 同一套（见 [`../backend/telemetry.md`](../backend/telemetry.md) §开关语义）。不写进仓库、`tauri.conf.json`、workflow 文件或任何 Release 资产说明。仓库根 `.env` 已 gitignore，只作为本地验证的便利（见下条），同样不得提交或复制到任何被追踪的文件里。
 - **注入位置**：`release.yml` 的 `Build Tauri installers` 步骤（`tauri-apps/tauri-action@v1`）的 `env:` 块，紧邻已有的 `AGENTERO_POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}` 一行。secret 缺失时为空串，`option_env!` 把空串当未设置，构建不会失败——所以**漏配 secret 不会报错，只会静默产出一个没有内置 provider 的安装包**，验收时必须显式检查（见 [`release-checklist.md`](release-checklist.md) §0.2）。
-- **`.env` 与自动重编均已支持**：`src-tauri/build.rs` 的 `forward_build_env()` 为全部 `AGENTERO_BUILTIN_*` 发 `cargo:rerun-if-env-changed`，并在环境变量缺失时回退读仓库根 `.env`（gitignored）。本地验证内置路径既可 `AGENTERO_BUILTIN_API_KEY=<your-key> pnpm tauri dev`，也可写进 `.env`；显式环境变量优先。改值会触发重编，不会拿到上一次构建烤进去的旧值。
+- **`.env` 与自动重编均已支持**：`src-tauri/build.rs` 的 `forward_build_env()` 为全部 `AGENTERO_BUILTIN_*` 发 `cargo:rerun-if-env-changed`，并在环境变量缺失时回退读仓库根 `.env`（gitignored）。本地验证内置路径既可 `AGENTERO_BUILTIN_API_KEY=<your-key> pnpm tauri dev`，也可写进 `.env`；显式环境变量优先。改值会触发重编，不会拿到上一次构建烤进去的旧值。第一次新建 `.env` 后要用 `pnpm tauri` 启动或打包，或先运行 `cargo clean --workspace`；只跑 cargo 命令发现不了新文件。
 - **编译期语义的运维后果**：轮换**客户端侧** key 或改 model id 都需要发新版；网关侧轮换**上游** key 不需要发版。
 - **不要把它写成「安全」**：内嵌在已发布二进制里的 key 对拿到安装包的人仍然可提取（`strings`，或用户在自己机器上抓自己的流量）。网关（model 白名单、per-IP 限流、花费上限）限制的是损失面，不能阻止提取。对外文案与 Release notes 不应声称用户拿不到 key。
 

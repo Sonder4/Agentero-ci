@@ -462,6 +462,10 @@ pnpm ios:release:check
 pnpm tauri ios build
 ```
 
+手机加载的原生库（iOS 是静态库 `libagentero_lib.a`，Android 是动态库 `libagentero_lib.so`）由
+`crates/agentero-mobile` 链接，代码仍在 `src-tauri/`。`pnpm tauri android|ios build|dev|run` 经
+`scripts/tauri.mjs` 自动选中这个 crate，所以手机构建都要走 `pnpm tauri`。
+
 TestFlight 的签名、构建号和上传流程见
 [iOS TestFlight Release](../test/ios-testflight.md)。应用无账号、不需要演示登录页；
 审核侧填 **Sign-in required = No**，用 **App Review Notes** 说明如何与桌面端配对

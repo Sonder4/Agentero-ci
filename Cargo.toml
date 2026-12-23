@@ -1,5 +1,5 @@
 [workspace]
-members = ["src-tauri", "cli", "crates/agentero-core", "crates/agentero-bridge", "crates/agentero-mcp", "crates/agentero-plugin-host", "crates/agentero-plugin-service"]
+members = ["src-tauri", "cli", "crates/agentero-core", "crates/agentero-bridge", "crates/agentero-mcp", "crates/agentero-mobile", "crates/agentero-plugin-host", "crates/agentero-plugin-service"]
 exclude = ["patches/tesseract-rs"]
 resolver = "2"
 

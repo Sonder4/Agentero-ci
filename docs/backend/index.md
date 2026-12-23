@@ -28,6 +28,7 @@ crates/agentero-core/src/   # tauri 无关基座 + 数据域（agentero-core cra
   features/     # catalog、vault（tree/trash/rename/doctor）、wiki、import、
                 # zotero codec/io、scholar_api、pdf_parse、refs、feeds、
                 # translate、pdf locate/marks、lifecycle、open_request
+crates/agentero-mobile/     # iOS / Android 加载的原生库，只链接 src-tauri 的代码，桌面不编译内容
 src-tauri/src/
   app/          # run()、menu、logging、command 注册、open_request desktop 壳
   core/         # 桥接层：re-export agentero-core；app_handle 桥（TauriHostHooks）、telemetry、usage::commands

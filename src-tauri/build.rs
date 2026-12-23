@@ -2,7 +2,11 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
+#[path = "../crates/app_version.rs"]
+mod app_version;
+
 fn main() {
+    app_version::main();
     // Unit-test binaries link the full Tauri stack, which statically imports
     // `TaskDialogIndirect` — exported only by comctl32 v6. tauri-build's
     // manifest resource reaches bin targets only (`rustc-link-arg-bins`), so
@@ -60,7 +64,12 @@ fn forward_build_env() {
     for key in BUILD_ENV_KEYS {
         println!("cargo:rerun-if-env-changed={key}");
     }
-    println!("cargo:rerun-if-changed={}", dotenv.display());
+    // While a watched file is missing, cargo reruns this script and rebuilds the
+    // crate on every command. `scripts/clean-stale-output.mjs` handles a `.env`
+    // that is added later.
+    if dotenv.exists() {
+        println!("cargo:rerun-if-changed={}", dotenv.display());
+    }
     if BUILD_ENV_KEYS.iter().all(|key| env::var(key).is_ok()) {
         return;
     }

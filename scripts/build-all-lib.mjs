@@ -11,7 +11,7 @@
  *            --help  print this usage
  *
  * Rules (AGENTS.md「测试与验证」):
- * - Cargo uses CARGO_INCREMENTAL=0 and line tables.
+ * - Cargo uses CARGO_INCREMENTAL=0; profiles come from Cargo.toml.
  * - Finished packages go to artifacts/latest/ with version + commit in the name and a
  *   manifest.json. Only the newest set is kept; a failed build keeps the previous set.
  * - Cleanup only touches the build directories listed in CLEAN_ROOTS, never sources,
@@ -27,7 +27,8 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TARGET = path.join(ROOT, "target");
-const LINUX_TARGET = path.join(TARGET, "build-all-linux");
+// Only for the WSL build: Windows and Linux objects must not share a directory.
+const WSL_TARGET = path.join(TARGET, "build-all-linux");
 const PHONE_BUILD = path.join(ROOT, "src-tauri/gen/android/app/build");
 const ARTIFACTS = path.join(ROOT, "artifacts");
 const LATEST = path.join(ARTIFACTS, "latest");
@@ -41,8 +42,6 @@ const MIN_FREE_GB = 15;
 const BUILD_ENV = {
 	CARGO_TARGET_DIR: TARGET,
 	CARGO_INCREMENTAL: "0",
-	CARGO_PROFILE_RELEASE_DEBUG: "line-tables-only",
-	CARGO_PROFILE_DEV_DEBUG: "line-tables-only",
 	CARGO_TERM_COLOR: "never",
 	GRADLE_OPTS: [
 		process.env.GRADLE_OPTS,
@@ -112,8 +111,21 @@ const CLEAN_ITEMS = [
 
 // These directories can contain the only copy of an installer until publication succeeds.
 const PACKAGE_DIRS = {
-	windows: ["target/release/bundle", "artifacts/windows"],
-	linux: ["target/build-all-linux/release/bundle", "artifacts/linux"],
+	windows: [
+		"target/release/bundle/nsis",
+		"target/release/bundle/msi",
+		"artifacts/windows",
+	],
+	linux: [
+		"target/release/bundle/deb",
+		"target/release/bundle/appimage",
+		// Native Linux builds used this whole directory before they moved to
+		// target/release; with WSL its dependencies are still in use.
+		process.platform === "linux"
+			? "target/build-all-linux"
+			: "target/build-all-linux/release/bundle",
+		"artifacts/linux",
+	],
 	android: ["src-tauri/gen/android/app/build", "artifacts/android"],
 };
 
@@ -973,8 +985,8 @@ async function buildLinux(ctx) {
 	if (exists(mirror)) await fsp.rm(mirror, { recursive: true, force: false });
 	fs.mkdirSync(mirror, { recursive: true });
 	const mirrorWsl = winToWsl(mirror);
-	assertLocalPath(LINUX_TARGET);
-	const targetWsl = winToWsl(LINUX_TARGET);
+	assertLocalPath(WSL_TARGET);
+	const targetWsl = winToWsl(WSL_TARGET);
 	const { updater } = updaterEnv();
 	const config = updater
 		? ""
@@ -985,7 +997,7 @@ B="${mirrorWsl}"; mkdir -p "$B/src" "$B/out"
 find "$B/src" -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {} +
 tar -C "${winToWsl(ROOT)}" --null -T "${winToWsl(list)}" -cf - | tar -C "$B/src" -xf -
 cd "$B/src"
-export CARGO_TARGET_DIR="${targetWsl}" CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_DEV_DEBUG=line-tables-only
+export CARGO_TARGET_DIR="${targetWsl}" CARGO_INCREMENTAL=0
 pnpm install --frozen-lockfile
 pnpm tauri build --bundles deb,appimage ${config}
 rm -rf "$B/out"/*; cp "$CARGO_TARGET_DIR"/release/bundle/deb/*.deb "$CARGO_TARGET_DIR"/release/bundle/appimage/*.AppImage "$B/out"/
@@ -1024,10 +1036,9 @@ async function buildLinuxNative(ctx) {
 	];
 	if (!arch)
 		throw new Error(`linux: unsupported host architecture ${process.arch}`);
-	assertLocalPath(LINUX_TARGET);
 	const { env: signingEnv, updater } = updaterEnv();
 	const options = {
-		env: { ...signingEnv, CARGO_TARGET_DIR: LINUX_TARGET },
+		env: signingEnv,
 		logFile: ctx.log("linux"),
 	};
 	const install = await run("pnpm", ["install", "--frozen-lockfile"], options);
@@ -1048,7 +1059,7 @@ async function buildLinuxNative(ctx) {
 		["deb", ".deb", arch[0]],
 		["appimage", ".AppImage", arch[1]],
 	].map(([bundle, extension, targetArch]) => {
-		const dir = path.join(LINUX_TARGET, "release", "bundle", bundle);
+		const dir = path.join(TARGET, "release", "bundle", bundle);
 		const files = fs
 			.readdirSync(dir)
 			.filter(
