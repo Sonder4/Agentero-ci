@@ -132,13 +132,12 @@ type LayoutTranslateOverlayProps = {
 	) => void;
 };
 
-/** Only a matching display document or a full-page preview covers the source. */
+/** Only a matching display document covers the source page with translated pixels. */
 export function resolveReflowRaster(
 	items: LayoutTranslateOverlayProps["items"],
 	reflowDocumentId: LayoutTranslateOverlayProps["reflowDocumentId"],
 	reflowDocumentVersion: LayoutTranslateOverlayProps["reflowDocumentVersion"],
 ) {
-	const preview = items.find((item) => item.reflowPreview)?.reflowPreview;
 	const previewSources = items.find(
 		(item) => item.reflowPreviewSources,
 	)?.reflowPreviewSources;
@@ -146,9 +145,7 @@ export function resolveReflowRaster(
 		!previewSources ||
 		(reflowDocumentVersion && previewSources.has(reflowDocumentVersion));
 	const renderDocumentId = displayMatchesPreview ? reflowDocumentId : null;
-	return preview || renderDocumentId
-		? { preview: preview ?? "", renderDocumentId }
-		: null;
+	return renderDocumentId ? { renderDocumentId } : null;
 }
 
 const LINE_HEIGHT = 1.25;
@@ -1113,7 +1110,6 @@ export const LayoutTranslateOverlay = memo(function LayoutTranslateOverlay({
 					onHoverLink={onHoverLink}
 					tone={tone}
 					items={items}
-					preview={raster.preview}
 					pageIndex={pageIndex}
 					renderDocumentId={raster.renderDocumentId}
 					zoom={zoom}

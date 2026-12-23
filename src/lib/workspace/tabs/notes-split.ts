@@ -162,6 +162,16 @@ export function paperReadingPlacements(
 	return { paper: null, notes };
 }
 
+/** Reading-mode auxiliary panes must be siblings in the NOTES column. */
+export function isReadingAuxiliaryPlacement(
+	placement: OpenPlacement,
+	notesId: string,
+): boolean {
+	return (
+		placement?.direction === "within" && placement.referencePanelId === notesId
+	);
+}
+
 export function createNotesSplitPane(tab: DocTab): DocTab | null {
 	if (!tab.notesPath) return null;
 	return {

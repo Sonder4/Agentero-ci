@@ -14,16 +14,10 @@ import type { LayoutTranslateItem } from "@/lib/pdf/layout/types";
 import { reflowOutputVersion } from "@/lib/pdf/reflow/output-version";
 
 vi.mock("@/components/viewer/pdf/layers/reflow-page-overlay", () => ({
-	ReflowPageOverlay: ({
-		renderDocumentId,
-		preview,
-	}: {
-		renderDocumentId?: string;
-		preview: string;
-	}) =>
+	ReflowPageOverlay: ({ renderDocumentId }: { renderDocumentId?: string }) =>
 		createElement("div", {
 			"data-render-document": renderDocumentId,
-			"data-preview": preview,
+			"data-reflow-page": true,
 		}),
 }));
 
@@ -198,7 +192,7 @@ it("keeps the previous loaded display when a replacement fails", async () => {
 it.each([
 	"resolve",
 	"reject",
-] as const)("keeps new page previews above the old document while its replacement loads (%s)", async (outcome) => {
+] as const)("does not render a low-resolution replacement while the new document loads (%s)", async (outcome) => {
 	const { manager, loads } = fakeDocumentManager();
 	const oldOutput = new Uint8Array([1]);
 	const newOutput = new Uint8Array([2]);
@@ -244,10 +238,12 @@ it.each([
 		root?.render(createElement(Pages, { output: newOutput })),
 	);
 	const second = [...loads.keys()][1];
-	const renderedPages = () => [...container.querySelectorAll("[data-preview]")];
+	const renderedPages = () => [
+		...container.querySelectorAll("[data-reflow-page]"),
+	];
 	expect(
 		renderedPages().map((page) => page.getAttribute("data-render-document")),
-	).toEqual([first, null]);
+	).toEqual([first]);
 	await act(async () => {
 		if (outcome === "resolve") loads.get(second)?.resolve(pdfDocument(second));
 		else
@@ -257,5 +253,5 @@ it.each([
 	});
 	expect(
 		renderedPages().map((page) => page.getAttribute("data-render-document")),
-	).toEqual(outcome === "resolve" ? [second, second] : [first, null]);
+	).toEqual(outcome === "resolve" ? [second, second] : [first]);
 });

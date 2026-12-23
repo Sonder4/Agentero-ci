@@ -105,7 +105,10 @@ export const LAYOUT_TRANSLATE_SIDECAR_FILE = "layout-translate.json";
  * for a long paper); coalescing keeps crash-recovery progress while bounding
  * disk churn. See paper-pipeline-orchestration.md §8.1.
  */
-export const LAYOUT_TRANSLATE_WRITE_DEBOUNCE_MS = 500;
+// Persist progress frequently enough that closing the reader after a completed
+// block does not discard the latest cache. The Host writer is atomic and merges
+// concurrent page/document updates under its sidecar lock.
+export const LAYOUT_TRANSLATE_WRITE_DEBOUNCE_MS = 100;
 
 /** Pending debounced sidecar writes, keyed by paper folder. */
 const translateSidecarWriteTimers = new Map<

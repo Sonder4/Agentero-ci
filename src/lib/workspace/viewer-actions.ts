@@ -97,6 +97,7 @@ import {
 	openPaper,
 	openPath,
 	openTab,
+	openTabNotes,
 	openWritingFile,
 } from "./navigation";
 import {
@@ -109,6 +110,7 @@ import {
 	findPaperBodyForNotes,
 	insertPlaceholderTab,
 	isCanonicalView,
+	isReadingAuxiliaryPlacement,
 	patchTab,
 	tabIsPaperNoteDocument,
 	tabNotesEligible,
@@ -711,11 +713,46 @@ export function openTranslationTab(
 	const existing = tabs.find(
 		(t) => t.pane === "translation" && normalizePath(t.path) === paperKey,
 	);
+	const staleTranslations = tabs.filter(
+		(t) =>
+			t.pane === "translation" &&
+			normalizePath(t.path) === paperKey &&
+			t.id !== existing?.id,
+	);
+	if (staleTranslations.length > 0) {
+		for (const stale of staleTranslations) dockHandle()?.removePanel(stale.id);
+		const staleIds = new Set(staleTranslations.map((tab) => tab.id));
+		setTabs((prev) => prev.filter((tab) => !staleIds.has(tab.id)));
+	}
+	let notesPane = paperTab.notesPath
+		? findCanonicalTab(getTabs(), paperTab.notesPath)
+		: null;
+	if (!notesPane && paperTab.notesPath) {
+		// NOTES must establish the right reading column before the comparison pane
+		// is inserted. Creating translation first makes Dockview create a third
+		// column when the NOTES companion arrives afterwards.
+		openTabNotes(paperTab.id);
+		notesPane = findCanonicalTab(getTabs(), paperTab.notesPath);
+	}
 	if (existing) {
 		// Restored/reused translation tabs do not pass through the creation path;
 		// re-bind the two PDF documents every time the source opens translation.
 		registerScrollSyncPair(paperTabId, existing.id);
-		dockHandle()?.activatePanel(existing.id);
+		if (notesPane) {
+			// Normalize legacy layouts where translation was created before NOTES.
+			// removePanel is synchronized by DockWorkspace, so this preserves the
+			// tab while allowing openPanel to place it in the notes group.
+			dockHandle()?.removePanel(existing.id);
+			const placement = {
+				direction: "within" as const,
+				referencePanelId: notesPane.id,
+			};
+			if (!isReadingAuxiliaryPlacement(placement, notesPane.id))
+				throw new Error("Translation pane must stay in the NOTES column");
+			dockHandle()?.openPanel(existing, placement);
+		} else {
+			dockHandle()?.activatePanel(existing.id);
+		}
 		return;
 	}
 
@@ -748,13 +785,14 @@ export function openTranslationTab(
 		})();
 	}
 	setTabs((prev) => [...prev, translationPane]);
-	const notesPath = paperTab.notesPath;
-	const notesPane = notesPath ? findCanonicalTab(tabs, notesPath) : null;
 	if (notesPane) {
-		dockHandle()?.openPanel(translationPane, {
+		const placement = {
 			direction: "within",
 			referencePanelId: notesPane.id,
-		});
+		} as const;
+		if (!isReadingAuxiliaryPlacement(placement, notesPane.id))
+			throw new Error("Translation pane must stay in the NOTES column");
+		dockHandle()?.openPanel(translationPane, placement);
 	} else {
 		dockHandle()?.splitPanelRight(
 			translationPane,

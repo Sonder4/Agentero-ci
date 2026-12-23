@@ -898,10 +898,20 @@ export function openTabNotes(tabId: string): void {
 	if (dockHandle()?.isMaximizedPanel?.()) {
 		dockHandle()?.exitMaximizedPanel?.();
 	}
-	if (notesId && tabHasNotesSplit(getTabs(), target)) {
+	if (
+		notesId &&
+		tabHasNotesSplit(getTabs(), target) &&
+		dockHandle()?.canActivatePanel?.(notesId) === true
+	) {
 		cacheActiveTabBeforeDock(notesId);
 		dockHandle()?.activatePanel(notesId);
 		return;
+	}
+	if (notesId) {
+		// A restored layout can retain the tab in state after its Dockview panel
+		// disappeared. Reopen it through the normal placement path below instead
+		// of activating a panel that no longer exists.
+		setTabs((prev) => prev.filter((tab) => tab.id !== notesId));
 	}
 	const notesPane = createNotesSplitPane(target);
 	if (!notesPane) return;

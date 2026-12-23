@@ -5,7 +5,6 @@ import { useRenderCapability } from "@embedpdf/plugin-render/react";
 import {
 	type CSSProperties,
 	type RefObject,
-	useContext,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
@@ -16,12 +15,8 @@ import {
 	createPageBitmap,
 	type PageBitmap,
 	pageBitmapCache,
-	pagePreviewCache,
 } from "@/components/viewer/pdf/layers/page-bitmap-cache";
-import {
-	FastPdfScroll,
-	linuxPdf,
-} from "@/components/viewer/pdf/viewport/pdf-scroll-motion";
+import { linuxPdf } from "@/components/viewer/pdf/viewport/pdf-scroll-motion";
 
 type AgenteroRenderLayerProps = {
 	pageRef: RefObject<HTMLDivElement | null>;
@@ -29,8 +24,6 @@ type AgenteroRenderLayerProps = {
 	pageIndex: number;
 	scale?: number;
 	dpr?: number;
-	preview?: boolean;
-	settleMs?: number;
 	onRenderError?: () => void;
 	className?: string;
 	style?: CSSProperties;
@@ -42,12 +35,10 @@ export function PdfPageBitmapCacheLifecycle() {
 		if (!documents) return;
 		const unsubscribe = documents.onDocumentClosed((id) => {
 			pageBitmapCache.clear(documents, id);
-			pagePreviewCache.clear(documents, id);
 		});
 		return () => {
 			unsubscribe();
 			pageBitmapCache.clear(documents);
-			pagePreviewCache.clear(documents);
 		};
 	}, [documents]);
 	return null;
@@ -71,16 +62,13 @@ export function AgenteroRenderLayer({
 	pageIndex,
 	scale: scaleOverride,
 	dpr: dprOverride,
-	preview = false,
-	settleMs = 0,
 	onRenderError,
 	className,
 	style,
 }: AgenteroRenderLayerProps) {
 	const { provides: renderProvides } = useRenderCapability();
 	const { provides: documents } = useDocumentManagerCapability();
-	const fast = useContext(FastPdfScroll);
-	const bitmapCache = preview ? pagePreviewCache : pageBitmapCache;
+	const bitmapCache = pageBitmapCache;
 	const documentState = useDocumentState(documentId);
 	const [image, setImage] = useState<{
 		scope: object;
@@ -95,15 +83,13 @@ export function AgenteroRenderLayer({
 		return documentState.pageRefreshVersions[pageIndex] || 0;
 	}, [documentState, pageIndex]);
 	const actualScale = useMemo(() => {
-		if (preview) return linuxPdf ? 0.625 : 0.5;
 		if (scaleOverride !== undefined) return scaleOverride;
 		return documentState?.scale ?? 1;
-	}, [preview, scaleOverride, documentState?.scale]);
+	}, [scaleOverride, documentState?.scale]);
 	const actualDpr = useMemo(() => {
-		if (preview) return 1;
 		if (dprOverride !== undefined) return dprOverride;
 		return window.devicePixelRatio;
-	}, [preview, dprOverride]);
+	}, [dprOverride]);
 	const rotation = useMemo(
 		() => pdfPageRenderRotation(documentState, pageIndex),
 		[documentState, pageIndex],
@@ -120,7 +106,7 @@ export function AgenteroRenderLayer({
 		const cached =
 			documents && bitmapCache.get(documents, documentId, pageIndex);
 		setImage(cached ? { ...cached, pageIndex } : null);
-	}, [bitmapCache, documents, documentId, pageIndex]);
+	}, [documents, documentId, pageIndex]);
 
 	const displayedBitmap =
 		loadedDocument &&
@@ -138,9 +124,10 @@ export function AgenteroRenderLayer({
 		return release;
 	}, [displayedBitmap]);
 
-	// On Linux, keep the first screen ahead of offscreen PDFium work.
-	// Widen the preview window only during rapid motion.
-	const previewMargin = linuxPdf && !fast ? "15%" : "175%";
+	// Render full-density source pages before they enter the viewport. This keeps
+	// the next and previous pages ready without substituting a blurred preview
+	// while the reader is moving quickly.
+	const renderMargin = linuxPdf ? "100%" : "0px";
 	const [shouldRender, setShouldRender] = useState(false);
 	useEffect(() => {
 		const page = pageRef.current;
@@ -150,18 +137,10 @@ export function AgenteroRenderLayer({
 			return;
 		}
 		const viewport = page.closest("[data-pdf-viewport]");
-		const rootMargin = preview && viewport ? previewMargin : "0px";
-		let timer: number | undefined;
-		const waitForIdle = !linuxPdf && settleMs > 0;
+		const rootMargin = viewport ? renderMargin : "0px";
 		let intersects = false;
 		const update = () => {
-			window.clearTimeout(timer);
-			if (intersects && waitForIdle) {
-				setShouldRender(false);
-				timer = window.setTimeout(() => setShouldRender(true), settleMs);
-			} else {
-				setShouldRender(intersects);
-			}
+			setShouldRender(intersects);
 		};
 		const observer = new IntersectionObserver(
 			(entries) => {
@@ -171,16 +150,12 @@ export function AgenteroRenderLayer({
 			{ root: viewport, rootMargin },
 		);
 		observer.observe(page);
-		if (waitForIdle)
-			viewport?.addEventListener("scroll", update, { passive: true });
 		return () => {
-			if (waitForIdle) viewport?.removeEventListener("scroll", update);
-			window.clearTimeout(timer);
 			observer.disconnect();
 		};
-	}, [pageRef, preview, previewMargin, settleMs]);
+	}, [pageRef, renderMargin]);
 
-	const renderNow = shouldRender && (preview || !fast);
+	const renderNow = shouldRender;
 	const displayedKey = displayedBitmap ? image?.key : undefined;
 
 	useEffect(() => {
@@ -242,7 +217,6 @@ export function AgenteroRenderLayer({
 		displayedKey,
 		renderNow,
 		loadedDocument,
-		bitmapCache,
 		onRenderError,
 	]);
 

@@ -69,6 +69,7 @@ const io = vi.hoisted(() => ({
 	translateSidecar: null as LayoutTranslateSidecar | null,
 	sharedJob: null as JobSnapshot | null,
 	sharedSnapshot: null as TranslationSnapshot | null,
+	autoStartJob: false,
 	sharedGate: null as Deferred | null,
 	prepareGate: null as Deferred | null,
 	prepareTransform: null as
@@ -123,8 +124,13 @@ vi.mock("@/lib/pdf/layout/translation-job", () => ({
 		if (io.sharedGate) await io.sharedGate.promise;
 		if (io.sharedJob) observer.onJob?.(io.sharedJob.id);
 		if (observer.signal.aborted) return null;
-		if (!io.sharedJob)
+		if (!io.sharedJob) {
+			if (observer.start && io.autoStartJob) {
+				observer.onJob?.("auto-started");
+				return { jobId: "auto-started", dispose() {} };
+			}
 			return observer.start ? null : { jobId: null, dispose() {} };
+		}
 		observer.onUpdate(io.sharedJob, io.sharedSnapshot);
 		return { jobId: io.sharedJob.id, dispose() {} };
 	},
@@ -365,6 +371,7 @@ function resetIo() {
 	io.translateSidecar = null;
 	io.sharedJob = null;
 	io.sharedSnapshot = null;
+	io.autoStartJob = false;
 	io.sharedGate = null;
 	io.prepareGate = null;
 	io.prepareTransform = null;
@@ -613,42 +620,47 @@ it("opens a cached paper translation pane before its layout store is populated",
 	expect(io.reflowInput.length).toBe(2);
 });
 
-it("opens a partial paper cache with a warning and no automatic completion", async () => {
-	for (const translationPane of [false, true]) {
-		setCachedLayout([region(0), region(1)]);
-		setTranslateSidecar([entry(0, "Cached")]);
-		const h = await mountHarness({ vaultPath: "/vault", translationPane });
-		if (translationPane) await h.flush();
-		else await h.start();
-		expect(io.observers.map((observer) => observer.start)).toEqual(
-			translationPane ? [false] : [],
-		);
-		expect(io.runs.length).toBe(0);
-		expect(io.writes.length).toBe(0);
-		expect(h.view.layoutTranslateStatus).toBe("partial");
-		expect(io.reflowInput.map((it) => it.translated)).toEqual([
-			"Cached",
-			undefined,
-		]);
-		expect(h.partial.visible).toBe(true);
-		expect(h.partial.open).toBe(false);
-		expect(h.partial.pendingRequired).toBe(1);
-		await h.toggle(); // hide, then show the retained cache
-		expect(h.view.layoutTranslateItemsByPage.size).toBe(0);
-		await h.start();
-		expect(pageText(h, 0)).toBe("Cached");
-		setSharedItems("running", doneItem(0, "Cached"), runningItem(1));
-		await h.run(() => h.partial.onCompleteMissing());
-		await h.flush();
-		const starts = io.observers.filter((observer) => observer.start);
-		expect(starts).toHaveLength(1);
-		expect(starts[0].force).toBe(false);
-		expect(h.partial.open).toBe(false);
-		expect(h.view.layoutTranslatePageCounts?.total).toBe(1);
-		expect(io.runs.length).toBe(0);
-		await h.unmount();
-		resetIo();
-	}
+it("opens a partial paper cache in the main pane without starting a request", async () => {
+	setCachedLayout([region(0), region(1)]);
+	setTranslateSidecar([entry(0, "Cached")]);
+	const h = await mountHarness({ vaultPath: "/vault" });
+	await h.start();
+	expect(io.observers).toEqual([]);
+	expect(io.runs.length).toBe(0);
+	expect(h.view.layoutTranslateStatus).toBe("partial");
+	expect(io.reflowInput.map((it) => it.translated)).toEqual([
+		"Cached",
+		undefined,
+	]);
+	expect(h.partial.visible).toBe(true);
+	expect(h.partial.open).toBe(false);
+	expect(h.partial.pendingRequired).toBe(1);
+});
+
+it("reopens a partial paper cache and automatically resumes missing blocks", async () => {
+	setCachedLayout([region(0), region(1)]);
+	setTranslateSidecar([entry(0, "Cached")]);
+	io.autoStartJob = true;
+	const h = await mountHarness({
+		vaultPath: "/vault",
+		translationPane: true,
+	});
+	await h.flush();
+	expect(io.observers.map((observer) => observer.start)).toEqual([false, true]);
+	expect(io.observers.at(-1)?.force).toBe(false);
+	expect(io.runs.length).toBe(0);
+	expect(h.view.layoutTranslateRunning).toBe(true);
+	expect(io.reflowInput.map((it) => it.translated)).toEqual([
+		"Cached",
+		undefined,
+	]);
+	await h.publishShared(
+		sharedJob("succeeded"),
+		sharedSnapshot([doneItem(0, "Cached"), doneItem(1, "Resumed")]),
+	);
+	expect(h.view.layoutTranslateStatus).toBe("done");
+	expect(h.partial.visible).toBe(false);
+	expect(pageText(h, 1)).toBe("Resumed");
 });
 
 it("queues a paper when its sidecar does not match prepared source", async () => {
