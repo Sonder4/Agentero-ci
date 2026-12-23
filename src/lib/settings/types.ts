@@ -202,6 +202,10 @@ export type AppSettings = {
 	githubToken: string;
 	/** 知乎开放平台 Access Secret（内置「知乎」Agent 的直答 / 检索凭证）。 */
 	zhihuAccessSecret: string;
+	/** Relay server mobile access connects through (`host:port`); "" = not set. */
+	bridgeRelayEndpoint: string;
+	/** Key that relay asks this computer for. Masked on read like other keys. */
+	bridgeRelayAccessKey: string;
 	/** EZProxy/WebVPN prefix for paywalled PDF fallback ("" disables). */
 	institutionProxyPrefix: string;
 	/** Session cookie for institution proxy requests. */

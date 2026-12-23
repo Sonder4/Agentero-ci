@@ -18,7 +18,7 @@
 | 第 6 批 | oauth / google_drive / sync 存储层 | 严重 0、一般 5、建议 7 | 状态见各条 |
 | 第 7 批 | sync 存储层 | 严重 0、一般 9、建议 7 | 一般 ①-⑨ 已派 developer（排在 #57、#58、译文栏之后），建议项暂不处理 |
 | 第 8 批 | git 凭据、engine 恢复、bridge | 一般 4、建议 6 | 一般 ⑤⑥⑧ 已派 developer，⑨ 部分升级（第 10 批，已派 developer），建议项暂不处理 |
-| 第 9 批 | 第 8 批待确认项核实 + Relay | 一般 2、建议 1 | ⑪ 并入第 8 批 ⑤（已派 developer），⑫ 待用户决定，⑬ 暂不处理 |
+| 第 9 批 | 第 8 批待确认项核实 + Relay | 一般 2、建议 1 | ⑪ 并入第 8 批 ⑤（已派 developer），⑫ 已修复，⑬ 暂不处理 |
 | 第 10 批 | 第 9 批待确认项核实 + 移动端 RPC 幂等 | 建议 1 | ⑭ 已派平板 worker，⑨ 部分升级（见下） |
 | 第 11 批 | 第 10 批待确认项核实 | 一般 1 | ⑮ 已修（Bridge 不开放，未提交） |
 | 第 12 批 | 平板改动审查 + 第 11 批待确认项核实 | 一般 5、建议 3 | ⑯-⑳、㉒、㉓ 已派平板 worker，㉑ 待平板 worker 确认 |
@@ -418,7 +418,7 @@ exit 0。看到的部分全部通过：二进制单元测试 36、`cli_mvp` 22�
 | # | 级别 | 问题 | 位置 | 状态 |
 |---|---|---|---|---|
 | ⑪ | 一般 | 多条连接可以同时配对，pending 是全局的且没有上限 | `host.rs:502-507`、`:704-727`、`:234`、`:1376-1386` | 并入第 8 批 ⑤，已派 developer |
-| ⑫ | 一般 | Relay 不认证 server 角色，知道 serverId 就能顶掉 Host 的控制连接和数据通道。有 E2EE，所以只造成 DoS；Host 每 2 秒重连（`host.rs:536`），两边会互相顶掉。不违反文档（`bridge.md:161`）。补充（第 10 批，级别保持一般）：serverId 是 16 字节的 UUID v4（`identity.rs:42-45`），猜不到；但它长期固定，并且以明文出现在配对二维码或 URL（`protocol.rs:17-38`）、Relay 连接的查询参数（`:131`）和 Relay 日志（`relay.mjs:112`、`:153`）里，泄露一次就能一直把 Host 挤下线。建议提供「重置 serverId」入口。补充（第 11 批）：serverId 没有任何轮换入口（`identity.rs:190-205`；`bridge.md:44`；`mobile.md:5`）。如果要做重置入口，应当整体重置：同时换 serverId 和 Host 密钥，清空 `devices.json`，所有设备重新扫码 | `server/agentero-relay/relay.mjs:84-102`、`:106-113`、`:135-153`、`:176-188` | 待用户决定（要改 Relay 部署） |
+| ⑫ | 一般 | Relay 不认证 server 角色，知道 serverId 就能顶掉 Host 的控制连接和数据通道。有 E2EE，所以只造成 DoS；Host 每 2 秒重连（`host.rs:536`），两边会互相顶掉。不违反文档（`bridge.md:161`）。补充（第 10 批，级别保持一般）：serverId 是 16 字节的 UUID v4（`identity.rs:42-45`），猜不到；但它长期固定，并且以明文出现在配对二维码或 URL（`protocol.rs:17-38`）、Relay 连接的查询参数（`:131`）和 Relay 日志（`relay.mjs:112`、`:153`）里，泄露一次就能一直把 Host 挤下线。建议提供「重置 serverId」入口。补充（第 11 批）：serverId 没有任何轮换入口（`identity.rs:190-205`；`bridge.md:44`；`mobile.md:5`）。如果要做重置入口，应当整体重置：同时换 serverId 和 Host 密钥，清空 `devices.json`，所有设备重新扫码 | `server/agentero-relay/relay.mjs:84-102`、`:106-113`、`:135-153`、`:176-188` | 已修复（0.16.31）：Host 连接必须带访问密钥，只知道 serverId 不能再顶掉 Host。没有加重置 serverId 的入口 |
 | ⑬ | 建议 | client 连接数没有上限，也没有建连限速 | `relay.mjs:8`、`:58`、`:135-153` | 暂不处理 |
 
 ### 待确认

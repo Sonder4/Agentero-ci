@@ -16,7 +16,7 @@ use super::identity::BridgeClientIdentity;
 use super::identity::{verify_device_challenge, BridgeDeviceStore, BridgeIdentity};
 #[cfg(any(feature = "client", feature = "host", test))]
 use super::messages::DirectCandidate;
-use super::messages::{BridgeMessage, CandidateKind, PathKind, PathProbe};
+use super::messages::{BridgeMessage, CandidateKind, PathKind, PathProbe, SecretString};
 use super::SessionCipher;
 use crate::direct_network::{relay_dns, LanFirst};
 use agentero_core::error::AppError;
@@ -34,7 +34,7 @@ use iroh::endpoint::{
 use iroh::EndpointAddr;
 pub use iroh::EndpointId;
 use iroh::Watcher;
-use iroh::{Endpoint, RelayMode, RelayUrl, SecretKey, TransportAddr};
+use iroh::{Endpoint, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey, TransportAddr};
 use iroh_mdns_address_lookup::MdnsAddressLookup;
 use serde::{Deserialize, Serialize};
 #[cfg(any(feature = "host", test))]
@@ -43,14 +43,12 @@ use std::collections::{BTreeMap, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 #[cfg(any(feature = "host", test))]
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 #[cfg(feature = "client")]
 use std::time::Instant;
 use tokio::sync::mpsc;
 
-/// Configured self-hosted iroh relay endpoint.
-pub const DEFAULT_IROH_RELAY_URL: &str = "https://de.rune.ing:7843";
 /// ALPN of the direct Bridge stream. Bump the suffix on incompatible changes.
 pub const DIRECT_ALPN: &[u8] = b"agentero/bridge-direct/1";
 /// Whole probe round, from the first dial to the decision.
@@ -63,13 +61,16 @@ pub const MAX_UNACKED: usize = 1024;
 const KEEP_ALIVE: Duration = Duration::from_secs(2);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(8);
 
-#[cfg(any(feature = "host", test))]
-fn configured_relay_url() -> Result<RelayUrl, AppError> {
-    let value = std::env::var("AGENTERO_BRIDGE_IROH_RELAY_URL")
-        .unwrap_or_else(|_| DEFAULT_IROH_RELAY_URL.to_string());
-    value
+/// The iroh relay named by the WebSocket relay (Host) or by an offer (client).
+pub fn relay_config(url: &str, token: Option<&SecretString>) -> Result<RelayConfig, AppError> {
+    let url: RelayUrl = url
         .parse()
-        .map_err(|error| err("Invalid iroh relay URL", error))
+        .map_err(|error| err("Invalid iroh relay URL", error))?;
+    let config = RelayConfig::from(url);
+    Ok(match token {
+        Some(token) => config.with_auth_token(token.0.clone()),
+        None => config,
+    })
 }
 
 fn err(context: &str, error: impl std::fmt::Display) -> AppError {
@@ -124,22 +125,24 @@ fn transport_config() -> QuicTransportConfig {
     builder.build()
 }
 
-/// Binds an iroh endpoint with the configured private relay and given sockets.
+/// Binds an iroh endpoint on the given sockets. `relays` is `None` for a link
+/// that must stay off relays. A Host starts with an empty map and fills it once
+/// it knows its relay (see `DirectHost::set_relay`).
 pub async fn bind_endpoint(
     secret: SecretKey,
     v4: Option<SocketAddr>,
     v6: Option<SocketAddr>,
-    relay_url: Option<RelayUrl>,
+    relays: Option<RelayMap>,
     advertise: bool,
 ) -> Result<Endpoint, AppError> {
     async fn attempt(
         secret: SecretKey,
         addrs: &[SocketAddr],
-        relay_url: Option<RelayUrl>,
+        relays: Option<RelayMap>,
         advertise: bool,
     ) -> Result<Endpoint, AppError> {
-        let dns = relay_url.as_ref().and_then(relay_dns);
-        let relay_mode = relay_url.map_or(RelayMode::Disabled, |url| RelayMode::custom([url]));
+        let dns = relays.is_some().then(relay_dns);
+        let relay_mode = relays.map_or(RelayMode::Disabled, RelayMode::Custom);
         let mut builder = Endpoint::builder(presets::Minimal)
             .relay_mode(relay_mode)
             .clear_address_lookup()
@@ -177,14 +180,14 @@ pub async fn bind_endpoint(
         Ok(endpoint)
     }
     let all: Vec<SocketAddr> = v4.into_iter().chain(v6).collect();
-    match attempt(secret.clone(), &all, relay_url.clone(), advertise).await {
+    match attempt(secret.clone(), &all, relays.clone(), advertise).await {
         Ok(endpoint) => Ok(endpoint),
         Err(error) if v4.is_some() && v6.is_some() => {
             log::debug!("bridge direct: dual-stack bind failed ({error}); retrying IPv4 only");
             attempt(
                 secret,
                 &[v4.unwrap_or_else(|| SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))],
-                relay_url,
+                relays,
                 advertise,
             )
             .await
@@ -436,7 +439,8 @@ struct HostSession {
 #[derive(Clone)]
 pub struct DirectHost {
     endpoint: Endpoint,
-    relay_url: RelayUrl,
+    /// Set once the WebSocket relay has named it.
+    relay: Arc<Mutex<Option<RelayConfig>>>,
     sessions: Arc<Mutex<HashMap<String, HostSession>>>,
     identity: Option<BridgeIdentity>,
     devices: Option<BridgeDeviceStore>,
@@ -451,13 +455,12 @@ impl DirectHost {
     }
 
     pub async fn bind_on(v4: Option<SocketAddr>, v6: Option<SocketAddr>) -> Result<Self, AppError> {
-        let relay_url = configured_relay_url()?;
         let endpoint =
-            bind_endpoint(SecretKey::generate(), v4, v6, Some(relay_url.clone()), true).await?;
+            bind_endpoint(SecretKey::generate(), v4, v6, Some(RelayMap::empty()), true).await?;
         let (offline_tx, offline_rx) = mpsc::unbounded_channel();
         let host = Self {
             endpoint,
-            relay_url,
+            relay: Arc::default(),
             sessions: Arc::new(Mutex::new(HashMap::new())),
             identity: None,
             devices: None,
@@ -473,19 +476,18 @@ impl DirectHost {
         identity: BridgeIdentity,
         devices: BridgeDeviceStore,
     ) -> Result<Self, AppError> {
-        let relay_url = configured_relay_url()?;
         let endpoint = bind_endpoint(
             identity.direct_secret_key()?,
             Some(any_v4()),
             Some(any_v6()),
-            Some(relay_url.clone()),
+            Some(RelayMap::empty()),
             true,
         )
         .await?;
         let (offline_tx, offline_rx) = mpsc::unbounded_channel();
         let host = Self {
             endpoint,
-            relay_url,
+            relay: Arc::default(),
             sessions: Arc::new(Mutex::new(HashMap::new())),
             identity: Some(identity),
             devices: Some(devices),
@@ -507,8 +509,35 @@ impl DirectHost {
             .ok_or_else(|| AppError::message("offline Bridge links already subscribed"))
     }
 
-    pub fn relay_url(&self) -> &RelayUrl {
-        &self.relay_url
+    pub fn relay(&self) -> Option<RelayConfig> {
+        self.relay_slot().clone()
+    }
+
+    fn relay_slot(&self) -> MutexGuard<'_, Option<RelayConfig>> {
+        self.relay.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Switches to the iroh relay the WebSocket relay named, or to none. The
+    /// Host hears the name on every reconnect; an unchanged one does nothing.
+    ///
+    /// iroh reads a token only when it first connects to a relay. A new token
+    /// for the same relay takes effect once the Host is started again.
+    pub async fn set_relay(&self, relay: Option<RelayConfig>) {
+        let previous = {
+            let mut current = self.relay_slot();
+            if *current == relay {
+                return;
+            }
+            std::mem::replace(&mut *current, relay.clone())
+        };
+        if let Some(previous) = previous {
+            self.endpoint.remove_relay(&previous.url).await;
+        }
+        if let Some(relay) = relay {
+            self.endpoint
+                .insert_relay(relay.url.clone(), Arc::new(relay))
+                .await;
+        }
     }
 
     pub fn endpoint_id(&self) -> EndpointId {
@@ -753,7 +782,7 @@ pub struct OfferTarget {
     pub session: String,
     pub endpoint_id: EndpointId,
     pub token: String,
-    pub relay_url: RelayUrl,
+    pub relay: Option<RelayConfig>,
 }
 
 #[cfg(feature = "client")]
@@ -766,11 +795,12 @@ async fn connect_offer(
     let started = Instant::now();
     let addr = EndpointAddr::from_parts(
         offer.endpoint_id,
-        addrs
-            .iter()
-            .copied()
-            .map(TransportAddr::Ip)
-            .chain([TransportAddr::Relay(offer.relay_url.clone())]),
+        addrs.iter().copied().map(TransportAddr::Ip).chain(
+            offer
+                .relay
+                .iter()
+                .map(|relay| TransportAddr::Relay(relay.url.clone())),
+        ),
     );
     let conn = endpoint
         .connect(addr, DIRECT_ALPN)
@@ -806,7 +836,7 @@ async fn connect_offer(
         rtt: Duration::ZERO,
         remote: addrs.to_vec(),
         _endpoint: Some(endpoint.clone()),
-        qad_enabled: true,
+        qad_enabled: offer.relay.is_some(),
     };
     let ping_at = Instant::now();
     let ts = now_ms();
@@ -972,7 +1002,10 @@ async fn probe(
                 SecretKey::generate(),
                 Some(any_v4()),
                 Some(any_v6()),
-                Some(offer.relay_url.clone()),
+                offer
+                    .relay
+                    .clone()
+                    .map(|relay| RelayMap::from_iter([relay])),
                 false,
             )
             .await?,

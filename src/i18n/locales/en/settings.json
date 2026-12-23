@@ -171,6 +171,11 @@
 		"hostName": {
 			"label": "Computer name"
 		},
+		"relay": {
+			"endpoint": "Relay address",
+			"accessKey": "Access key",
+			"help": "Your computer and phone meet on a relay server you run yourself. The setup guide is in server/agentero-relay of the Agentero repository."
+		},
 		"vault": {
 			"sharing": "Sharing: {{name}}",
 			"willShare": "Will share: {{name}}",

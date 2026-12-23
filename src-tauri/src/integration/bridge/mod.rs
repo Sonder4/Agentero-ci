@@ -27,7 +27,7 @@ pub use agentero_bridge::{
     verify_device_challenge, BridgeClientIdentity, BridgeClientIdentityStore, BridgeClientProfile,
     BridgeClientProfileStore, BridgeDevice, BridgeDeviceStore, BridgeIdentity, BridgeIdentityStore,
     BridgeMessage, BridgeOffer, E2eeHandshake, RelayControlMessage, RelayEndpoint, RelayFrame,
-    RelayOffer, RelaySocket, RpcError, SessionCipher, DEFAULT_RELAY_ENDPOINT,
+    RelayOffer, RelaySocket, RpcError, SessionCipher,
 };
 use agentero_bridge::{direct, messages};
 pub use host::{BridgeController, BridgeStatus, PairingRequest};

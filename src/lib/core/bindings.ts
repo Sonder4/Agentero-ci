@@ -30,6 +30,13 @@ export const commands = {
 	githubToken?: string,
 	/**  知乎开放平台 Access Secret（内置「知乎」Agent 的直答 / 检索凭证）。 */
 	zhihuAccessSecret?: string,
+	/**
+	 *  Relay server mobile access connects through (`host:port`). The app
+	 *  ships without one; see `server/agentero-relay`.
+	 */
+	bridgeRelayEndpoint?: string,
+	/**  Key that relay asks a computer for. Paired devices never need it. */
+	bridgeRelayAccessKey?: string,
 	networkProxyEnabled?: boolean,
 	networkProxyUrl?: string,
 	/**
@@ -759,6 +766,7 @@ export const commands = {
 	pluginDevLoad: (directory: string, vaultPath: string) => typedError<DevelopmentPluginInfo, string>(__TAURI_INVOKE("plugin_dev_load", { directory, vaultPath })),
 	pluginUnload: (instanceId: string | null) => __TAURI_INVOKE<void>("plugin_unload", { instanceId }),
 	pluginRun: (instanceId: string, commandId: string, context: DevelopmentPluginContext) => typedError<string, string>(__TAURI_INVOKE("plugin_run", { instanceId, commandId, context })),
+	/**  Starts sharing through the relay set in the app settings. */
 	bridgeStart: (args: BridgeStartArgs) => __TAURI_INVOKE<ApiResult<BridgeStatus>>("bridge_start", { args }),
 	bridgeStop: () => __TAURI_INVOKE<ApiResult<null>>("bridge_stop"),
 	bridgeStatus: () => __TAURI_INVOKE<ApiResult<BridgeStatus>>("bridge_status"),
@@ -2251,6 +2259,13 @@ export type AppSettings_Deserialize = {
 	githubToken?: string,
 	/**  知乎开放平台 Access Secret（内置「知乎」Agent 的直答 / 检索凭证）。 */
 	zhihuAccessSecret?: string,
+	/**
+	 *  Relay server mobile access connects through (`host:port`). The app
+	 *  ships without one; see `server/agentero-relay`.
+	 */
+	bridgeRelayEndpoint?: string,
+	/**  Key that relay asks a computer for. Paired devices never need it. */
+	bridgeRelayAccessKey?: string,
 	networkProxyEnabled?: boolean,
 	networkProxyUrl?: string,
 	/**
@@ -2438,6 +2453,13 @@ export type AppSettings_Serialize = {
 	githubToken: string,
 	/**  知乎开放平台 Access Secret（内置「知乎」Agent 的直答 / 检索凭证）。 */
 	zhihuAccessSecret: string,
+	/**
+	 *  Relay server mobile access connects through (`host:port`). The app
+	 *  ships without one; see `server/agentero-relay`.
+	 */
+	bridgeRelayEndpoint: string,
+	/**  Key that relay asks a computer for. Paired devices never need it. */
+	bridgeRelayAccessKey: string,
 	networkProxyEnabled: boolean,
 	networkProxyUrl: string,
 	/**
@@ -2774,13 +2796,13 @@ export type BridgePairRequestEvent = PairingRequest;
 export type BridgeStartArgs = {
 	vaultPath: string,
 	hostName: string,
-	relayEndpoint?: string | null,
 };
 
 export type BridgeStatus = {
 	enabled: boolean,
 	online: boolean,
 	serverId: string | null,
+	/**  Empty while sharing is off. */
 	relayEndpoint: string,
 	hostName: string | null,
 	vaultPath: string | null,
@@ -2789,6 +2811,11 @@ export type BridgeStatus = {
 	connections: BridgeConnectionPath[],
 	pendingPairings: PairingRequest[],
 	lastError: string | null,
+	/**
+	 *  Stable code of `last_error` when it has one, so the app can show its
+	 *  own sentence.
+	 */
+	lastErrorCode: string | null,
 };
 
 export type BrowserAnnotationCapture = {

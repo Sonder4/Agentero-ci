@@ -28,6 +28,13 @@ pub enum RelayControlMessage {
     Sync {
         #[serde(rename = "connectionIds")]
         connection_ids: Vec<String>,
+        /// The iroh relay run next to this one, if there is one.
+        #[serde(
+            default,
+            rename = "directRelay",
+            skip_serializing_if = "Option::is_none"
+        )]
+        direct_relay: Option<DirectRelay>,
     },
     Connected {
         #[serde(rename = "connectionId")]
@@ -40,6 +47,15 @@ pub enum RelayControlMessage {
     Pong {
         ts: Option<i64>,
     },
+}
+
+/// An iroh relay for direct links and the token it asks for. The WebSocket
+/// relay tells it to a Host that presented the access key.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DirectRelay {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<SecretString>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -172,7 +188,13 @@ pub enum BridgeMessage {
         session: String,
         endpoint_id: String,
         token: SecretString,
+        /// Empty when the Host has no iroh relay. Always sent: older devices
+        /// cannot read an offer without it.
         relay_url: String,
+        /// Token for `relay_url`. Older devices ignore it; that relay then
+        /// refuses them and they use another path.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relay_token: Option<SecretString>,
         candidates: Vec<DirectCandidate>,
     },
     DirectAnswer {

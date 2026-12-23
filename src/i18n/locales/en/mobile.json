@@ -132,7 +132,9 @@
 		"relayRestarting": "The relay is restarting. Try again in a moment.",
 		"relayInvalidOffer": "This pairing link is invalid or expired. Generate a new QR code on the computer.",
 		"relayOverloaded": "The connection was dropped because too much data was queued. Try again.",
-		"relayHandshake": "The encrypted connection to your computer was interrupted. Make sure the computer is online, then try again."
+		"relayHandshake": "The encrypted connection to your computer was interrupted. Make sure the computer is online, then try again.",
+		"relayNotConfigured": "Enter the relay address and access key first, then turn on mobile access.",
+		"relayUnauthorized": "The relay did not accept the access key. Turn off mobile access, check the key, then turn it on again."
 	},
 	"errors": {
 		"connect": "Could not connect",

@@ -20,15 +20,17 @@ pub use crypto::SessionCipher;
 #[cfg(all(any(feature = "client", feature = "host"), any(feature = "host", test)))]
 pub use direct::DirectHost;
 #[cfg(any(feature = "client", feature = "host"))]
-pub use direct::{DirectLink, DualPath, OfferTarget, SeqState, DEFAULT_IROH_RELAY_URL};
+pub use direct::{relay_config, DirectLink, DualPath, OfferTarget, SeqState};
 pub use identity::{
     validate_device_public_key, verify_device_challenge, BridgeClientIdentity,
     BridgeClientIdentityStore, BridgeClientProfile, BridgeClientProfileStore, BridgeDevice,
     BridgeDeviceStore, BridgeIdentity, BridgeIdentityStore,
 };
 pub use messages::{BridgeMessage, E2eeHandshake, RelayControlMessage, RpcError};
-pub use messages::{DirectCandidate, PathKind, PathProbe, SecretString, CAPABILITY_DIRECT_V1};
-pub use protocol::{
-    BridgeOffer, RelayEndpoint, RelayOffer, DEFAULT_RELAY_ENDPOINT, RELAY_PROTOCOL_VERSION,
+pub use messages::{
+    DirectCandidate, DirectRelay, PathKind, PathProbe, SecretString, CAPABILITY_DIRECT_V1,
 };
-pub use relay::{connect_relay, next_frame, send_binary, send_text, RelayFrame, RelaySocket};
+pub use protocol::{BridgeOffer, RelayEndpoint, RelayOffer, RELAY_PROTOCOL_VERSION};
+pub use relay::{
+    connect_relay, next_frame, send_binary, send_text, RelayFrame, RelaySocket, RELAY_UNAUTHORIZED,
+};

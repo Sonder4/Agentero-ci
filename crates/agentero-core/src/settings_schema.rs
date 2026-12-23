@@ -101,6 +101,13 @@ pub struct AppSettings {
     /// 知乎开放平台 Access Secret（内置「知乎」Agent 的直答 / 检索凭证）。
     #[serde(default)]
     pub zhihu_access_secret: String,
+    /// Relay server mobile access connects through (`host:port`). The app
+    /// ships without one; see `server/agentero-relay`.
+    #[serde(default)]
+    pub bridge_relay_endpoint: String,
+    /// Key that relay asks a computer for. Paired devices never need it.
+    #[serde(default)]
+    pub bridge_relay_access_key: String,
     #[serde(default)]
     pub network_proxy_enabled: bool,
     #[serde(default = "default_network_proxy_url")]
@@ -625,6 +632,8 @@ impl Default for AppSettings {
             easy_scholar_key: String::new(),
             github_token: String::new(),
             zhihu_access_secret: String::new(),
+            bridge_relay_endpoint: String::new(),
+            bridge_relay_access_key: String::new(),
             update_channel: UpdateChannel::Stable,
             update_automatically: true,
             network_proxy_enabled: false,

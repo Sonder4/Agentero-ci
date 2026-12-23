@@ -1,5 +1,5 @@
-use super::direct::{DirectHost, DirectLink, DualPath};
-use super::messages::{PathKind, SecretString, CAPABILITY_DIRECT_V1};
+use super::direct::{relay_config, DirectHost, DirectLink, DualPath};
+use super::messages::{DirectRelay, PathKind, SecretString, CAPABILITY_DIRECT_V1};
 use super::operations::{self, OperationCache};
 use super::tablet_rpc;
 use super::workspace;
@@ -7,7 +7,7 @@ use super::{
     connect_relay, next_frame, send_binary, send_text, validate_device_public_key,
     verify_device_challenge, BridgeDevice, BridgeDeviceStore, BridgeIdentity, BridgeIdentityStore,
     BridgeMessage, BridgeOffer, E2eeHandshake, RelayControlMessage, RelayEndpoint, RelayFrame,
-    RelayOffer, RpcError, SessionCipher, DEFAULT_RELAY_ENDPOINT,
+    RelayOffer, RpcError, SessionCipher,
 };
 use crate::core::error::AppError;
 #[cfg(not(target_os = "ios"))]
@@ -157,6 +157,7 @@ pub struct BridgeStatus {
     pub enabled: bool,
     pub online: bool,
     pub server_id: Option<String>,
+    /// Empty while sharing is off.
     pub relay_endpoint: String,
     pub host_name: Option<String>,
     pub vault_path: Option<String>,
@@ -165,6 +166,9 @@ pub struct BridgeStatus {
     pub connections: Vec<BridgeConnectionPath>,
     pub pending_pairings: Vec<PairingRequest>,
     pub last_error: Option<String>,
+    /// Stable code of `last_error` when it has one, so the app can show its
+    /// own sentence.
+    pub last_error_code: Option<String>,
 }
 
 /// Transport carrying the traffic of one connected device.
@@ -205,13 +209,14 @@ impl BridgeStatus {
             enabled: false,
             online: false,
             server_id: None,
-            relay_endpoint: DEFAULT_RELAY_ENDPOINT.to_string(),
+            relay_endpoint: String::new(),
             host_name: None,
             vault_path: None,
             active_connections: 0,
             connections: Vec::new(),
             pending_pairings: Vec::new(),
             last_error: None,
+            last_error_code: None,
         }
     }
 }
@@ -233,6 +238,8 @@ struct HostRuntime {
 struct HostShared {
     identity: BridgeIdentity,
     endpoint: RelayEndpoint,
+    /// What the relay asks a Host for. Paired devices never need it.
+    access_key: Option<String>,
     host_name: String,
     vault_root: PathBuf,
     vault_id: String,
@@ -254,6 +261,7 @@ struct HostShared {
 struct HostState {
     online: bool,
     last_error: Option<String>,
+    last_error_code: Option<&'static str>,
 }
 
 /// Pairing requests waiting for the desktop user, and the devices that have to
@@ -427,7 +435,8 @@ impl BridgeController {
         app: AppHandle,
         vault_path: String,
         host_name: String,
-        relay_endpoint: Option<String>,
+        relay_endpoint: &str,
+        access_key: Option<String>,
     ) -> Result<BridgeStatus, AppError> {
         let vault_root = crate::core::fs::resolve_vault(&vault_path)?.canonicalize()?;
         let vault_id = agentero_core::features::sync::local::ensure_vault_id(&vault_root)?;
@@ -435,17 +444,19 @@ impl BridgeController {
         if host_name.is_empty() {
             return Err(AppError::message("Bridge host name is required"));
         }
-        let endpoint = RelayEndpoint::parse(
-            relay_endpoint
-                .as_deref()
-                .filter(|value| !value.trim().is_empty())
-                .unwrap_or(DEFAULT_RELAY_ENDPOINT),
-        )?;
+        if relay_endpoint.trim().is_empty() {
+            return Err(AppError::domain(
+                "bridge_relay_not_configured",
+                "Set a relay address first",
+            ));
+        }
+        let endpoint = RelayEndpoint::parse(relay_endpoint)?;
         let identity = BridgeIdentityStore::at_default_path().load_or_create()?;
         let operations = self.host_operations();
         let shared = Arc::new(HostShared {
             identity,
             endpoint,
+            access_key,
             host_name,
             vault_root,
             vault_id,
@@ -455,6 +466,7 @@ impl BridgeController {
             state: Mutex::new(HostState {
                 online: false,
                 last_error: None,
+                last_error_code: None,
             }),
             active_data: Mutex::new(HashSet::new()),
             paths: Mutex::new(HashMap::new()),
@@ -553,6 +565,7 @@ impl BridgeController {
             connections,
             pending_pairings,
             last_error: state.last_error.clone(),
+            last_error_code: state.last_error_code.map(str::to_owned),
         })
     }
 
@@ -659,11 +672,11 @@ async fn run_control_loop(
         {
             Ok(url) => url,
             Err(error) => {
-                set_error(&app, &shared, error.to_string());
+                set_error(&app, &shared, &error);
                 return;
             }
         };
-        match connect_relay(url).await {
+        match connect_relay(url, shared.access_key.as_deref()).await {
             Ok(mut socket) => {
                 set_online(&app, &shared, true);
                 loop {
@@ -679,7 +692,8 @@ async fn run_control_loop(
                                     Ok(RelayControlMessage::Connected { connection_id }) => {
                                         spawn_data_channel(app.clone(), Arc::clone(&shared), connection_id, stop.clone());
                                     }
-                                    Ok(RelayControlMessage::Sync { connection_ids }) => {
+                                    Ok(RelayControlMessage::Sync { connection_ids, direct_relay }) => {
+                                        use_direct_relay(&shared, direct_relay).await;
                                         for connection_id in connection_ids {
                                             spawn_data_channel(app.clone(), Arc::clone(&shared), connection_id, stop.clone());
                                         }
@@ -699,14 +713,14 @@ async fn run_control_loop(
                             Ok(RelayFrame::Close) => break,
                             Ok(RelayFrame::Binary(_)) => log::warn!(target: "agentero::bridge", "unexpected binary Relay control frame"),
                             Err(error) => {
-                                set_error(&app, &shared, error.to_string());
+                                set_error(&app, &shared, &error);
                                 break;
                             }
                         }
                     }
                 }
             }
-            Err(error) => set_error(&app, &shared, error.to_string()),
+            Err(error) => set_error(&app, &shared, &error),
         }
         set_online(&app, &shared, false);
         tokio::select! {
@@ -924,11 +938,11 @@ async fn run_data_channel(
     ) {
         Ok(url) => url,
         Err(error) => {
-            set_error(&app, &shared, error.to_string());
+            set_error(&app, &shared, &error);
             return;
         }
     };
-    let Ok(mut socket) = connect_relay(url).await else {
+    let Ok(mut socket) = connect_relay(url, shared.access_key.as_deref()).await else {
         return;
     };
     let Ok(RelayFrame::Text(payload)) = next_frame(&mut socket).await else {
@@ -1541,6 +1555,22 @@ async fn direct_host(shared: &HostShared) -> Option<DirectHost> {
         .clone()
 }
 
+/// Points the direct endpoint at the iroh relay the WebSocket relay named.
+/// Without one, direct links are left with the local network and public IPv6.
+async fn use_direct_relay(shared: &HostShared, relay: Option<DirectRelay>) {
+    let Some(host) = direct_host(shared).await else {
+        return;
+    };
+    let relay = relay.and_then(|relay| {
+        relay_config(&relay.url, relay.token.as_ref())
+            .inspect_err(
+                |error| log::warn!(target: "agentero::bridge", "direct relay ignored: {error}"),
+            )
+            .ok()
+    });
+    host.set_relay(relay).await;
+}
+
 /// Sends a fresh `direct_offer` (new session id + token) on the Relay.
 async fn send_direct_offer(
     socket: &mut super::RelaySocket,
@@ -1557,6 +1587,7 @@ async fn send_direct_offer(
     let (token, links) = host.register(&session, Arc::clone(cipher));
     guard.replace(session.clone());
     let candidates = host.candidates();
+    let relay = host.relay();
     send_encrypted(
         socket,
         cipher,
@@ -1564,7 +1595,11 @@ async fn send_direct_offer(
             session,
             endpoint_id: host.endpoint_id().to_string(),
             token: SecretString(token),
-            relay_url: host.relay_url().to_string(),
+            relay_url: relay
+                .as_ref()
+                .map(|relay| relay.url.to_string())
+                .unwrap_or_default(),
+            relay_token: relay.and_then(|relay| relay.auth_token).map(SecretString),
             candidates,
         },
     )
@@ -2424,15 +2459,20 @@ fn set_online(app: &AppHandle, shared: &HostShared, online: bool) {
         state.online = online;
         if online {
             state.last_error = None;
+            state.last_error_code = None;
         }
     }
     let _ = app.emit("bridge:host-status", online);
 }
 
-fn set_error(app: &AppHandle, shared: &HostShared, error: String) {
+fn set_error(app: &AppHandle, shared: &HostShared, error: &AppError) {
     if let Ok(mut state) = shared.state.lock() {
         state.online = false;
-        state.last_error = Some(error);
+        state.last_error = Some(error.to_string());
+        state.last_error_code = match error {
+            AppError::Domain { code, .. } => Some(code),
+            _ => None,
+        };
     }
     let _ = app.emit("bridge:host-status", false);
 }
@@ -2865,8 +2905,11 @@ mod tests {
 
     #[test]
     fn relay_offer_keeps_the_explicit_secure_port() {
-        let endpoint = RelayEndpoint::parse("de.rune.ing:2054").expect("parse endpoint");
-        assert_eq!(relay_endpoint_for_offer(&endpoint), "de.rune.ing:2054");
+        let endpoint = RelayEndpoint::parse("relay.example.com:2054").expect("parse endpoint");
+        assert_eq!(
+            relay_endpoint_for_offer(&endpoint),
+            "relay.example.com:2054"
+        );
     }
 
     #[test]

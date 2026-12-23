@@ -1,4 +1,4 @@
-use crate::direct::{probe_offer, retry_delay, DirectLink, DualPath, OfferTarget};
+use crate::direct::{probe_offer, relay_config, retry_delay, DirectLink, DualPath, OfferTarget};
 use crate::messages::{PathKind, PathProbe, RpcError, CAPABILITY_DIRECT_V1};
 use crate::{
     connect_relay, next_frame, send_binary, send_text, BridgeClientIdentity,
@@ -525,7 +525,7 @@ async fn run_client_loop(
         };
         emit_progress(&events, "relayConnecting");
         let result = match tokio::select! {
-            result = connect_relay(url) => result,
+            result = connect_relay(url, None) => result,
             _ = stop.changed() => return,
         } {
             Ok(mut socket) => {
@@ -1017,6 +1017,7 @@ async fn run_client_session(
                         endpoint_id,
                         token,
                         relay_url,
+                        relay_token,
                         candidates,
                     } => {
                         let Ok(endpoint_id) = endpoint_id.parse::<super::direct::EndpointId>() else {
@@ -1028,22 +1029,26 @@ async fn run_client_session(
                         }
                         retry_at = None;
                         // No progress phase here: a probe ends in `bridge:path`.
-                        let relay_url = match relay_url.parse::<iroh::RelayUrl>() {
-                            Ok(url) => url,
+                        // Without a relay the local network and public IPv6 are left.
+                        let relay = match (!relay_url.is_empty())
+                            .then(|| relay_config(&relay_url, relay_token.as_ref()))
+                            .transpose()
+                        {
+                            Ok(relay) => relay,
                             Err(error) => {
-                                log::warn!(target: "agentero::bridge", "direct offer relay URL invalid: {error}");
+                                log::warn!(target: "agentero::bridge", "direct offer refused: {error}");
                                 continue;
                             }
                         };
                         if status_snapshot(status)?.paired && !*stop.borrow() {
                             if let Err(error) = profile_store.save_host_endpoint(
-                                endpoint_id.to_string(), relay_url.to_string(),
+                                endpoint_id.to_string(), relay_url,
                             ) {
                                 log::warn!(target: "agentero::bridge", "could not save paired Host endpoint: {error}");
                             }
                         }
                         probe_task = Some(tokio::spawn(probe_offer(
-                            OfferTarget { session, endpoint_id, token: token.0, relay_url },
+                            OfferTarget { session, endpoint_id, token: token.0, relay },
                             candidates,
                             Arc::clone(&cipher),
                         )));

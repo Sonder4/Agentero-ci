@@ -18,10 +18,8 @@ export type BridgeStatus = {
 	connections: BridgeConnectionPath[];
 	pendingPairings: PairingRequest[];
 	lastError?: string;
+	lastErrorCode?: string;
 };
-
-/** Relay the desktop Host registers with when mobile access starts. */
-export const DEFAULT_BRIDGE_RELAY = "de.rune.ing:2054";
 
 export type BridgeOfferResult = { url: string };
 
@@ -55,6 +53,7 @@ function statusFromWire(status: BridgeStatusWire): BridgeStatus {
 		),
 		pendingPairings: status.pendingPairings,
 		lastError: status.lastError ?? undefined,
+		lastErrorCode: status.lastErrorCode ?? undefined,
 	};
 }
 
@@ -68,10 +67,10 @@ function deviceFromWire(device: BridgeDeviceWire): BridgeDevice {
 	};
 }
 
+/** Start sharing a Vault through the relay set in the app settings. */
 export async function bridgeStart(args: {
 	vaultPath: string;
 	hostName: string;
-	relayEndpoint?: string;
 }): Promise<BridgeStatus> {
 	return statusFromWire(await callApi(() => commands.bridgeStart(args)));
 }

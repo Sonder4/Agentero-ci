@@ -1,6 +1,6 @@
 # 远程访问 Bridge（Relay + E2EE）
 
-> 状态：已实现。桌面 Host、iOS / Android 客户端和自建 Relay 都已实现。Relay 负责配对和兼容；配对后经 iroh 建立直连（局域网 IPv4、IPv6），见 [bridge-direct.md](bridge-direct.md)。直连代码未提交，tester 第 10 轮验收已实测可用。还没有多主机或 CLI 常驻 Host。
+> 状态：已实现。桌面 Host、iOS / Android 客户端和自建 Relay 都已实现。Relay 负责配对和兼容；配对后经 iroh 建立直连（局域网 IPv4、IPv6），见 [bridge-direct.md](bridge-direct.md)。还没有多主机或 CLI 常驻 Host。
 
 手机没有本地 Vault。手机扫描桌面生成的二维码后，经公网 Relay 连接桌面 Agentero，读写桌面**当前打开的本地 Vault**，并驱动桌面上的 ACP Agent。Relay 只转发 WebSocket 帧。应用消息全部端到端加密，Relay 看不到 Vault 内容或 Agent 内容。
 
@@ -12,11 +12,11 @@
 
 | 文件 | 职责 |
 |---|---|
-| `protocol.rs` | `BridgeOffer`（二维码载荷）与 `agentero://pair#offer=` 编解码、校验；`RelayEndpoint` 解析，拼出 `/ws?v=2&serverId=…&role=…[&connectionId=…]`；`DEFAULT_RELAY_ENDPOINT = de.rune.ing:2054` |
+| `protocol.rs` | `BridgeOffer`（二维码载荷）与 `agentero://pair#offer=` 编解码、校验；`RelayEndpoint` 解析，拼出 `/ws?v=2&serverId=…&role=…[&connectionId=…]`。没有内置的 Relay 地址 |
 | `identity.rs` | 桌面身份、已配对设备表、客户端设备身份与连接 profile 的读写；Ed25519 挑战签名与验签 |
 | `crypto.rs` | `SessionCipher`：`crypto_box` SalsaBox（X25519 + XSalsa20-Poly1305），帧格式 `[24B nonce][密文]` |
 | `messages.rs` | 明文握手 `E2eeHandshake`、Relay 控制消息 `RelayControlMessage`、加密应用消息 `BridgeMessage` |
-| `relay.rs` | tokio-tungstenite 连接与收发。自动回 WebSocket Pong；非 Normal 的 Close 带码和原因报错 |
+| `relay.rs` | tokio-tungstenite 连接与收发。Host 连接带 `Authorization: Bearer <访问密钥>`，Relay 返回 401 时报 `bridge_relay_unauthorized`。自动回 WebSocket Pong；非 Normal 的 Close 带码和原因报错 |
 | `direct.rs` / `direct_network.rs` | 直连链路（见 [bridge-direct.md](bridge-direct.md)） |
 | `client.rs` | 移动端客户端核心：`BridgeClientController`，负责连接循环、配对/认证和 RPC 往返（`client` feature） |
 
@@ -69,7 +69,7 @@ offer 不带 token。`from_pair_url` 会校验以下几项：scheme/host 必须�
 5. **再次连接**：已配对的客户端发 `hello{deviceId, protocolVersion:1, appVersion}`。Host 只对 `devices.json` 中未吊销的设备回复 `device_challenge{nonce_b64}`（32 随机字节）。客户端用 Ed25519 签名后回复 `device_proof`。验签通过后，Host 认证该通道，更新 `lastSeenAt`，并发 `server_info{serverId, hostName, appVersion, vaultName}`。未知设备、已吊销设备或验签失败时 Host 不回复。
 6. **RPC**：只有经过第 4 步或第 5 步认证的通道才能调用 RPC。未认证时返回 `rpc_result{ok:false, error:{code:"unauthorized"}}`。请求格式为 `rpc{id, method, params}`，响应为 `rpc_result{id, ok, data?, error?{code, message}}`。另有 `ping{ts}`，Host 回复 `pong{ts}`。
 
-吊销语义（#55 已修复，未提交）：吊销后 Host 立即断开该设备的所有已有连接（Relay 数据通道和直连链路），之后该设备的请求（`hello`、RPC）一律拒绝。`revoke_device` 写入 `devices.json` 后发 `device_revoked` 信号；Relay 数据通道认证后绑定设备 id（`RevocationWatch`），收到信号且设备已吊销时关闭直连链路（`close(b"revoked")`）并结束通道，同一轮已读到的消息处理前也会再查一次；离线直连会话同样监听该信号。设备表读不出来按已吊销处理，其他设备被吊销不影响本通道。客户端没有 RPC 超时：连接关闭或出错时，所有未完成请求一起失败。客户端断线后同样固定 2s 重连。
+吊销语义（#55）：吊销后 Host 立即断开该设备的所有已有连接（Relay 数据通道和直连链路），之后该设备的请求（`hello`、RPC）一律拒绝。`revoke_device` 写入 `devices.json` 后发 `device_revoked` 信号；Relay 数据通道认证后绑定设备 id（`RevocationWatch`），收到信号且设备已吊销时关闭直连链路（`close(b"revoked")`）并结束通道，同一轮已读到的消息处理前也会再查一次；离线直连会话同样监听该信号。设备表读不出来按已吊销处理，其他设备被吊销不影响本通道。客户端没有 RPC 超时：连接关闭或出错时，所有未完成请求一起失败。客户端断线后同样固定 2s 重连。
 
 ## RPC 方法
 
@@ -120,7 +120,7 @@ offer 不带 token。`from_pair_url` 会校验以下几项：scheme/host 必须�
 - `resolve_relative`：在 `visible_relative` 基础上逐段检查已存在的组件，遇到符号链接、规范化后与原路径不同或逃出 Vault 根都拒绝；目标不存在时报 `bridge_not_found`（写入时允许不存在）。
 - `editable_path`：在 `resolve_relative` 基础上拒绝任一段为 `marks`、`metadata.json`、`annotations.json`、`tablet-ink.json`（不区分大小写）的托管文件；写入时父目录必须已存在。
 
-上表之前列出的旧方法也走这套规则（#54 已修复，未提交；见 [代码审查记录](../development/code-review-2026-11.md) 第 4 批第 1 条）：`vault_read_text`、`vault_write_text`、`bridge_file_info`、`bridge_read_bytes` 经 `editable_path`，`bridge_paper_pdf_info` 的论文目录经 `resolve_relative`，候选 PDF 跳过以 `.` 开头的文件名（`host.rs` 的 `legacy_read_text` / `legacy_write_text` / `bridge_file_info` / `bridge_paper_pdf_info` / `bridge_read_bytes`）。因此隐藏路径（`.agentero`、`.agents`、`.git` 等）、托管文件（`metadata.json`、`marks/` 等）和路径上任一段为符号链接的目标都读写不到；`paper_get` 的 `path` 经 `visible_relative`。回归测试 `legacy_rpcs_refuse_hidden_and_managed_paths`。
+上表之前列出的旧方法也走这套规则（#54，见 [代码审查记录](../development/code-review-2026-11.md) 第 4 批第 1 条）：`vault_read_text`、`vault_write_text`、`bridge_file_info`、`bridge_read_bytes` 经 `editable_path`，`bridge_paper_pdf_info` 的论文目录经 `resolve_relative`，候选 PDF 跳过以 `.` 开头的文件名（`host.rs` 的 `legacy_read_text` / `legacy_write_text` / `bridge_file_info` / `bridge_paper_pdf_info` / `bridge_read_bytes`）。因此隐藏路径（`.agentero`、`.agents`、`.git` 等）、托管文件（`metadata.json`、`marks/` 等）和路径上任一段为符号链接的目标都读写不到；`paper_get` 的 `path` 经 `visible_relative`。回归测试 `legacy_rpcs_refuse_hidden_and_managed_paths`。
 
 `agent_*` 系列复用 `features/agent/service.rs`，结果经 `ApiResult` 包络后取出 `data`。在 iOS 构建里，Host 的 `agent_*` 一律返回错误。
 
@@ -142,8 +142,8 @@ offer 不带 token。`from_pair_url` 会校验以下几项：scheme/host 必须�
 
 | 命令 | 说明 |
 |---|---|
-| `bridge_start({vaultPath, hostName, relayEndpoint?})` | 启动 Host（会先停掉已有实例）。`relayEndpoint` 为空时用默认值，设置页固定传 `de.rune.ing:2054` |
-| `bridge_stop` / `bridge_status` | 停止 / 读取 `BridgeStatus`（`enabled, online, serverId, relayEndpoint, hostName, vaultPath, activeConnections, connections, pendingPairings, lastError`；`connections` 每项 `{id, path, rttMs}`，Relay 通道默认 `relay`，直连挂上后改为对应 `PathKind`，离线局域网会话 id 为 `offline:<deviceId>`）。Host 启动时绑定一个 Vault；桌面主窗口切换本地 Vault 后，`useBridgeVaultFollow` 用原主机名停止并重启 Host，让手机端跟着换库，已配对设备自动重连 |
+| `bridge_start({vaultPath, hostName})` | 启动 Host（会先停掉已有实例）。Relay 地址和访问密钥取自应用设置 `bridgeRelayEndpoint` / `bridgeRelayAccessKey`（设置 → 移动端访问，或 `agentero settings set`）；没填地址时报 `bridge_relay_not_configured`。密钥和其他凭据一样，读回时只有掩码 |
+| `bridge_stop` / `bridge_status` | 停止 / 读取 `BridgeStatus`（`enabled, online, serverId, relayEndpoint, hostName, vaultPath, activeConnections, connections, pendingPairings, lastError, lastErrorCode`；`connections` 每项 `{id, path, rttMs}`，Relay 通道默认 `relay`，直连挂上后改为对应 `PathKind`，离线局域网会话 id 为 `offline:<deviceId>`）。Host 启动时绑定一个 Vault；桌面主窗口切换本地 Vault 后，`useBridgeVaultFollow` 用原主机名停止并重启 Host，让手机端跟着换库，已配对设备自动重连 |
 | `bridge_offer` | 返回 `{offer, url}`，Host 未启动时报错 |
 | `system_host_name` | `()` → `string \| null`。设置页电脑名称的默认值：Windows 读 `COMPUTERNAME`，macOS / Linux 读 `HOSTNAME` 再回退 `/etc/hostname`，trim 后为空返回 `null`（`commands.rs`） |
 | `bridge_pair_respond(requestId, allowed)` | 回应待处理配对，返回是否找到该请求 |
@@ -159,12 +159,14 @@ Host 状态不持久化，应用启动时不会自动开启。用户在设置页
 
 ## Relay 服务
 
-`server/agentero-relay/relay.mjs`：Node + `ws` 实现的单进程 Paseo v2 兼容 Relay。默认监听 `127.0.0.1:47821`（`HOST` / `PORT` 可覆盖），由 Caddy 终止 TLS 后对外提供 `wss://de.rune.ing:2054/ws`。部署方式见同目录的 `README.md`、`agentero-relay.service` 和 `Caddyfile.example`。
+`server/agentero-relay/relay.mjs`：Node + `ws` 实现的单进程 Paseo v2 兼容 Relay。默认监听 `127.0.0.1:47821`（`HOST` / `PORT` 可覆盖），由 Caddy 终止 TLS 后对外提供 `wss://<域名>:2054/ws`。应用不带默认 Relay，要自己部署；部署、访问规则和更换密钥见同目录的 `README.md`。
 
-- 握手要求 `v=2`、`serverId` 匹配 `^agt_[A-Za-z0-9_-]{6,}$`、`role` 为 `server` 或 `client`，否则以 1008 关闭。Relay 不做鉴权，`serverId` 只是路由键。
+- 握手要求 `v=2`、`serverId` 匹配 `^agt_[A-Za-z0-9_-]{6,}$`、`role` 为 `server` 或 `client`，否则以 1008 关闭。
+- `role=server` 的连接必须带有效的访问密钥（`RELAY_ACCESS_KEY`，至少 24 个字符，可用逗号列出多个），否则升级请求返回 401。没有配置密钥时 Relay 拒绝启动。`role=client` 不带密钥，只能连到已经在线的 Host。
+- 控制连接收到的第一条消息是 `sync{connectionIds, directRelay?}`。配置了 iroh relay 时，`directRelay` 给出它的地址和令牌（见 [bridge-direct.md](bridge-direct.md)）。
 - 新的控制连接会替换旧的。client 接入时若 Host 不在线，以 1013 `host offline` 关闭。Relay 为 client 分配随机 `connectionId` 并通知控制通道。在 Host 数据通道就绪之前，client 帧会被缓冲（上限 64 条或 1 MiB，超出以 1009 关闭）。
 - 双向原样转发 text/binary 帧，单帧上限 16 MiB。任一侧断开都会清理这对连接，并向控制通道发送 `disconnected`。控制通道上的 `{"type":"ping"}` 会收到 `pong` 回复。
-- 每 30s 发 WebSocket ping，上一轮没有回 pong 的连接被 terminate。`GET /healthz` 返回 `{ok, servers, clients}`。
+- 每 30s 发 WebSocket ping，上一轮没有回 pong 的连接被 terminate。`GET /healthz` 只返回 `{"ok":true}`。
 - `test-relay.mjs` 是本地协议测试。
 
 ## 已知限制

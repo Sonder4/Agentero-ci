@@ -132,7 +132,9 @@
 		"relayRestarting": "中转服务正在重启，请稍后重试。",
 		"relayInvalidOffer": "配对链接无效或已过期，请在电脑上重新生成二维码。",
 		"relayOverloaded": "连接数据过多被中断，请重试。",
-		"relayHandshake": "与电脑建立加密连接时中断，请确认电脑在线后重试。"
+		"relayHandshake": "与电脑建立加密连接时中断，请确认电脑在线后重试。",
+		"relayNotConfigured": "请先填写中继地址和访问密钥，再开启移动端访问。",
+		"relayUnauthorized": "中继不接受这个访问密钥。请关闭移动端访问，核对密钥后重新开启。"
 	},
 	"errors": {
 		"connect": "无法连接",

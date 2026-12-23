@@ -388,6 +388,11 @@ function normalizePartial(
 	} else {
 		merged.zhihuAccessSecret = parsed.zhihuAccessSecret.trim();
 	}
+	for (const key of ["bridgeRelayEndpoint", "bridgeRelayAccessKey"] as const) {
+		const value = parsed[key];
+		merged[key] =
+			typeof value === "string" ? value.trim() : DEFAULT_SETTINGS[key];
+	}
 	if (typeof parsed.networkProxyEnabled !== "boolean") {
 		merged.networkProxyEnabled = DEFAULT_SETTINGS.networkProxyEnabled;
 	}

@@ -6,12 +6,8 @@
 
 import { useEffect } from "react";
 import { useVaultStore } from "@/hooks/use-app-stores";
-import {
-	bridgeHostStatus,
-	bridgeStart,
-	bridgeStop,
-	DEFAULT_BRIDGE_RELAY,
-} from "@/lib/bridge/host";
+import { bridgeErrorMessage } from "@/lib/bridge/errors";
+import { bridgeHostStatus, bridgeStart, bridgeStop } from "@/lib/bridge/host";
 import {
 	fetchSystemHostName,
 	readSavedBridgeHostName,
@@ -66,11 +62,9 @@ export function useBridgeVaultFollow(): void {
 			});
 			await bridgeStop();
 			if (run !== generation || getVaultPath() !== vaultPath) return;
-			await bridgeStart({
-				vaultPath,
-				hostName,
-				relayEndpoint: DEFAULT_BRIDGE_RELAY,
-			});
-		})().catch((error) => notifyError(errorText(error)));
+			await bridgeStart({ vaultPath, hostName });
+		})().catch((error) =>
+			notifyError(bridgeErrorMessage(error) ?? errorText(error)),
+		);
 	}, [vaultPath]);
 }

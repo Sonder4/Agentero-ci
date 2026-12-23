@@ -78,8 +78,8 @@ Agentero 是给作者本人用的**桌面科研工作台**：在一个应用里�
 
 | 项 | 现状 |
 |---|---|
-| 中继 | WSS 中继 `de.rune.ing:2054`（de-vps），只转发端到端加密后的密文。`docs/development/server-p2p.md` 计划在 hk-rune 上增设 `iroh-relay` |
-| 直连 | **进行中（已实测可用，代码未提交）**。配对走 WSS 中继，配对后经 iroh 建立直连，iroh relay 用 `de.rune.ing:7843`。tester 第 10 轮验收（`tmp/acceptance/round10/report.md`，未纳入版本管理）实测：`Ipv4LanDirect=ok/9.61ms` → `direct path Ipv4LanDirect attached`；断开后恢复为 `Ipv6Direct=ok` → `attached`。代码在 `crates/agentero-bridge/`（未跟踪），设计见 `docs/backend/bridge-direct.md`；真机 NAT 穿透和移动端组播发现仍待验证 |
+| 中继 | 用户自己部署的 WSS 中继（`server/agentero-relay/`），只转发端到端加密后的密文；电脑凭访问密钥连接。旁边可以再部署一个 `iroh-relay` 辅助直连 |
+| 直连 | **进行中（已实测可用）**。配对走 WSS 中继，配对后经 iroh 建立直连。tester 第 10 轮验收（`tmp/acceptance/round10/report.md`，未纳入版本管理）实测：`Ipv4LanDirect=ok/9.61ms` → `direct path Ipv4LanDirect attached`；断开后恢复为 `Ipv6Direct=ok` → `attached`。代码在 `crates/agentero-bridge/`，设计见 `docs/backend/bridge-direct.md`；真机 NAT 穿透和移动端组播发现仍待验证 |
 | 实测（11-24 15:00） | 手机走蜂窝网，电脑走 Clash TUN，两端都经中继。手机到中继往返平均 191 ms，端到端估计 300–400 ms |
 | 平板同步协议 | 已退役：原 Flutter 平板方案的 `tablet/docs/sync-protocol.md`（iroh QUIC 多路流，包括控制流、操作流、笔迹流和 256 KiB 分块的大文件流）。现在平板和手机共用 Bridge 的 iroh 直连，见 `docs/backend/bridge-direct.md` |
 | 技术参照 | 「借鉴一下Cindy吧，Cindy有一个完整的架构」[11-24 00:57] |
@@ -216,7 +216,7 @@ Agentero 是给作者本人用的**桌面科研工作台**：在一个应用里�
 | 界面字号 | 14 px | [11-24 14:45] |
 | 手机输入框字号 | 14 px | [11-24 14:54] |
 | 精致界面 | 可选开启，原版保留 | [11-23 17:18]，`652d9c1e4` |
-| 中继地址 | `de.rune.ing:2054` | `bridge.md` |
+| 中继地址 | 无，由用户填写自己的中继 | `bridge.md` |
 | 知乎 Agent | 关（不出现在 Agent 下拉和侧栏） | 「知乎」是 Agent 列表里的一项（11-24 截图：「知乎·需要修复」），属于 [11-24 14:45]「其他的agent我是不使用的」；不是设置项，`defaults.ts` 里只有它的凭据字段 |
 | 平板编译 LaTeX | 不编译 | [11-24 15:44] |
 

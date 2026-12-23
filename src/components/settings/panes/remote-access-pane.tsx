@@ -8,16 +8,30 @@ import {
 	Trash2,
 } from "lucide-react";
 import QRCode from "qrcode";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type ChangeEvent,
+	type KeyboardEvent,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { ConnectionPathLabel } from "@/components/mobile/connection-path-label";
 import {
+	HelpLabel,
 	PageTitle,
 	SettingsGroup,
 	SettingsRow,
 } from "@/components/settings/settings-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useSettings } from "@/hooks/use-app-stores";
+import {
+	bridgeErrorMessage,
+	bridgeStatusErrorMessage,
+} from "@/lib/bridge/errors";
 import {
 	type BridgeDevice,
 	type BridgeStatus,
@@ -28,7 +42,6 @@ import {
 	bridgeRevokeDevice,
 	bridgeStart,
 	bridgeStop,
-	DEFAULT_BRIDGE_RELAY,
 	listenHostStatus,
 	listenPairingRequest,
 	type PairingRequest,
@@ -45,6 +58,11 @@ import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { toSafeDisposer } from "@/lib/core/tauri-events";
+import {
+	type AppSettings,
+	loadSettings,
+	saveSettingsAsync,
+} from "@/lib/settings";
 import {
 	isRemoteVaultHandle,
 	remoteCacheClear,
@@ -155,6 +173,40 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 	const editHostName = (value: string) => {
 		hostNameSource.current = "user";
 		setHostName(value);
+	};
+
+	const savedRelay = {
+		bridgeRelayEndpoint: useSettings((s) => s.bridgeRelayEndpoint),
+		bridgeRelayAccessKey: useSettings((s) => s.bridgeRelayAccessKey),
+	};
+	// What was typed and is not saved yet.
+	const [relayDraft, setRelayDraft] = useState<
+		Partial<Pick<AppSettings, keyof typeof savedRelay>>
+	>({});
+	const relay = { ...savedRelay, ...relayDraft };
+	const saveRelay = async () => {
+		if (Object.keys(relayDraft).length === 0) return;
+		await saveSettingsAsync({ ...loadSettings(), ...relayDraft });
+		setRelayDraft({});
+	};
+	const relayField = (key: keyof typeof savedRelay) => {
+		const commit = () =>
+			void saveRelay().catch((error) => notifyError(errorText(error)));
+		return {
+			value: relay[key],
+			onChange: (event: ChangeEvent<HTMLInputElement>) => {
+				const { value } = event.currentTarget;
+				setRelayDraft((draft) => ({ ...draft, [key]: value }));
+			},
+			onBlur: commit,
+			onKeyDown: (event: KeyboardEvent) => {
+				if (event.key === "Enter") commit();
+			},
+			disabled: status?.enabled,
+			autoComplete: "off",
+			spellCheck: false,
+			className: "h-8 w-64 font-mono text-xs",
+		};
 	};
 
 	useEffect(() => {
@@ -286,15 +338,12 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 		inFlight.current = true;
 		setBusy(true);
 		try {
-			await bridgeStart({
-				vaultPath: targetVault,
-				hostName: name,
-				relayEndpoint: DEFAULT_BRIDGE_RELAY,
-			});
+			await saveRelay();
+			await bridgeStart({ vaultPath: targetVault, hostName: name });
 			saveBridgeHostName(name);
 			await refresh();
 		} catch (error) {
-			notifyError(errorText(error));
+			notifyError(bridgeErrorMessage(error) ?? errorText(error));
 		} finally {
 			inFlight.current = false;
 			setBusy(false);
@@ -333,25 +382,17 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 			return;
 		}
 		try {
-			await bridgeStart({
-				vaultPath: targetVault,
-				hostName: name,
-				relayEndpoint: DEFAULT_BRIDGE_RELAY,
-			});
+			await bridgeStart({ vaultPath: targetVault, hostName: name });
 			saveBridgeHostName(name);
 			await refresh();
 		} catch (error) {
 			// Sharing is stopped now and every paired device is cut off. Try to
 			// put the old share back before saying anything.
-			const reason = errorText(error);
+			const reason = bridgeErrorMessage(error) ?? errorText(error);
 			let restored = false;
 			if (previous) {
 				try {
-					await bridgeStart({
-						vaultPath: previous,
-						hostName: name,
-						relayEndpoint: DEFAULT_BRIDGE_RELAY,
-					});
+					await bridgeStart({ vaultPath: previous, hostName: name });
 					restored = true;
 				} catch {
 					// Reported below as "stopped".
@@ -525,9 +566,39 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 								className="h-8 w-44"
 							/>
 						</SettingsRow>
+						<SettingsRow
+							label={
+								<HelpLabel
+									label={t("remoteAccess.relay.endpoint")}
+									help={t("remoteAccess.relay.help")}
+								/>
+							}
+						>
+							<Input
+								aria-label={t("remoteAccess.relay.endpoint")}
+								data-ui-action="settings.remoteAccess.relayEndpoint"
+								placeholder="relay.example.com:2054"
+								{...relayField("bridgeRelayEndpoint")}
+							/>
+						</SettingsRow>
+						<SettingsRow
+							label={t("remoteAccess.relay.accessKey")}
+							htmlFor="bridge-relay-access-key"
+						>
+							<Input
+								id="bridge-relay-access-key"
+								type="password"
+								data-ui-action="settings.remoteAccess.relayAccessKey"
+								// Select the mask, so typing replaces it as a whole.
+								onFocus={(event) => event.currentTarget.select()}
+								{...relayField("bridgeRelayAccessKey")}
+							/>
+						</SettingsRow>
 					</SettingsGroup>
 					{status?.lastError ? (
-						<p className="mb-5 text-destructive text-xs">{status.lastError}</p>
+						<p className="mb-5 text-destructive text-xs">
+							{bridgeStatusErrorMessage(status) ?? status.lastError}
+						</p>
 					) : null}
 					{status?.enabled && offerUrl ? (
 						<SettingsGroup>

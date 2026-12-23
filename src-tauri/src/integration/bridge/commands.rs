@@ -1,5 +1,6 @@
 use super::{BridgeController, BridgeDevice, BridgeOffer, BridgeStatus};
 use crate::core::error::{map_err, ApiResult, AppError};
+use crate::features::system::settings::AppSettingsStore;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
@@ -8,8 +9,6 @@ use tauri::{AppHandle, State};
 pub struct BridgeStartArgs {
     pub vault_path: String,
     pub host_name: String,
-    #[serde(default)]
-    pub relay_endpoint: Option<String>,
 }
 
 #[derive(Debug, Serialize, specta::Type)]
@@ -19,14 +18,17 @@ pub struct BridgeOfferResult {
     pub url: String,
 }
 
+/// Starts sharing through the relay set in the app settings.
 #[tauri::command]
 #[specta::specta]
 pub fn bridge_start(
     app: AppHandle,
     controller: State<'_, BridgeController>,
+    settings: State<'_, AppSettingsStore>,
     args: BridgeStartArgs,
 ) -> ApiResult<BridgeStatus> {
-    match controller.start(app, args.vault_path, args.host_name, args.relay_endpoint) {
+    let (endpoint, access_key) = settings.bridge_relay();
+    match controller.start(app, args.vault_path, args.host_name, &endpoint, access_key) {
         Ok(status) => ApiResult::ok(status),
         Err(error) => map_err(error),
     }

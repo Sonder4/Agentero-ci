@@ -11,6 +11,8 @@ WorkingDirectory=/opt/agentero-relay
 ExecStart=/usr/local/bin/node /opt/agentero-relay/relay.mjs
 Environment=HOST=127.0.0.1
 Environment=PORT=47821
+# RELAY_ACCESS_KEY, IROH_RELAY_URL and IROH_RELAY_ACCESS_TOKEN; root-only file.
+EnvironmentFile=/etc/agentero/relay.env
 Restart=always
 RestartSec=5
 NoNewPrivileges=true

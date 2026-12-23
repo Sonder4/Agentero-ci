@@ -28,6 +28,8 @@ const messageKeys = {
 	pairing_store_failed: "mobile:bridgeErrors.pairingStoreFailed",
 	auth_timeout: "mobile:bridgeErrors.authTimeout",
 	bridge_not_sent: "mobile:bridgeErrors.notSent",
+	bridge_relay_not_configured: "mobile:bridgeErrors.relayNotConfigured",
+	bridge_relay_unauthorized: "mobile:bridgeErrors.relayUnauthorized",
 } as const;
 
 /**

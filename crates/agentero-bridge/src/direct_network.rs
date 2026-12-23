@@ -1,18 +1,27 @@
 use futures_util::future::BoxFuture;
 use iroh::dns::{BoxIter, DnsError, DnsResolver, NameserverConfig, Resolver, TxtRecordData};
 use iroh::endpoint::transports::{FourTuple, PathSelection, PathSelectionContext, PathSelector};
-use iroh::{RelayUrl, Watcher};
+use iroh::Watcher;
 use netwatch::interfaces::IpNet;
 use netwatch::netmon::Monitor;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
 
-const PUBLIC_RELAY_HOST: &str = "de.rune.ing";
+/// Names only a local resolver can know. They are never asked over HTTPS.
+const LOCAL_SUFFIXES: [&str; 5] = [".local", ".lan", ".internal", ".home.arpa", ".localhost"];
 const HTTPS_TIMEOUT: Duration = Duration::from_millis(900);
 const SYSTEM_TIMEOUT: Duration = Duration::from_secs(2);
 
-pub(crate) fn relay_dns(url: &RelayUrl) -> Option<DnsResolver> {
-    (url.host_str() == Some(PUBLIC_RELAY_HOST)).then(|| DnsResolver::custom(RelayDns::new()))
+/// Resolves relay names. A public name is asked over HTTPS first: a proxy's
+/// fake-IP DNS would otherwise hide the relay's real address from iroh, and
+/// address discovery would fail.
+pub(crate) fn relay_dns() -> DnsResolver {
+    DnsResolver::custom(RelayDns::new())
+}
+
+fn is_local_name(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    !host.contains('.') || LOCAL_SUFFIXES.iter().any(|suffix| host.ends_with(suffix))
 }
 
 #[derive(Debug, Clone)]
@@ -50,10 +59,7 @@ impl RelayDns {
             }
         }
 
-        if host
-            .trim_end_matches('.')
-            .eq_ignore_ascii_case(PUBLIC_RELAY_HOST)
-        {
+        if !is_local_name(&host) {
             match resolve(&self.https, &host, HTTPS_TIMEOUT, ipv6).await {
                 Ok(addrs) => return Ok(addrs),
                 Err(error) => log::debug!("Bridge relay DoH failed, using system DNS: {error}"),

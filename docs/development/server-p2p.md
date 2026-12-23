@@ -33,7 +33,7 @@ Cindy 的 V1 通道经 WSS 中继并可升级到 WebRTC，自建中继能看到�
 ### 第二阶段：iroh 直连试验
 
 - 在 Bridge 的路由层下增加 iroh（QUIC）传输：能直连就直连，打洞失败时走自建 `iroh-relay`。中继只转发密文。现有 WSS 路径保留作回退。
-- 中继放在 hk-rune（Debian 13，x86_64）。默认只需 HTTPS/TCP；为提高直连率可额外开放一个 UDP 端口。de-vps 上的 WSS 中继保持不动。
+- 中继放在用户自己的服务器上。默认只需 HTTPS/TCP；为提高直连率可额外开放一个 UDP 端口。现有的 WSS 中继保持不动。
 - 需实测：同一局域网、双方都在运营商 NAT 后、UDP 被封、Wi-Fi 与蜂窝切换、App 回到前台后的恢复，以及安装包增量。结果不达标就只保留 WSS。
 
 ### 第三阶段：`agentero serve`

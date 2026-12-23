@@ -32,7 +32,9 @@ Define forwarding rules for each event alongside the registry. Filter by selecte
 
 ## iroh transport
 
-WSS at `wss://de.rune.ing:2054/ws` performs bootstrap, E2EE setup, and the existing Ed25519 device approval. The Host then sends an encrypted `direct_offer` with its iroh endpoint ID, one-use token, IP hints from iroh, and private relay URL. The Host can override the relay with `AGENTERO_BRIDGE_IROH_RELAY_URL`. The iroh endpoint enables IP and the configured private relay, plus Agentero's local mDNS service. Public relays and public discovery are disabled.
+The user's WSS relay performs bootstrap, E2EE setup, and the existing Ed25519 device approval. The Host then sends an encrypted `direct_offer` with its iroh endpoint ID, one-use token, IP hints from iroh, and the private iroh relay's URL and token. The iroh endpoint enables IP and that relay, plus Agentero's local mDNS service. Public relays and public discovery are disabled.
+
+The app has no built-in iroh relay. The WSS relay names one in `sync.directRelay` (`url`, `token`) to a Host that presented the access key, and the Host's endpoint, bound without a relay, adds it then (`DirectHost::set_relay`). Without `directRelay`, the offer carries an empty `relay_url` and only the local network and public IPv6 are left. The field is always sent, because clients before 0.16.31 cannot read an offer without it. Those clients ignore `relay_token`; a relay that asks for one refuses them, and they stay on a direct path or the WSS relay. iroh reads the token only when it first connects to a relay, so a changed token needs mobile access turned off and on again.
 
 QUIC authenticates the Host endpoint key. The Host checks the single-use token before accepting a direct link. Sequenced Bridge frames retain the existing E2EE cipher and cumulative ACK protocol. The iroh path stream reports the selected IP or relay route and RTT.
 
@@ -51,23 +53,23 @@ The mDNS dependency supplies addresses without authentication. Pairing, endpoint
 
 ## VPS relay
 
-The existing Relay uses `de.rune.ing:2054`, Caddy TLS, and Node upstream `127.0.0.1:47821`. Prepared templates are `server/agentero-relay/iroh-relay.toml` and `server/agentero-relay/iroh-relay.service`. The new service is intended to run beside the old one.
+The iroh relay is optional and runs beside the WSS relay. Setup, access rules and key changes are in `server/agentero-relay/README.md`; the templates are `iroh-relay.toml` and `iroh-relay.service` in the same folder.
 
 - `7843/TCP` serves iroh Relay over TLS.
 - `7842/UDP` serves QUIC address discovery (QAD).
 - `7844/TCP` remains loopback-only.
-- The dedicated service account needs read-only access to a certificate for `de.rune.ing`. The certificate and private key stay on the VPS.
+- Clients need `IROH_RELAY_ACCESS_TOKEN`. The relay refuses to start without it.
+- systemd hands the certificate and key to the service as credentials. They stay on the server.
 - Add firewall rules only. Preserve Caddy and the existing WSS Relay. Back up system configuration first.
 
 
-
-For `de.rune.ing`, the iroh endpoint resolves A and AAAA through Cloudflare DNS over HTTPS first and falls back to system resolution if DoH fails. The relay URL and TLS hostname stay unchanged. Custom relay hostnames continue to use system DNS. A completed iroh report with no IPv4 or IPv6 mapping adds a QAD diagnostic to `bridge:path`, with a prompt to check DNS and UDP reachability. A report that is still pending does not count as a failed mapping.
+The iroh endpoint resolves the relay's A and AAAA records through Cloudflare DNS over HTTPS first and falls back to system resolution if DoH fails. Names only a local resolver can know (no dot, `.local`, `.lan`, `.internal`, `.home.arpa`, `.localhost`) go to system DNS alone. The relay URL and TLS hostname stay unchanged. A completed iroh report with no IPv4 or IPv6 mapping adds a QAD diagnostic to `bridge:path`, with a prompt to check DNS and UDP reachability. A report that is still pending does not count as a failed mapping.
 
 On 2026-11-25, a Windows endpoint using the production resolver connected to the TLS relay and obtained an IPv4 QAD mapping. The local path-policy test ranked a route on the same /23 ahead of an off-subnet route and the relay, and verified that a different local interface did not qualify the remote as on-link.
 
-Set `de.rune.ing` to `DIRECT` in the proxy and exclude it from fake-IP DNS. The iroh endpoints need `7842/UDP` for QAD and `7843/TCP` for the TLS relay. Keep `2054/TCP` available for the existing WSS pairing and fallback path. Direct DNS resolution does not change how a VPN or proxy routes the resulting packets.
+Set the relay's name to `DIRECT` in the proxy and exclude it from fake-IP DNS. The iroh endpoints need `7842/UDP` for QAD and `7843/TCP` for the TLS relay. Keep `2054/TCP` available for the existing WSS pairing and fallback path. Direct DNS resolution does not change how a VPN or proxy routes the resulting packets.
 
-To roll back, disable and stop `agentero-iroh-relay`, remove its unit, config, and binary, and reload systemd. Check `ufw status numbered` and delete the four entries tagged `agentero-iroh-relay` in descending order. The shared TLS certificate and the legacy services stay in service.
+To roll back, disable and stop `agentero-iroh-relay`, remove its unit, config, and binary, and reload systemd. Check `ufw status numbered` and delete the entries for 7843/tcp and 7842/udp in descending order. The shared TLS certificate and the legacy services stay in service.
 
 ## Compatibility and replication assessment
 

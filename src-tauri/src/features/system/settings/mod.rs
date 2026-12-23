@@ -780,6 +780,19 @@ impl AppSettingsStore {
         }
     }
 
+    /// The relay mobile access uses: its address (empty when not set) and the
+    /// key it asks this computer for.
+    pub fn bridge_relay(&self) -> (String, Option<String>) {
+        let Ok(guard) = self.inner.lock() else {
+            return (String::new(), None);
+        };
+        let key = guard.bridge_relay_access_key.trim();
+        (
+            guard.bridge_relay_endpoint.clone(),
+            (!key.is_empty() && !is_translate_api_key_mask(key)).then(|| key.to_string()),
+        )
+    }
+
     /// 解析已配置的知乎 Access Secret。未配置或仍是 UI 掩码时返回 None。
     pub fn zhihu_access_secret(&self) -> Option<String> {
         let guard = self.inner.lock().ok()?;
@@ -933,6 +946,10 @@ fn redact_secrets(mut settings: AppSettings) -> AppSettings {
     if !settings.zhihu_access_secret.trim().is_empty() {
         settings.zhihu_access_secret = mask_translate_api_key(&settings.zhihu_access_secret);
     }
+    if !settings.bridge_relay_access_key.trim().is_empty() {
+        settings.bridge_relay_access_key =
+            mask_translate_api_key(&settings.bridge_relay_access_key);
+    }
     if !settings.decision.api_key.trim().is_empty() {
         settings.decision.api_key = mask_translate_api_key(&settings.decision.api_key);
     }
@@ -975,6 +992,9 @@ fn merge_secrets(incoming: &mut AppSettings, previous: &AppSettings) {
     if is_translate_api_key_mask(&incoming.zhihu_access_secret) {
         incoming.zhihu_access_secret = previous.zhihu_access_secret.clone();
     }
+    if is_translate_api_key_mask(&incoming.bridge_relay_access_key) {
+        incoming.bridge_relay_access_key = previous.bridge_relay_access_key.clone();
+    }
     if is_translate_api_key_mask(&incoming.decision.api_key) {
         incoming.decision.api_key = previous.decision.api_key.clone();
     }
@@ -1016,6 +1036,8 @@ fn normalize(s: &mut AppSettings) {
     s.mcp_tunnel_api_key = s.mcp_tunnel_api_key.trim().to_string();
     s.easy_scholar_key = s.easy_scholar_key.trim().to_string();
     s.zhihu_access_secret = s.zhihu_access_secret.trim().to_string();
+    s.bridge_relay_endpoint = s.bridge_relay_endpoint.trim().to_string();
+    s.bridge_relay_access_key = s.bridge_relay_access_key.trim().to_string();
     s.decision.api_key = s.decision.api_key.trim().to_string();
     let provider = s.decision.provider.trim().to_ascii_lowercase();
     s.decision.provider = if provider.is_empty() {

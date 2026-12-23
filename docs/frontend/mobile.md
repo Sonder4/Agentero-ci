@@ -4,7 +4,7 @@
 
 > **以实现为准**：§2–§6 保留设计阶段的方案记录，部分细节与当前代码不同：身份落盘为 `bridge/identity.json`（含 `agt_` server id）与 `devices.json`，而非 `server-id` / `keypair.json`；Host 与客户端断线后固定 2 秒重连，没有 10 秒应用层 ping 与指数退避；没有 `vault_changed` 广播、「重新生成身份」按钮或 LAN 回退。已实现的协议、RPC 列表与持久化见 [../backend/bridge.md](../backend/bridge.md)。
 > 决策：iOS **不做本地 Vault**，App 是桌面端的纯远程客户端 —— 扫码配对后经 **relay + 端到端加密** 连接电脑上的 Agentero，读写电脑上的库，并驱动电脑上的 BYOA Agent。
-> Android：已初始化 Tauri Android 目标（`src-tauri/gen/android`，包名 `com.poco_ai.agentero`）。手机与 iOS 相同，是桌面端的远程客户端；平板额外支持本地 Vault 存储：`src-tauri/src/app/android_storage.rs` 经原生 `gen/android/.../VaultStoragePlugin.kt` 在共享的 `Documents/Agentero` 下分配 Vault 目录、通过 SAF 选择并导入目录树、把应用私有目录复制到共享目录，Rust core 仍按普通路径读写。SAF 导入保留子项名称的前导点，`.agentero`（Catalog 与 Vault 身份）、`.agents`、`.git` 等隐藏目录原样复制，只替换非法字符并拒绝 `.` / `..`（`VaultPaths.entryName`）；新建的顶层 Vault 名才去掉前导点（`vaultName`）。复制到共享目录（`copyToShared`）和删除私有目录（`deletePrivateDir`）只接受带 `.agentero` 标记目录、直接位于应用存储根下的真实目录（`VaultPaths.privateVault`），存储根本身、嵌套路径、`databases` / `shared_prefs` / Bridge 身份目录和符号链接都拒绝；复制跳过符号链接，删除不跟随链接（`deleteTree`）。这一条是 #56 的修复，未提交。命令为 `android_storage_*`，错误以 `{code, message}` 返回，如 `CANCELLED`、`PERMISSION_DENIED`、`PERMISSION_REVOKED`）。`src/main.tsx` 经 `isMobileApp()`（`src/lib/core/tauri.ts`，iOS/Android UA 检测）加载同一移动壳；liteparse、菜单事件等桌面能力用 `cfg(not(any(target_os = "ios", target_os = "android")))` 一并排除。本地调试：`pnpm tauri android dev` / `pnpm tauri android build --apk`（需 ANDROID_HOME + NDK）。本地有 `src-tauri/gen/android/app/keystore.properties` 时，`--debug` 包也用该文件里的 release 证书签名（`build.gradle.kts` 的 `buildTypes.debug` 与 release 共用同一个 `signingConfig` 条件），这样才能 `adb install -r` 覆盖平板上已有的 release 包；没有该文件时仍用默认调试证书。`gen/android` 是 `tauri android init` 生成的目录，重新生成后要检查这条 `signingConfig` 是否还在，缺了就补回。发布：`.github/workflows/release.yml` 的 `android` job（与 `installers`/`cli` 并行，同一 draft release）在 tag 推送时构建签名 APK `Agentero_<版本>_aarch64.apk`；需 `ANDROID_KEYSTORE*` secrets，缺失则跳过该 job 而不阻塞桌面发布。
+> Android：已初始化 Tauri Android 目标（`src-tauri/gen/android`，包名 `com.poco_ai.agentero`）。手机与 iOS 相同，是桌面端的远程客户端；平板额外支持本地 Vault 存储：`src-tauri/src/app/android_storage.rs` 经原生 `gen/android/.../VaultStoragePlugin.kt` 在共享的 `Documents/Agentero` 下分配 Vault 目录、通过 SAF 选择并导入目录树、把应用私有目录复制到共享目录，Rust core 仍按普通路径读写。SAF 导入保留子项名称的前导点，`.agentero`（Catalog 与 Vault 身份）、`.agents`、`.git` 等隐藏目录原样复制，只替换非法字符并拒绝 `.` / `..`（`VaultPaths.entryName`）；新建的顶层 Vault 名才去掉前导点（`vaultName`）。复制到共享目录（`copyToShared`）和删除私有目录（`deletePrivateDir`）只接受带 `.agentero` 标记目录、直接位于应用存储根下的真实目录（`VaultPaths.privateVault`），存储根本身、嵌套路径、`databases` / `shared_prefs` / Bridge 身份目录和符号链接都拒绝；复制跳过符号链接，删除不跟随链接（`deleteTree`）。这一条是 #56 的修复。命令为 `android_storage_*`，错误以 `{code, message}` 返回，如 `CANCELLED`、`PERMISSION_DENIED`、`PERMISSION_REVOKED`）。`src/main.tsx` 经 `isMobileApp()`（`src/lib/core/tauri.ts`，iOS/Android UA 检测）加载同一移动壳；liteparse、菜单事件等桌面能力用 `cfg(not(any(target_os = "ios", target_os = "android")))` 一并排除。本地调试：`pnpm tauri android dev` / `pnpm tauri android build --apk`（需 ANDROID_HOME + NDK）。本地有 `src-tauri/gen/android/app/keystore.properties` 时，`--debug` 包也用该文件里的 release 证书签名（`build.gradle.kts` 的 `buildTypes.debug` 与 release 共用同一个 `signingConfig` 条件），这样才能 `adb install -r` 覆盖平板上已有的 release 包；没有该文件时仍用默认调试证书。`gen/android` 是 `tauri android init` 生成的目录，重新生成后要检查这条 `signingConfig` 是否还在，缺了就补回。发布：`.github/workflows/release.yml` 的 `android` job（与 `installers`/`cli` 并行，同一 draft release）在 tag 推送时构建签名 APK `Agentero_<版本>_aarch64.apk`；需 `ANDROID_KEYSTORE*` secrets，缺失则跳过该 job 而不阻塞桌面发布。
 
 平板沿用桌面工作区：顶部的图标可直接打开设置；文件树和 PDF 支持滑动滚动，静止长按分别打开菜单或选择文字。文件树菜单不显示 Android 无法使用的文件管理器和终端入口。连接电脑的 Vault 时，还会隐藏当前客户端未接通的文件夹新建、剪切粘贴、移动、重命名、清空回收站及部分论文库批量操作；普通文件新建和删除仍可用。广场内嵌页面使用 Android WebView 可识别的代理地址。Android WebView 的自定义协议拿不到请求正文（[Wry #1448](https://github.com/tauri-apps/wry/issues/1448)），ModelScope 代理页面把同源 `/api/` 写请求的正文（上限 64 KiB）放进 `x-agentero-body` 请求头，Host 只接受来自本代理页面的该请求头。列表加载失败时，用页面工具栏的按钮在系统浏览器打开。
 
@@ -135,14 +135,14 @@ QR = App URL + fragment 中的 offer；解析入口 `parseConnectionOfferFromUrl
 ```
 
 - **桌面 Bridge**（新 feature `src-tauri/src/features/bridge/`）：桌面 App 内的连接端点，不是独立进程。开关在 Settings → 远程访问（默认关）。开启后向 relay 建立控制通道，并为每个已配对设备的连接建数据通道。
-- **Relay**：**自建**（决策已定，见 §3.1）。当前使用本仓库 `server/agentero-relay/` 的 Node.js Paseo-compatible relay，部署于 `de.rune.ing:2054`；拓扑沿用 `serverId` 路由 + 纯密文转发，Agentero 的 Bridge/E2EE 仍独立实现。
+- **Relay**：**自建**（决策已定，见 §3.1）。使用本仓库 `server/agentero-relay/` 的 Node.js Paseo-compatible relay，由用户部署在自己的服务器上；拓扑沿用 `serverId` 路由 + 纯密文转发，Agentero 的 Bridge/E2EE 仍独立实现。
 - **iOS App**：Tauri 2 iOS 壳 + 复用现有 React 前端；不注册任何本地 Vault 命令，所有数据经 Bridge RPC。
 
 ### 3.1 Relay 服务（自建）
 
 relay 解决的唯一问题：手机在外网、电脑在 NAT 后面，双方都无法主动连对方 —— relay 是公网**会合点**。它不存数据、不解密、无数据库；因为上层已 E2EE，relay 只见 IP / 时间 / 包大小。本质是一个按 `serverId` 配对两条 WebSocket 的交换机。
 
-**技术选型**：本仓库 `server/agentero-relay/` 使用 Node.js 24 + `ws` 实现单节点 Paseo-compatible relay，作为独立服务运行在 `de.rune.ing:2054`，由 Caddy 终止 TLS。它只做 `serverId` 路由、控制消息和密文帧转发；后续需要多节点时可在不改变 Bridge 接口的前提下替换实现。Relay 不解析上层协议，只处理 query 参数、控制消息和帧转发。
+**技术选型**：本仓库 `server/agentero-relay/` 使用 Node.js + `ws` 实现单节点 Paseo-compatible relay，作为独立服务运行，由 Caddy 终止 TLS。它只做 `serverId` 路由、控制消息和密文帧转发；后续需要多节点时可在不改变 Bridge 接口的前提下替换实现。Relay 不解析上层协议，只处理 query 参数、控制消息和帧转发。
 
 **路由与角色**（Paseo Relay v2）：
 
@@ -157,9 +157,9 @@ GET /ws?v=2&serverId=<agt_…>&role=client                       → client（re
 - 断开时 Relay 向对端发 `{type:"disconnected",connectionId}`；Bridge 控制通道重连后经 `{type:"sync",connectionIds:[…]}` 对账；
 - Bridge 控制通道每 10s 应用层 ping，30s 无响应视为掉线；client 侧指数退避重连（1s→30s，带抖动）。
 
-**relay 自身不做认证**（照 paseo）：`serverId` 是路由键不是秘密，安全性完全由 Bridge 侧的 E2EE + 设备验签兜底（§5.3）。relay 只做**滥用防护**：每 serverId 并发 client 上限、每 IP 建连速率限制、单帧大小上限、空闲会话回收。
+**relay 只认证电脑**：电脑（`role=server`）连接时要带访问密钥，没有密钥的电脑不能借用别人的 relay。手机不带密钥，只能连到已经在线的电脑。`serverId` 是路由键不是秘密，内容安全仍由 Bridge 侧的 E2EE + 设备验签负责（§5.3）。relay 另做**滥用防护**：每 serverId 并发 client 上限、每 IP 建连速率限制、单帧大小上限、空闲会话回收。
 
-**运维与自托管**：当前公网入口为 `wss://de.rune.ing:2054/ws`，其 `GET /healthz` 用于存活检查。TLS 终止层必须支持 WebSocket Upgrade 且保留 query 参数；入口层负责按 IP 限制新建连接速率与帧大小。协议与 Relay 源码开源；设置界面不展示 relay 地址（默认端点内置），自托管用户可经 `bridge_start` 的 `relayEndpoint` 参数替换。offer 里携带 `relay.endpoint`，所以换 relay 只需重新出二维码。日志只记连接元数据（serverId 前缀哈希、时长、字节数），不记内容，不记完整 IP。
+**运维与自托管**：应用不带默认 relay，公网入口是用户自己的 `wss://<域名>:2054/ws`，其 `GET /healthz` 用于存活检查。TLS 终止层必须支持 WebSocket Upgrade 且保留 query 参数；入口层负责按 IP 限制新建连接速率与帧大小。协议与 Relay 源码开源；在 设置 → 移动端访问 填写中继地址和访问密钥后才能开启。offer 里携带 `relay.endpoint`，所以换 relay 只需重新出二维码。日志只记连接元数据（serverId 前缀哈希、时长、字节数），不记内容，不记完整 IP。
 
 ---
 
@@ -200,7 +200,7 @@ Bridge 服务的是**桌面当前打开的 Vault**（多窗口时取发起开关
   "v": 1,
   "serverId": "agt_…",
   "hostPublicKeyB64": "…",         // Bridge 静态公钥
-  "relay": { "endpoint": "de.rune.ing:2054" },
+  "relay": { "endpoint": "relay.example.com:2054" },
   "hostName": "Phil 的 MacBook Pro", // 展示用
   "pin": false                       // 预留：true 时要求确认码
 }
@@ -393,15 +393,14 @@ Agent **只在桌面**运行：iOS 发 `agent_run_once` RPC → 桌面走完全�
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
-| M0 Relay | `server/agentero-relay/`：Node.js Paseo-compatible 三角色路由与帧转发，公网入口 `de.rune.ing:2054` | `GET /healthz` 通过；两个 WebSocket 客户端经 relay 互通；断线重连与 sync 对账通过 |
-| M1 Bridge 内核 | `features/bridge/`：身份/密钥、v2 `server` 控制+数据通道、E2EE、设备配对与验签、RPC 白名单映射；Settings 开关 + 二维码 | **已完成**：已对 `wss://de.rune.ing:2054/ws` 完成加密双向帧联调，Bridge 单元测试覆盖协议、加密、认证与 Agent 会话过滤 |
+| M0 Relay | `server/agentero-relay/`：Node.js Paseo-compatible 三角色路由与帧转发 | `GET /healthz` 通过；两个 WebSocket 客户端经 relay 互通；断线重连与 sync 对账通过 |
+| M1 Bridge 内核 | `features/bridge/`：身份/密钥、v2 `server` 控制+数据通道、E2EE、设备配对与验签、RPC 白名单映射；Settings 开关 + 二维码 | **已完成**：已通过公网 relay 完成加密双向帧联调，Bridge 单元测试覆盖协议、加密、认证与 Agent 会话过滤 |
 | M2 iOS MVP | 扫码配对 + Library / 阅读（PDF+NOTES）/ Agent 对话 + 权限应答 | **功能已实现**：扫码/粘贴链接、Library 搜索、NOTES 编辑、Agent 切换、流式输出与权限应答、PDF 分块缓存、会话恢复（`agent_list_sessions` / `agent_load_session` 已入 Bridge 白名单，iOS 回前台自动补齐时间线）；下一步进入 TestFlight 内测 |
 | M3 打磨 | NOTES 编辑（含保存冲突检查）、标签/已读、wiki backlinks、多主机切换、iPad 双栏 | — |
 | P2 之后 | APNs 推送、LAN 直连兜底（含 Tailscale 手动地址）、headless `agentero bridge serve`、`remote:` Vault 透传 | — |
 
 ## 12. 开放问题
 
-- Relay 域名已定为 `de.rune.ing:2054`；免费额度耗尽后的成本分担、定价与限额策略未定；
 - 协议 schema 的单一来源：Rust 定义 + 生成 TS 类型（`ts-rs`/specta），避免手写两份；
 - iOS 端 Markdown 编辑器裁剪范围（桌面 CodeMirror 栈在移动端的可用性）；
 - 多设备同时在线的写并发（MVP：允许多设备连接，写入走桌面现有保存冲突检查即可）。

@@ -2,7 +2,10 @@ use agentero_core::error::AppError;
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::{header::AUTHORIZATION, HeaderValue, StatusCode};
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::Error as WebSocketError;
 use tokio_tungstenite::{connect_async, MaybeTlsStream};
 use url::Url;
 
@@ -21,12 +24,25 @@ pub enum RelayFrame {
     Close,
 }
 
+/// Error code when the Relay refuses the access key.
+pub const RELAY_UNAUTHORIZED: &str = "bridge_relay_unauthorized";
+
 /// Connect to a Paseo-compatible Relay. The caller builds role-specific URLs
-/// with [`crate::integration::bridge::RelayEndpoint::connection_url`].
-pub async fn connect_relay(url: Url) -> Result<RelaySocket, AppError> {
-    let (socket, response) = connect_async(url.as_str())
-        .await
-        .map_err(|error| AppError::message(format!("Relay connection failed: {error}")))?;
+/// with [`crate::RelayEndpoint::connection_url`]. Only a Host has an
+/// `access_key`; the Relay lets a client in through a Host it already accepted.
+pub async fn connect_relay(url: Url, access_key: Option<&str>) -> Result<RelaySocket, AppError> {
+    let mut request = url.as_str().into_client_request().map_err(connect_error)?;
+    if let Some(key) = access_key {
+        let mut value = HeaderValue::from_str(&format!("Bearer {key}")).map_err(|_| {
+            AppError::domain(
+                RELAY_UNAUTHORIZED,
+                "The relay access key has characters that cannot be sent",
+            )
+        })?;
+        value.set_sensitive(true);
+        request.headers_mut().insert(AUTHORIZATION, value);
+    }
+    let (socket, response) = connect_async(request).await.map_err(connect_error)?;
     if response.status().as_u16() != 101 {
         return Err(AppError::message(format!(
             "Relay rejected WebSocket upgrade with HTTP {}",
@@ -34,6 +50,18 @@ pub async fn connect_relay(url: Url) -> Result<RelaySocket, AppError> {
         )));
     }
     Ok(socket)
+}
+
+fn connect_error(error: WebSocketError) -> AppError {
+    match error {
+        WebSocketError::Http(response) if response.status() == StatusCode::UNAUTHORIZED => {
+            AppError::domain(
+                RELAY_UNAUTHORIZED,
+                "The relay did not accept the access key",
+            )
+        }
+        error => AppError::message(format!("Relay connection failed: {error}")),
+    }
 }
 
 pub async fn send_text<S>(
@@ -115,7 +143,7 @@ mod tests {
                     .await
                     .unwrap();
             });
-            let mut socket = connect_relay(url).await.unwrap();
+            let mut socket = connect_relay(url, None).await.unwrap();
             let result = next_frame(&mut socket).await;
             if code == CloseCode::Policy {
                 assert_eq!(

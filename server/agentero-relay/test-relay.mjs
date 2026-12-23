@@ -1,23 +1,48 @@
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocket } from "ws";
 
 const PORT = 47831;
-const relay = spawn(process.execPath, ["relay.mjs"], {
-	env: { ...process.env, PORT: String(PORT) },
-	stdio: ["ignore", "pipe", "pipe"],
-});
-relay.stdout.on("data", (d) => process.stdout.write("[relay] " + d));
-relay.stderr.on("data", (d) => process.stderr.write("[relay:err] " + d));
+const KEY = "test-access-key-0123456789abcdef";
+const DIRECT = {
+	url: "https://relay.example.com:7843",
+	token: "test-direct-token",
+};
+
+function start(env) {
+	const relay = spawn(process.execPath, ["relay.mjs"], {
+		env: { PATH: process.env.PATH, PORT: String(PORT), ...env },
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	relay.stdout.on("data", (d) => process.stdout.write("[relay] " + d));
+	relay.stderr.on("data", (d) => process.stderr.write("[relay:err] " + d));
+	return relay;
+}
 
 const base = "ws://127.0.0.1:" + PORT + "/ws?v=2&serverId=agt_test123456";
-function wait(ms) {
-	return delay(ms);
+function connect(url, key) {
+	return new WebSocket(
+		url,
+		key ? { headers: { authorization: "Bearer " + key } } : {},
+	);
 }
-function open(url) {
+function open(url, key) {
 	return new Promise((resolve, reject) => {
-		const ws = new WebSocket(url);
+		const ws = connect(url, key);
 		ws.once("open", () => resolve(ws));
+		ws.once("error", reject);
+	});
+}
+/** The HTTP status a refused upgrade is answered with, or "open". */
+function refusal(url, key) {
+	return new Promise((resolve, reject) => {
+		const ws = connect(url, key);
+		ws.once("unexpected-response", (_req, res) => resolve(res.statusCode));
+		ws.once("open", () => {
+			ws.close();
+			resolve("open");
+		});
 		ws.once("error", reject);
 	});
 }
@@ -30,18 +55,57 @@ function next(ws, timeout = 3000) {
 		});
 	});
 }
+
+let relay;
 function fail(message) {
 	console.error("FAIL:", message);
-	relay.kill("SIGKILL");
+	relay?.kill("SIGKILL");
 	process.exit(1);
 }
 
 try {
-	await wait(400);
-	const control = await open(base + "&role=server");
+	for (const RELAY_ACCESS_KEY of ["", "too-short"]) {
+		const [code] = await once(start({ RELAY_ACCESS_KEY }), "exit");
+		if (code !== 1)
+			fail(`started with the key ${JSON.stringify(RELAY_ACCESS_KEY)}`);
+	}
+
+	relay = start({
+		RELAY_ACCESS_KEY: "retired-access-key-0123456789, " + KEY,
+		IROH_RELAY_URL: DIRECT.url,
+		IROH_RELAY_ACCESS_TOKEN: DIRECT.token,
+	});
+	await delay(400);
+
+	const host = base + "&role=server";
+	for (const [url, key] of [
+		[host, undefined],
+		[host, "wrong-access-key-0123456789abcd"],
+		[host + "&connectionId=any", undefined],
+	]) {
+		const status = await refusal(url, key);
+		if (status !== 401) fail(`host without a valid key got ${status}`);
+	}
+
+	const early = await open(base + "&role=client");
+	const [closeCode] = await once(early, "close");
+	if (closeCode !== 1013)
+		fail("client without a host was closed with " + closeCode);
+
+	const control = await open(host, KEY);
 	const sync = JSON.parse((await next(control)).data);
 	if (sync.type !== "sync" || !Array.isArray(sync.connectionIds))
 		fail("control did not receive sync: " + JSON.stringify(sync));
+	if (
+		sync.directRelay?.url !== DIRECT.url ||
+		sync.directRelay?.token !== DIRECT.token
+	)
+		fail("sync does not name the direct relay: " + JSON.stringify(sync));
+
+	const health = await fetch("http://127.0.0.1:" + PORT + "/healthz");
+	const healthText = await health.text();
+	if (healthText !== '{"ok":true}')
+		fail("health check tells more than ok: " + healthText);
 
 	const client = await open(base + "&role=client");
 	const connected = JSON.parse((await next(control)).data);
@@ -49,7 +113,8 @@ try {
 		fail("control did not receive connected: " + JSON.stringify(connected));
 
 	const data = await open(
-		base + "&role=server&connectionId=" + connected.connectionId,
+		host + "&connectionId=" + connected.connectionId,
+		KEY,
 	);
 	client.send("hello-relay");
 	const forwarded = await next(data);
@@ -78,6 +143,6 @@ try {
 	process.exit(0);
 } catch (error) {
 	console.error("ERROR:", error);
-	relay.kill("SIGKILL");
+	relay?.kill("SIGKILL");
 	process.exit(1);
 }

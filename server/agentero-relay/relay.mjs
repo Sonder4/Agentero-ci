@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import http from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 
@@ -8,6 +8,34 @@ const VERSION = "2";
 const MAX_PAYLOAD = 16 * 1024 * 1024;
 const MAX_BUFFERED_BYTES = 1024 * 1024;
 const MAX_BUFFERED_MESSAGES = 64;
+const MIN_KEY_LENGTH = 24;
+
+/**
+ * Keys a Host has to present as `Authorization: Bearer <key>`. Comma-separated,
+ * so an old and a new key can overlap while the computers are updated.
+ */
+const ACCESS_KEYS = (process.env.RELAY_ACCESS_KEY ?? "")
+	.split(",")
+	.map((key) => key.trim())
+	.filter(Boolean);
+if (
+	ACCESS_KEYS.length === 0 ||
+	ACCESS_KEYS.some((key) => key.length < MIN_KEY_LENGTH)
+) {
+	console.error(
+		`RELAY_ACCESS_KEY must be set (${MIN_KEY_LENGTH}+ characters): without it anyone could use this relay.`,
+	);
+	process.exit(1);
+}
+const ACCESS_KEY_DIGESTS = ACCESS_KEYS.map(digest);
+
+/** The iroh relay run next to this one. Only a Host with a valid key hears of it. */
+const DIRECT_RELAY = process.env.IROH_RELAY_URL
+	? {
+			url: process.env.IROH_RELAY_URL,
+			token: process.env.IROH_RELAY_ACCESS_TOKEN || undefined,
+		}
+	: undefined;
 
 /** serverId -> { control, connectionIds:Set, data:Map } */
 const servers = new Map();
@@ -16,6 +44,17 @@ const clients = new Map();
 
 function log(...args) {
 	console.log(new Date().toISOString(), ...args);
+}
+
+function digest(value) {
+	return createHash("sha256").update(value).digest();
+}
+
+function hasAccessKey(req) {
+	const [scheme, key] = (req.headers.authorization ?? "").split(" ");
+	if (scheme.toLowerCase() !== "bearer" || !key) return false;
+	const given = digest(key);
+	return ACCESS_KEY_DIGESTS.some((known) => timingSafeEqual(known, given));
 }
 
 function sendJson(ws, value) {
@@ -42,13 +81,7 @@ function serverState(serverId) {
 const httpServer = http.createServer((req, res) => {
 	if (req.url === "/healthz") {
 		res.writeHead(200, { "content-type": "application/json" });
-		res.end(
-			JSON.stringify({
-				ok: true,
-				servers: servers.size,
-				clients: clients.size,
-			}),
-		);
+		res.end(JSON.stringify({ ok: true }));
 		return;
 	}
 	res.writeHead(404, { "content-type": "text/plain" });
@@ -58,6 +91,10 @@ const httpServer = http.createServer((req, res) => {
 const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD });
 
 httpServer.on("upgrade", (req, socket, head) => {
+	// Without a listener, a peer that resets a refused socket stops the relay.
+	const onSocketError = () => socket.destroy();
+	socket.on("error", onSocketError);
+
 	let url;
 	try {
 		url = new URL(req.url, "http://localhost");
@@ -66,10 +103,18 @@ httpServer.on("upgrade", (req, socket, head) => {
 		return;
 	}
 	if (url.pathname !== "/ws") {
-		socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
-		socket.destroy();
+		socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
 		return;
 	}
+	// Only Hosts need the key. A client gets no further than a Host that has
+	// already presented it.
+	if (url.searchParams.get("role") === "server" && !hasAccessKey(req)) {
+		socket.end(
+			"HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+		);
+		return;
+	}
+	socket.off("error", onSocketError);
 	wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
 });
 
@@ -110,7 +155,11 @@ function handleControl(ws, serverId) {
 	}
 	state.control = ws;
 	log("control connected", serverId);
-	sendJson(ws, { type: "sync", connectionIds: [...state.connectionIds] });
+	sendJson(ws, {
+		type: "sync",
+		connectionIds: [...state.connectionIds],
+		directRelay: DIRECT_RELAY,
+	});
 
 	ws.on("message", (data, isBinary) => {
 		if (isBinary || data.length > 128) return;
@@ -133,8 +182,9 @@ function handleControl(ws, serverId) {
 }
 
 function handleClient(ws, serverId) {
-	const state = serverState(serverId);
-	if (!state.control) {
+	// Look up, never create: an unknown serverId must not leave state behind.
+	const state = servers.get(serverId);
+	if (!state?.control) {
 		closeQuietly(ws, 1013, "host offline");
 		return;
 	}

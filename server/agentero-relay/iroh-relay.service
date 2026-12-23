@@ -7,8 +7,10 @@ Wants=network-online.target
 Type=simple
 User=agentero-iroh-relay
 Group=agentero-iroh-relay
-LoadCredential=tls-cert.pem:/etc/caddy/tls/de-rune-ing/fullchain.pem
-LoadCredential=tls-key.pem:/etc/caddy/tls/de-rune-ing/privkey.pem
+LoadCredential=tls-cert.pem:/etc/agentero/tls/fullchain.pem
+LoadCredential=tls-key.pem:/etc/agentero/tls/privkey.pem
+# IROH_RELAY_ACCESS_TOKEN; root-only file shared with agentero-relay.service.
+EnvironmentFile=/etc/agentero/relay.env
 ExecStart=/usr/local/bin/iroh-relay --config-path=/etc/agentero/iroh-relay.toml
 Restart=on-failure
 RestartSec=3

@@ -171,6 +171,11 @@
 		"hostName": {
 			"label": "电脑名称"
 		},
+		"relay": {
+			"endpoint": "中继地址",
+			"accessKey": "访问密钥",
+			"help": "电脑和手机通过你自己部署的中继服务器连接，部署方法见 Agentero 仓库的 server/agentero-relay。"
+		},
 		"vault": {
 			"sharing": "正在共享：{{name}}",
 			"willShare": "将共享：{{name}}",
