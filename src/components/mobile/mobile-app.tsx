@@ -25,6 +25,7 @@ import { MobileReaderPage } from "@/components/mobile/mobile-reader-page";
 import { MobileSidebar } from "@/components/mobile/mobile-sidebar";
 import type { MobileReaderMode } from "@/components/mobile/types";
 import { PaperTitle } from "@/components/paper/paper-title";
+import { ErrorBoundary } from "@/components/shell/error-boundary";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper/types";
@@ -255,35 +256,41 @@ export default function MobileApp() {
 					</MobileHeader>
 				)}
 				<div className="min-h-0 flex-1 overflow-hidden">
-					{tab === "library" ? (
-						selectedPaper ? (
-							<EdgeSwipeBack onBack={closeReader}>
-								<MobileReaderPage paper={selectedPaper} mode={readerMode} />
-							</EdgeSwipeBack>
-						) : (
-							<MobileLibraryPage
-								papers={papers}
-								loading={papersLoading}
-								error={papersError}
-								vaultName={status.vaultName}
-								onRetry={() => void refreshPapers()}
-								selected={selectedPaper}
-								onSelect={setSelectedPaper}
-								query={libraryQuery}
-								onQueryChange={setLibraryQuery}
+					{/* Keyed by page: leaving a page that failed clears its error. */}
+					<ErrorBoundary
+						key={`${tab}:${selectedPaper?.id ?? ""}`}
+						label="mobile"
+					>
+						{tab === "library" ? (
+							selectedPaper ? (
+								<EdgeSwipeBack onBack={closeReader}>
+									<MobileReaderPage paper={selectedPaper} mode={readerMode} />
+								</EdgeSwipeBack>
+							) : (
+								<MobileLibraryPage
+									papers={papers}
+									loading={papersLoading}
+									error={papersError}
+									vaultName={status.vaultName}
+									onRetry={() => void refreshPapers()}
+									selected={selectedPaper}
+									onSelect={setSelectedPaper}
+									query={libraryQuery}
+									onQueryChange={setLibraryQuery}
+								/>
+							)
+						) : null}
+						{tab === "agent" ? (
+							<MobileAgentPage
+								key={selectedAgentId ?? "default"}
+								selectedAgentId={selectedAgentId}
+								sessionId={agentSessionId}
+								onSessionId={setAgentSessionId}
+								historyOpen={historyOpen}
+								onHistoryOpenChange={setHistoryOpen}
 							/>
-						)
-					) : null}
-					{tab === "agent" ? (
-						<MobileAgentPage
-							key={selectedAgentId ?? "default"}
-							selectedAgentId={selectedAgentId}
-							sessionId={agentSessionId}
-							onSessionId={setAgentSessionId}
-							historyOpen={historyOpen}
-							onHistoryOpenChange={setHistoryOpen}
-						/>
-					) : null}
+						) : null}
+					</ErrorBoundary>
 				</div>
 			</main>
 			<MobileSidebar

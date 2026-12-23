@@ -21,6 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { loadBridgePaperPdf } from "@/lib/bridge/pdf";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
+import { cn } from "@/lib/core/utils";
 import { paperRemoteAssetsFromMetadata } from "@/lib/paper";
 import type { PaperMetadata } from "@/lib/paper/types";
 
@@ -204,15 +205,14 @@ export function MobileReaderPage({
 			</footer>
 		</div>
 	);
+	// One viewer and one editor for every width; only their visibility changes.
+	// A second mounted viewer registers the same PDF commands again, which throws.
+	const pane = (shown: MobileReaderMode) =>
+		cn("h-full min-h-0 min-w-0", mode !== shown && "hidden md:block");
 	return (
-		<section className="flex h-full min-h-0 flex-col">
-			<div className="h-full min-h-0 flex-1 md:hidden">
-				{mode === "pdf" ? pdf : notesEditor}
-			</div>
-			<div className="hidden min-h-0 flex-1 md:grid md:grid-cols-2 md:divide-x">
-				{pdf}
-				{notesEditor}
-			</div>
+		<section className="h-full min-h-0 md:grid md:grid-cols-2 md:grid-rows-1 md:divide-x">
+			<div className={pane("pdf")}>{pdf}</div>
+			<div className={pane("notes")}>{notesEditor}</div>
 		</section>
 	);
 }

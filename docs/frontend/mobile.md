@@ -338,7 +338,7 @@ iPad 后续可回到双栏（Library + 阅读/Agent 分屏）。
 | `hooks/use-mobile-agent-chat.ts` | 聊天状态机：事件订阅、时间线恢复、发送与权限应答 |
 | `agent-sources.ts` / `chat-lines.ts` / `types.ts` | 纯逻辑（可单测）与 bridge agent 协议类型 |
 
-约定：历史会话弹窗的开关由根容器经 props 下传（header 按钮与聊天页共享）；切换 Agent 后端时根容器清空会话 id，聊天页经 `key` 重挂载。纯逻辑模块的回归网在 `test/mobile-*.test.ts`。
+约定：历史会话弹窗的开关由根容器经 props 下传（header 按钮与聊天页共享）；切换 Agent 后端时根容器清空会话 id，聊天页经 `key` 重挂载。阅读页在任何宽度下都只挂载一个 `PdfViewer` 和一个笔记编辑器，窄屏用样式隐藏不看的那个：查看器会注册窗口级 PDF 命令，同时挂载两个会因命令重复而抛错。内容区包在 `ErrorBoundary` 里并按页面重置，一页出错不会让整个应用变白。纯逻辑模块的回归网在 `test/mobile-*.test.ts`。
 
 ---
 
