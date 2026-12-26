@@ -26,6 +26,8 @@
 | [local-embedding-design.md](local-embedding-design.md) | Windows 本地嵌入集成：运行时与模型来源、Host 生命周期、缓存身份与验收契约。**已落地**，保留为设计记录 |
 | [change-record-2026-11-30.md](change-record-2026-11-30.md) | 0.16.10 工作区改动与验收记录：平板密度、SAF 导入/导出、翻译取消、Google Drive 状态、同步、本地嵌入与语义索引的文档落点与验收边界 |
 
+上游版本功能盘点（同步决策依据，非设计稿）：[`upstream-sync-v0.20-features.md`](upstream-sync-v0.20-features.md)——v0.17.0 → v0.20.3 的产品行为、实现落点与和本仓库契约的冲突点。
+
 macOS 签名与公证（已实现流程说明）在 [`../test/macos-signing.md`](../test/macos-signing.md)。
 
 LaTeX 写作与构建能力已落地，项目设置、依赖自动编译、统一底部问题列表、写作问题卡片与日志对话框、SyncTeX、项目补全与大纲见 [`../frontend/latex.md`](../frontend/latex.md)；本机工具链及边界见 [`../backend/latex.md`](../backend/latex.md)。文件树入口与源码、预览一体的项目编辑区见 [`../frontend/writing.md`](../frontend/writing.md)。

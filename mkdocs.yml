@@ -117,6 +117,7 @@ nav:
       - Vault 同步审计与重构提案: development/vault-sync-review.md
       - ChatGPT Web 能力与桥接边界: development/chatgpt-web-capability-analysis.md
       - 开放插件平台需求与设计: development/plugin-platform.md
+      - 上游新功能盘点（v0.17→v0.20）: development/upstream-sync-v0.20-features.md
 
   - 测试:
       - 概览: test/index.md
