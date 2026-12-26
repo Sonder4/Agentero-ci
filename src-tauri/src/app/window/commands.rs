@@ -221,7 +221,10 @@ pub async fn window_new(app: AppHandle) -> Result<(), String> {
     // Frontend preventDefaults leftover file drops so the webview never
     // navigates to a dropped PDF.
     // Secondary windows inherit platform defaults — frontend still preventDefaults.
-    #[cfg_attr(not(any(target_os = "macos", windows)), allow(unused_mut))]
+    #[cfg_attr(
+        not(any(target_os = "macos", target_os = "linux", windows)),
+        allow(unused_mut)
+    )]
     let mut builder = app
         .state::<crate::core::webview::WebviewProxyConfig>()
         .apply(WebviewWindowBuilder::new(
@@ -234,9 +237,7 @@ pub async fn window_new(app: AppHandle) -> Result<(), String> {
         .min_inner_size(700.0, 520.0)
         .resizable(true);
 
-    // Same frameless shell as the main window (`tauri.windows.conf.json`):
-    // the title row draws the caption buttons.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         builder = builder.decorations(false).shadow(true);
     }

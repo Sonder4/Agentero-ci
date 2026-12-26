@@ -54,7 +54,7 @@ type TitleBarProps = {
 	showFullscreen: boolean;
 	/** Shown but not yet usable (the paper's PDF viewer is still loading). */
 	fullscreenDisabled?: boolean;
-	/** Frameless Windows shell: draw minimize / maximize / close at the end. */
+	/** Draw minimize / maximize / close for a frameless workspace. */
 	showWindowCaption: boolean;
 	onToggleSidebar: () => void;
 	onToggleAgent: () => void;

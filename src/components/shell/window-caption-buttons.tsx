@@ -1,20 +1,24 @@
 /**
- * Windows caption buttons for the frameless main shell
- * (`tauri.windows.conf.json` / `window_new` turn decorations off). macOS
- * keeps the native traffic lights; secondary windows keep native frames.
+ * Caption buttons for the frameless Windows and Linux workspace windows.
  */
 
 import { Copy, Minus, Square, X } from "lucide-react";
 import { createContext, useContext, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
+import { onboardingStore } from "@/components/onboarding/onboarding-store";
 import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
-import { isTauri, isWindows } from "@/lib/core/tauri";
+import { getPlatformOS, isMobileApp, isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 
-/** The main shell draws its own caption buttons (Windows desktop only). */
-export const hasWindowCaption = isTauri() && isWindows();
+const platform = getPlatformOS();
+export const hasWindowCaption =
+	isTauri() &&
+	!isMobileApp() &&
+	(platform === "windows" || platform === "linux");
 
 /** True when the right rail header owns the caption buttons. */
 export const WindowCaptionInRailContext = createContext(false);
@@ -43,6 +47,7 @@ const CAPTION_BUTTON =
 
 export function WindowCaptionButtons({ className }: { className?: string }) {
 	const { t } = useTranslation("app");
+	const onboarding = useStore(onboardingStore, (state) => state.open);
 	const [maximized, setMaximized] = useState(false);
 
 	useEffect(() => {
@@ -73,7 +78,7 @@ export function WindowCaptionButtons({ className }: { className?: string }) {
 	const maximizeLabel = maximized
 		? t("titlebar.windowRestore")
 		: t("titlebar.windowMaximize");
-	return (
+	const buttons = (
 		<div
 			data-window-caption
 			className={cn("flex shrink-0 items-stretch self-stretch", className)}
@@ -116,6 +121,16 @@ export function WindowCaptionButtons({ className }: { className?: string }) {
 				<X className="size-4" strokeWidth={1.5} aria-hidden />
 			</button>
 		</div>
+	);
+	// The setup overlay covers the workspace. Move the existing controls above
+	// it so the window stays movable and each action still has one owner.
+	if (!onboarding) return buttons;
+	return createPortal(
+		<div className="fixed inset-x-0 top-0 z-50 flex h-8">
+			<div className="flex-1" data-tauri-drag-region />
+			{buttons}
+		</div>,
+		document.body,
 	);
 }
 

@@ -36,8 +36,7 @@ export function isWebKitEngine(ua?: string): boolean {
 }
 
 /**
- * macOS keeps native traffic lights via the Overlay title bar. Windows uses
- * custom caption buttons in frameless main windows; Linux keeps native frames.
+ * macOS keeps native traffic lights via the Overlay title bar.
  */
 export function isMacOS(): boolean {
 	return getPlatformOS() === "macos";

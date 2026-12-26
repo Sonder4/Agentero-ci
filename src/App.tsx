@@ -189,8 +189,7 @@ import { subscribePdfHandles } from "@/lib/workspace/viewer/pdf-viewer-registry"
 import { toggleWritingSource } from "@/lib/writing/source-panel";
 
 // macOS keeps native traffic lights (Overlay title bar) and a native menu bar.
-// Other desktop platforms also use native decorations, but have no native menu
-// bar, so the title bar shows a Settings gear as the entry point.
+// Windows and Linux expose Settings through the workspace toolbar.
 const isMacDesktop = isTauri() && isMacOS();
 const tabletWorkspace = isTabletWorkspace();
 const showSettingsGear = isTauri() && !isMacOS() && !tabletWorkspace;
@@ -247,11 +246,6 @@ function toggleImmersiveReading(): void {
 	layout()?.toggleImmersiveReading();
 }
 
-/**
- * Frameless Windows shell: caption buttons sit at the far right of the top
- * row. With the title merged into the Dock row, an open Agent rail owns
- * that corner; otherwise the top-right Dock group does.
- */
 /**
  * Windows / Linux with a Vault and an open tab: no separate title row. The
  * left rail's top row holds the sidebar toggle and mode switch, and the Dock
