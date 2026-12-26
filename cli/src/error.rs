@@ -137,23 +137,6 @@ impl From<std::io::Error> for CliError {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use agentero_core::error::AppError;
-
-    #[test]
-    fn arxiv_network_errors_are_not_misread_as_export_failures() {
-        let err = AppError::message(
-            "network: error sending request for url \
-             (https://export.arxiv.org/api/query?search_query=all:test)",
-        );
-        let cli = CliError::from(err);
-        assert_eq!(cli.code, "message");
-        assert_eq!(cli.exit_code(), ExitCode::Business);
-    }
-}
-
 impl From<serde_json::Error> for CliError {
     fn from(err: serde_json::Error) -> Self {
         Self::new("json", err.to_string(), ExitCode::Business)
@@ -185,5 +168,22 @@ impl CliError {
                 details: self.details.clone(),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agentero_core::error::AppError;
+
+    #[test]
+    fn arxiv_network_errors_are_not_misread_as_export_failures() {
+        let err = AppError::message(
+            "network: error sending request for url \
+             (https://export.arxiv.org/api/query?search_query=all:test)",
+        );
+        let cli = CliError::from(err);
+        assert_eq!(cli.code, "message");
+        assert_eq!(cli.exit_code(), ExitCode::Business);
     }
 }
