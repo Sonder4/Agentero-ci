@@ -922,7 +922,7 @@ Operate the signed-in ChatGPT website in the open Agentero sidebar
 
 `agentero ui chatgpt <ACTION>`
 
-- `<ACTION>` — [possible values: status, projects, recent, project-chats, project-sources, open, new-chat, send, rename-chat, pin-chat, move-chat, archive-chat, share-chat, create-project, rename-project, project-instructions, project-source, export]
+- `<ACTION>` — [possible values: status, projects, recent, history, archived, project-chats, project-sources, open, new-chat, send, rename-chat, pin-chat, move-chat, archive-chat, share-chat, create-project, rename-project, project-instructions, project-source, export]
 - `--target <TARGET>` — Relative ChatGPT link returned by the list commands
 - `--value <VALUE>` — New name, instructions, project link, or message
 - `--file <FILE>` — Local file for project-source

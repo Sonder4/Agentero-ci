@@ -1,6 +1,6 @@
 ---
 name: agentero-cli
-version: 26
+version: 27
 description: >-
   Operate an Agentero research Vault through the `agentero` CLI (Windows:
   `agentero-cli`): find and inspect papers, import by arXiv id / DOI / URL /

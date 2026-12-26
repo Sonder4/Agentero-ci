@@ -763,6 +763,9 @@ agentero logs tail --grep ui_action
 agentero ui command chatgpt.open
 agentero ui chatgpt projects --json
 agentero ui chatgpt recent --json
+agentero ui chatgpt history --json
+agentero ui chatgpt history --value continue --json
+agentero ui chatgpt archived --json
 agentero ui chatgpt project-chats --target "$project" --json
 agentero ui chatgpt new-chat
 agentero ui chatgpt send --value "Reply with QA-OK." --json
@@ -780,6 +783,8 @@ agentero ui chatgpt archive-chat --target "$moved_chat"
 ```
 
 - `projects` 返回项目标题、可操作目标和置顶状态。会话列表以当前网页已加载的项目与最近区域为准。
+- `history` 滚动侧栏收集会话，按会话 ID 去重，优先保留项目路径。超时后可用 `--value continue` 从当前滚动位置继续，调用方需自行合并多次返回的 `chats`。
+- `archived` 打开设置中的归档管理列表，读取链接后关闭归档弹窗。两个列表命令的 `complete: true` 仅表示网页列表已到达稳定底部。遇到超时、列表切换或归档行缺少链接时检查 `complete: false` 和 `reason`，结果可能不全。
 - `send` 把提供的文字发送到空白输入区。向已有聊天发送时，使用 `--target` 指定当前会话。`--replace-draft` 仅在输入区与给定草稿完全相同时替换它，并且要求没有附件。等待回复结束再导出。
 - `share-chat` 会创建网页分享链接。项目内的聊天可能受项目分享权限限制。
 - `project-source` 上传调用者指定的本地文件，单次上限 16 MiB。网页账号的文件类型和配额仍适用。

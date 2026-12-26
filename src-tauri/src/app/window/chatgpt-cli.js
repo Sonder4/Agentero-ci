@@ -6,6 +6,9 @@
 	const CHAT = /^(?:\/g\/g-[a-z\d-]+)?\/c\/[a-z\d-]+\/?$/i;
 	const CONTROL = 'a[href], button, [role=button], [role=menuitem], [role=tab]';
 	const DIALOG = '[role=dialog], dialog[open]';
+	const MESSAGE_ROLE = "[data-conversation-role], [data-message-author-role]";
+	const TURN = '[data-turn="user"], [data-turn="assistant"], [data-testid^="conversation-turn-"]';
+	const MESSAGE_BODY = '[data-user-message-bubble], [data-response-body], [data-markdown-text-style], [data-dil-response], .markdown, .whitespace-pre-wrap';
 	const names = {
 		pinned: /^(Pinned|置顶)$/,
 		recent: /^(Recent|最近)$/,
@@ -167,6 +170,71 @@
 		])).values());
 	}
 
+	function scrollContainer(node, boundary) {
+		for (let item = node; item; item = item.parentElement) {
+			if (/auto|scroll/.test(getComputedStyle(item).overflowY)) return item;
+			if (item === boundary) break;
+		}
+		return boundary;
+	}
+
+	async function collectChats(scope, scroll, { resume = false, budget = 22000 } = {}) {
+		const found = new Map();
+		const deadline = performance.now() + budget;
+		if (!resume) scroll.scrollTop = 0;
+		let stableSince = null;
+		while (performance.now() < deadline) {
+			if (!scope.isConnected || !scroll.isConnected)
+				return { chats: [...found.values()], complete: false, reason: "list-changed" };
+			const size = found.size;
+			for (const chat of entries(links(scope, isChat))) {
+				const id = chat.path.replace(/\/$/, "").split("/").at(-1);
+				if (!found.has(id) || chat.path.startsWith("/g/")) found.set(id, chat);
+			}
+			const bottom = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 2;
+			const busy = scope.matches('[aria-busy="true"]') ||
+				visible(scope, '[aria-busy="true"], [role=progressbar]').length > 0;
+			if (!bottom || busy || found.size !== size) stableSince = null;
+			else stableSince ??= performance.now();
+			if (stableSince !== null && performance.now() - stableSince >= 1600)
+				return { chats: [...found.values()], complete: true, reason: "list-end" };
+			if (!bottom) scroll.scrollTop += Math.max(1, Math.floor(scroll.clientHeight * 0.75));
+			await sleep(125);
+		}
+		return { chats: [...found.values()], complete: false, reason: "time-limit" };
+	}
+
+	async function archivedDialog() {
+		const archived = /^(Archived chats|已归档的聊天|已归档聊天|归档的聊天|归档聊天)$/i;
+		const manage = /^(Manage|管理)(?: archived chats|已归档的聊天|已归档聊天|归档聊天)?$/i;
+		const existing = dialog();
+		if (existing && visible(existing, "h1,h2,h3,[role=heading]").some((node) => archived.test(clean(node.innerText))))
+			return existing;
+		if (!existing) {
+			await sidebar();
+			const profile = visible(document, '[data-testid="profile-button"]').at(0) ??
+				byName(document, /^(Open profile menu|Account menu|Profile menu|打开个人资料菜单|个人资料菜单|账户菜单)$/i);
+			if (!menu()) await openMenu(profile);
+			click(await menuAction(menu(), /^(Settings|设置)$/i, "ChatGPT Settings are unavailable"), "ChatGPT Settings are unavailable");
+		}
+		const settings = await wait(dialog, "ChatGPT Settings did not open");
+		click(await wait(() => byName(settings, /^(Data controls|数据控制|数据控件)$/i), "ChatGPT Data Controls are unavailable"), "ChatGPT Data Controls are unavailable");
+		const entry = await wait(() => {
+			const scope = dialog() ?? settings;
+			const label = visible(scope, "label,span,div").find((node) => archived.test(clean(node.innerText)));
+			for (let row = label; row && row !== scope; row = row.parentElement) {
+				const control = byName(row, manage);
+				if (control) return control;
+			}
+			return byName(scope, /^(Manage archived chats|管理(?:已)?归档(?:的)?聊天)$/i);
+		}, "The Archived Chats management control is unavailable");
+		click(entry, "The Archived Chats dialog could not open");
+		return wait(() => {
+			const scope = dialog();
+			return scope && visible(scope, "h1,h2,h3,[role=heading]").some((node) => archived.test(clean(node.innerText))) && scope;
+		}, "The Archived Chats dialog did not open");
+	}
+
 	function projectRows(nav) {
 		const named = [];
 		for (const item of visible(nav, "button, [role=button]")) {
@@ -303,31 +371,66 @@
 
 	function turnMessages() {
 		const root = main();
-		const markers = visible(root, "[data-conversation-role], [data-message-author-role]");
+		const markers = visible(root, MESSAGE_ROLE);
+		const turns = visible(root, TURN).filter((node) => !node.parentElement?.closest(TURN));
 		const seen = new Set();
-		return markers.flatMap((node, index) => {
-			const role = node.dataset.conversationRole ?? node.dataset.messageAuthorRole;
-			if (!["user", "assistant"].includes(role)) return [];
-			const heading = node.matches("h4[data-conversation-role]");
-			const container = heading ? node.parentElement : node;
-			const selector = role === "user" ? "[data-user-message-bubble]" :
-				"[data-response-body], [data-markdown-text-style], [data-dil-response], .markdown";
-			const next = markers[index + 1];
-			const body = container?.querySelector(selector) ??
-				(heading ? Array.from(root.querySelectorAll(selector)).find((item) =>
-					follows(item, node) && (!next || follows(next, item))) : node);
-			if (!body || seen.has(body) || body.closest("[hidden], [inert]")) return [];
-			seen.add(body);
-			const text = (body.innerText || body.textContent).trim();
-			const images = visible(body, "img").map((image) => ({ alt: image.alt }));
-			const id = node.dataset.messageId ??
-				body.querySelector("[data-chatgpt-selection-message-id]")?.dataset.chatgptSelectionMessageId ??
-				body.querySelector("[data-dil-message-id]")?.dataset.dilMessageId ??
-				body.closest("[data-chatgpt-search-message-ids]")?.dataset.chatgptSearchMessageIds?.match(
-					/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}/i,
-				)?.[0] ?? null;
-			return text || images.length ? [{ id, role, text, images }] : [];
-		});
+		const covered = new Set();
+		const messages = [];
+		const roleOf = (node) => node.dataset.conversationRole ?? node.dataset.messageAuthorRole;
+		const user = /^(You(?: said)?|User|你|你说(?:道)?|用户)[:：]?$/i;
+		const assistant = /^(ChatGPT(?: said)?|Assistant|ChatGPT 说(?:道)?|助手)[:：]?$/i;
+		const extract = (node, role, scope, fallback) => {
+			if (role !== "user" && role !== "assistant") return false;
+			const bodies = visible(scope, MESSAGE_BODY).filter((body) =>
+				!body.parentElement?.closest(MESSAGE_BODY) || body.parentElement.closest(MESSAGE_BODY) === scope);
+			if (scope.matches(MESSAGE_BODY) || !bodies.length) bodies.splice(0, bodies.length, fallback);
+			const cleanBodies = bodies.filter((body) => body && !seen.has(body));
+			const imageNodes = new Set();
+			const text = cleanBodies.map((body) => {
+				for (const image of visible(body, "img")) imageNodes.add(image);
+				const chrome = 'button, [role=button], [role=toolbar], [hidden], [inert], [aria-hidden=true], .sr-only';
+				if (!body.querySelector(chrome)) return (body.innerText || body.textContent).trim();
+				const clone = body.cloneNode(true);
+				clone.querySelectorAll(chrome).forEach((item) => item.remove());
+				clone.querySelectorAll('p, pre, li, blockquote, h1, h2, h3, h4, h5, h6, br').forEach((item) => item.after('\n'));
+				return (clone.textContent ?? "").trim();
+			}).filter(Boolean).join("\n\n");
+			if (role === "user" && cleanBodies.length) {
+				for (const image of visible(scope, "img").filter((image) => !image.closest('button, [role=button], [role=toolbar]'))) imageNodes.add(image);
+			}
+			if (!text && !imageNodes.size) return false;
+			for (const body of cleanBodies) seen.add(body);
+			const ids = '[data-message-id], [data-chatgpt-selection-message-id], [data-dil-message-id]';
+			const marker = node.closest(ids) ?? scope.querySelector(ids);
+			const id = marker?.dataset.messageId ?? marker?.dataset.chatgptSelectionMessageId ?? marker?.dataset.dilMessageId ??
+				scope.closest("[data-chatgpt-search-message-ids]")?.dataset.chatgptSearchMessageIds?.match(/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}/i)?.[0] ?? null;
+			messages.push({ node, message: { id, role, text, images: [...imageNodes].map((image) => ({ alt: image.alt })) } });
+			return true;
+		};
+		for (const [index, node] of markers.entries()) {
+			const turn = node.closest(TURN);
+			const heading = /^H[1-6]$/.test(node.tagName);
+			// Legacy headings can be siblings of several messages in the same container.
+			if (heading && !turn) {
+				const next = markers[index + 1];
+				const body = visible(root, MESSAGE_BODY).find((item) =>
+					follows(item, node) && (!next || follows(next, item)));
+				if (body) extract(node, roleOf(node), body, body);
+				continue;
+			}
+			const scope = heading ? turn : node;
+			if (scope && extract(node, roleOf(node), scope, heading ? null : node) && turn) covered.add(turn);
+		}
+		for (const turn of turns) {
+			if (covered.has(turn)) continue;
+			const heading = turn.querySelector('h1,h2,h3,h4,h5,h6,[role=heading]');
+			const label = clean(heading?.textContent);
+			const role = turn.dataset.turn ?? (user.test(label) ? "user" : assistant.test(label) ? "assistant" : null);
+			// Use the turn's prose, including legacy turns whose role is only labelled on the wrapper.
+			const content = visible(turn, 'p, pre, li, blockquote, [data-message-id]').find((node) => !node.closest('[role=toolbar], button'));
+			extract(turn, role, turn, content ? turn : null);
+		}
+		return messages.sort((a, b) => a.node === b.node ? 0 : follows(b.node, a.node) ? -1 : 1).map(({ message }) => message);
 	}
 
 	const actions = {
@@ -388,6 +491,30 @@
 			const recent = await section(nav, names.recent);
 			if (!recent) throw Error("The Recent section is unavailable");
 			return { chats: entries(links(nav, isChat).filter((link) => follows(link, recent))) };
+		},
+		history: async () => {
+			const nav = await sidebar();
+			const marker = await section(nav, names.recent);
+			const first = links(nav, isChat).find((link) => follows(link, marker)) ?? links(nav, isChat)[0];
+			if (!first && !marker) throw Error("The ChatGPT history list is unavailable");
+			return collectChats(nav, scrollContainer(first ?? marker, nav.parentElement ?? nav), {
+				resume: request.value === "continue",
+			});
+		},
+		archived: async () => {
+			const scope = await archivedDialog();
+			try {
+				const first = links(scope, isChat)[0];
+				const rows = visible(scope, 'tr, [role=row]').filter((row) => row.querySelector('td, [role=cell]'));
+				const result = await collectChats(scope, scrollContainer(first ?? rows[0] ?? scope, scope), { budget: 17000 });
+				const unresolved = visible(scope, 'tr, [role=row]').filter((row) => row.querySelector('td, [role=cell]') && !links(row, isChat).length).length;
+				const empty = /No archived chats|没有归档的聊天|没有已归档|暂无归档/i.test(scope.innerText);
+				return unresolved || (!empty && !result.chats.length)
+					? { ...result, complete: false, reason: "archive-links-unavailable", unresolved }
+					: result;
+			} finally {
+				if (dialog() === scope) await dismissDialog(scope);
+			}
 		},
 		"project-chats": async () => {
 			await projectPage();

@@ -322,6 +322,8 @@ pub enum ChatGptAction {
     Status,
     Projects,
     Recent,
+    History,
+    Archived,
     ProjectChats,
     ProjectSources,
     Open,
